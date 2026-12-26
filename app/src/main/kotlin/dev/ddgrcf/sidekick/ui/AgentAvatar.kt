@@ -59,6 +59,7 @@ internal class AgentAvatarController(
     mind: CompanionMind = CompanionMind(),
     private val preview: Boolean = false,
     private val greet: Boolean = true,
+    val motionSeed: Int = kotlin.random.Random.nextInt(),
 ) {
     private var targetLookX = 0f
     private var targetLookY = 0f
@@ -91,7 +92,9 @@ internal class AgentAvatarController(
     /** 渲染过渡与弹簧状态挂在控制器上，保证列表 <-> 详情页切换时 1 帧不跳。 */
     val timeline = AvatarTimeline(this)
     val director = AvatarDirector(mind)
-    val physics = AvatarPhysics()
+    val response = AvatarResponse(motionSeed)
+    val physics = AvatarPhysics(response.lean, response.tempo)
+    var headerFrame by mutableStateOf<AvatarPicture?>(null)
 
     var wakeTick by mutableIntStateOf(0)
         private set
@@ -302,7 +305,7 @@ internal object AgentAvatarHub {
             val oldest = map.entries.firstOrNull { !it.value.timeline.observed } ?: break
             map.remove(oldest.key)
         }
-        return AgentAvatarController(greet = greet).also { map[id] = it }
+        return AgentAvatarController(greet = greet, motionSeed = id.hashCode()).also { map[id] = it }
     }
 
     @Synchronized
@@ -483,6 +486,7 @@ internal fun AgentAvatar(
     camera: ModelView = ModelView.DEFAULT,
     controller: AgentAvatarController? = null,
     badgeTool: String? = null,
+    shareFrame: Boolean = false,
 ) {
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val reduced = lifecycle != Lifecycle.State.RESUMED || !ValueAnimator.areAnimatorsEnabled()
@@ -556,6 +560,7 @@ internal fun AgentAvatar(
         }
     }
     val buffer = if (staticOnly || inList) null else remember(inspector) { PixelFrameBuffer(inspector) }
+    val response = controller?.response ?: remember(character) { AvatarResponse(kotlin.random.Random.nextInt()) }
     val frame = when {
         row != null -> row.frame
         staticOnly || inList || reduced -> AvatarTimeline.Frame(PixelStack.pose(baseAction, 0L, reduced = true))
@@ -564,20 +569,69 @@ internal fun AgentAvatar(
         )
         else -> {
             val track = remember(character) { MotionTrack() }
+            val motion = response.sample(sensor, nowUptimeMs)
             AvatarTimeline.Frame(track.sample(
                 character, baseAction, (nowUptimeMs - AgentAvatarHub.processEpochMs).coerceAtLeast(0L),
-                sensor.applyTo(StackInteraction()), phaseOffset, context = motionContext,
-            ))
+                motion.applyTo(StackInteraction()), phaseOffset, context = motionContext,
+            ), motion = motion)
         }
     }
     val renderPose = frame.pose
     // 合成时取最新位置，不等待可见行依次完成 384 像素的模型绘制。
     val follow = sensorActive && inspector == null && !staticOnly
-    fun displacement() = if (follow) AvatarSensorHub.sessionSample.sessionOffset(frame.grip)
-        else DpOffset.Zero
     val liveImage = row?.image ?: buffer?.render(character, renderPose.withoutDuplicateBurst(controller), camera)
         ?: PixelStackCache.still(character, baseAction)
 
+    val picture = AvatarPicture(
+        character, liveImage, frame, if (reduced) null else row?.anchors ?: buffer?.anchors,
+        row?.time ?: nowUptimeMs, if (follow) response else null, camera == ModelView.DEFAULT,
+    )
+    if (shareFrame && controller != null) {
+        // 只有标题发布。离开会话或进入搜索时立刻解除位图引用。
+        DisposableEffect(controller) {
+            onDispose { controller.headerFrame = null }
+        }
+        SideEffect { controller.headerFrame = picture }
+    }
+    AvatarPictureView(picture, controller, modifier.size(size).then(visibility), badgeTool)
+}
+
+/** 标题和本轮回复共享像素、锚点、粒子时间和体感位移。回复不申请帧时钟或传感器。 */
+internal class AvatarPicture(
+    val actor: PixelCharacter,
+    val image: ImageBitmap,
+    val frame: AvatarTimeline.Frame,
+    val anchors: AvatarAnchors?,
+    val time: Long,
+    val response: AvatarResponse?,
+    val shadow: Boolean,
+)
+
+/** 最新回复仅展示伙伴。Agent 角标由会话标题和列表各自绘制。 */
+@Composable
+internal fun MirroredAgentAvatar(
+    identity: AgentIdentity, size: Dp, controller: AgentAvatarController,
+    modifier: Modifier = Modifier,
+) {
+    val picture = controller.headerFrame
+    val actor = remember(identity.portrait, identity.motionGrowth) {
+        PixelStack.character(identity.portrait, identity.motionGrowth)
+    }
+    if (picture != null && picture.actor == actor) {
+        AvatarPictureView(picture, controller, modifier.size(size), badgeTool = null)
+    } else {
+        AgentAvatar(identity, size, modifier = modifier)
+    }
+}
+
+@Composable
+private fun AvatarPictureView(
+    picture: AvatarPicture, controller: AgentAvatarController?, modifier: Modifier, badgeTool: String?,
+) {
+    val frame = picture.frame
+    val renderPose = frame.pose
+    fun displacement() = picture.response?.liveOffset(AvatarSensorHub.sessionSample, frame.motion, frame.grip)
+        ?: DpOffset.Zero
     val shadowTint = if (MaterialTheme.colorScheme.background.red < 0.5f) {
         Color.Black.copy(alpha = 0.42f)
     } else {
@@ -589,10 +643,10 @@ internal fun AgentAvatar(
 
     // 姿态、跳跃和转身都由模型完成。外层只保留重力产生的整体平移。
     Box(
-        modifier = modifier.size(size).then(visibility).zIndex(if (controller?.hasActiveFxSafe() == true) 30f else 4f),
+        modifier = modifier.zIndex(if (controller?.hasActiveFxSafe() == true) 30f else 4f),
         contentAlignment = Alignment.Center,
     ) {
-        if (camera == ModelView.DEFAULT) Canvas(Modifier.fillMaxSize()) {
+        if (picture.shadow) Canvas(Modifier.fillMaxSize()) {
             val sw = this.size.width * 0.56f * shadowWidthScale * (1f + renderPose.depth * 0.06f)
             val sh = this.size.height * 0.11f * shadowWidthScale
             // 抓边悬空时阴影自然变淡；站立/打滑时随真实重心与重力偏移
@@ -614,15 +668,15 @@ internal fun AgentAvatar(
         }
         Canvas(shift) {
             drawImage(
-                image = liveImage,
+                image = picture.image,
                 dstOffset = IntOffset.Zero,
                 dstSize = IntSize(this.size.width.roundToInt(), this.size.height.roundToInt()),
                 filterQuality = FilterQuality.None,
             )
         }
-        val anchors = row?.anchors ?: buffer?.anchors
-        if (controller != null && anchors != null && !reduced && controller.director.hasParticles()) {
-            OverflowParticlesOverlay(controller.director, row?.time ?: nowUptimeMs, anchors, shift)
+        val anchors = picture.anchors
+        if (controller != null && anchors != null && controller.director.hasParticles()) {
+            OverflowParticlesOverlay(controller.director, picture.time, anchors, shift)
         }
         // 固定在头像框上，独立于模型的旋转、平移和粒子。
         if (!badgeTool.isNullOrBlank()) {

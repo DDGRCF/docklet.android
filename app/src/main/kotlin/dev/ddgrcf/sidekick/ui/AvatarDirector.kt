@@ -107,8 +107,6 @@ internal class AvatarDirector(val mind: CompanionMind = CompanionMind()) {
     var speciesAccentColor: Color = Color(0xFFFFD84D)
 
     val particles = ArrayList<OverflowParticle>(80)
-    var isNight = false
-        private set
     private var lastTickMs = 0L
     private var lastTrick = ""
     private var lastShakeAction = ""
@@ -767,7 +765,7 @@ internal class AvatarDirector(val mind: CompanionMind = CompanionMind()) {
         lastTickMs = nowMs
         lastBasePhase = basePhase
         val minute = hourOfDay * 60 + minuteOfHour
-        isNight = minute < 6 * 60 || minute >= 23 * 60
+        val isNight = minute < 6 * 60 || minute >= 23 * 60
 
         val iter = particles.iterator()
         while (iter.hasNext()) {

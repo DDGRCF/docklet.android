@@ -8,6 +8,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /** 伞缘、口腕和触手共用一次喷射的相位，末梢依次跟进。 */
 internal class SculptJellyfish(private val c: Canvas, ch: PixelCharacter, private val pose: StackPose) {
@@ -34,6 +35,7 @@ internal class SculptJellyfish(private val c: Canvas, ch: PixelCharacter, privat
     private val dive = if (scene?.action == SceneAction.DIVE) scene.intensity else 0f
     private val current = (scene?.seconds ?: 0f) * 1.52f
     private val phase = t * 4.25f + (swim + dive) * 0.36f * sin(current)
+    private val steering = (scene?.turning ?: 0f) * (1f - pose.rest)
     private val drift = swim * sin(current)
     private val plunge = dive * (0.75f + 0.25f * sin(current))
     private val reach = maxOf(pose.depth, pose.reach)
@@ -43,7 +45,7 @@ internal class SculptJellyfish(private val c: Canvas, ch: PixelCharacter, privat
     private val squeeze = (pulse(phase) - 0.5f) * effort + 0.43f * (reach + recoil) + 0.48f * plunge
     private val radius = 44f + 10f * form.strength - 9f * squeeze
     private val rise = -8f - 12f * (pulse(phase - 0.86f) - 0.5f) * effort - 7f * pose.airborne + 5f * recoil + 11f * plunge
-    private val lean = pose.balanceX * 0.15f + pose.neck * 0.5f + 0.22f * drift
+    private val lean = pose.balanceX * 0.15f + pose.neck * 0.5f + 0.22f * drift + 0.12f * steering
     private val depth = pose.depth * 16f + 9f * swim * cos(current) - 16f * plunge
     private val prevRing = Array(SIDES) { Vec3() }
     private val nextRing = Array(SIDES) { Vec3() }
@@ -152,7 +154,8 @@ internal class SculptJellyfish(private val c: Canvas, ch: PixelCharacter, privat
             val u = i / xs.lastIndex.toFloat()
             val a = phase - u * 4.1f
             val delayed = (pulse(a) - 0.5f) * effort
-            val trail = u * u * pose.earLag
+            // 口腕和触须的末端随水流在转身外侧拖后。
+            val trail = u * u * (pose.earLag + steering * 0.68f)
             val spread = if (oral) 10f else radius * (0.93f - u * (0.20f + 0.37f * delayed + 0.26f * reach - 0.12f * recoil))
             val wave = sin(a + j * 0.54f) * (if (oral) 9f else 14f) * effort
             val vertical = cos(a + j)
@@ -165,18 +168,49 @@ internal class SculptJellyfish(private val c: Canvas, ch: PixelCharacter, privat
             zs[i] = depth * (1f - u) + lateral[j] * spread + u * (vertical * 8f + 16f * reach) +
                 lateral[j] * curl * 16f - 9f * u * swim * cos(bend)
         }
-        if (oral) {
-            c.ribbon(xs, ys, zs, xs.size, 7.5f, 2.4f, pink, violet, alpha = 0.75f, outlineTag = false,
-                widthCurve = { u -> 0.9f + 0.4f * sin(u * 16f) })
-        } else {
-            val color = if (j % 4 == 0) violet else blue
-            c.ribbon(xs, ys, zs, xs.size, 2.7f, 1f, color, if (long) violet else pink, alpha = 0.85f, outlineTag = false)
-            if (long) {
-                val last = xs.lastIndex
-                c.glowSph(xs[last], ys[last], zs[last], 7f, glow, 0.74f)
-                c.sph(xs[last], ys[last], zs[last], 2f, glow, flat = true, outlineTag = false)
-                if (abs(side) > 0.9f) c.anchors.place(c, if (side < 0f) "pawL" else "pawR", xs[last], ys[last], zs[last])
-            }
+        val color = if (oral) pink else if (j % 4 == 0) violet else blue
+        strand(oral, color, if (long) violet else pink)
+        if (!oral && long) {
+            val last = xs.lastIndex
+            c.glowSph(xs[last], ys[last], zs[last], 7f, glow, 0.74f)
+            c.sph(xs[last], ys[last], zs[last], 2f, glow, flat = true, outlineTag = false)
+            if (abs(side) > 0.9f) c.anchors.place(c, if (side < 0f) "pawL" else "pawR", xs[last], ys[last], zs[last])
+        }
+    }
+
+    /** 圆形触须的两条轮廓线同时垂直于切线和视线，侧身时仍保留直径。 */
+    private fun strand(oral: Boolean, root: Int, tip: Int) {
+        var lastX = 0f
+        var lastY = 0f
+        var lastZ = 0f
+        var lastColor = root
+        for (i in xs.indices) {
+            val u = i.toFloat() / xs.lastIndex
+            val a = maxOf(0, i - 1)
+            val b = minOf(xs.lastIndex, i + 1)
+            val dx = xs[b] - xs[a]
+            val dy = ys[b] - ys[a]
+            val dz = zs[b] - zs[a]
+            val nx = c.m21 * dz - c.m22 * dy
+            val ny = c.m22 * dx - c.m20 * dz
+            val nz = c.m20 * dy - c.m21 * dx
+            val width = if (oral) (7.5f - 5.1f * u) * (0.9f + 0.4f * sin(u * 16f)) else 2.7f - 1.7f * u
+            val scale = width / sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(0.01f)
+            val x = nx * scale
+            val y = ny * scale
+            val z = nz * scale
+            val color = mix(root, tip, u)
+            if (i > 0) c.quad(
+                xs[a] + lastX, ys[a] + lastY, zs[a] + lastZ, lastColor,
+                xs[a] - lastX, ys[a] - lastY, zs[a] - lastZ, lastColor,
+                xs[i] - x, ys[i] - y, zs[i] - z, color,
+                xs[i] + x, ys[i] + y, zs[i] + z, color,
+                alpha = if (oral) 0.75f else 0.85f, outlineTag = false,
+            )
+            lastX = x
+            lastY = y
+            lastZ = z
+            lastColor = color
         }
     }
 

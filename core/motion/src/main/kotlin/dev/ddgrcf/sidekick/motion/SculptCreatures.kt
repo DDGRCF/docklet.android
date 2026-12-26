@@ -192,19 +192,24 @@ internal object SculptCreatures {
             if (roar) c.localLine(b, 22f, 15.5f, zt * 0.85f, 23f, 9.8f, zt * 0.85f, 1.6f, 0.55f, WHITE_ARGB)
         }
 
-        // 竖瞳龙目 + 上扬火焰剑眉
+        // 瞳孔朝向龙吻外侧，近侧眼先露出，背向时由颊鳞遮住。
+        val fore = b.fx * c.m20 + b.fy * c.m21 + b.fz * c.m22
+        val side = b.rx * c.m20 + b.ry * c.m21 + b.rz * c.m22
         for (sd in -1..1 step 2) {
             val ze = sd * 11.2f
             if (pose.blink || pose.rest > 0.65f) {
                 c.localLine(b, 2f, -7.8f, ze, 11f, -7.8f, ze, 1.5f, 1.5f, OUTLINE_ARGB)
             } else {
-                val x = 7.5f + pose.gazeX.coerceIn(-1.4f, 1.4f) * b.fx
+                val visible = ((fore * 0.78f + side * sd * 0.62f) * 3f).coerceIn(0f, 1f)
+                val x = 11.7f + pose.gazeX.coerceIn(-1.4f, 1.4f) * b.fx
                 val y = -7.8f - pose.gazeZ.coerceIn(-1.3f, 1.3f)
-                c.localSph(b, 6.2f, -7.8f, ze, 5.8f, OUTLINE_ARGB, flat = true)
-                c.localSph(b, 7.0f, -7.8f, ze + sd * 2.3f, 4.5f, eye, flat = true)
-                c.localLine(b, x, y - 1.8f, ze + sd * 6f, x, y + 1.8f, ze + sd * 6f,
-                    1.55f, 1.12f, PUPIL_DARK_ARGB)
-                c.localSph(b, x - 1.1f, y - 1.4f, ze + sd * 7.5f, 1.2f, WHITE_ARGB, flat = true)
+                if (visible > 0f) {
+                    c.localSph(b, 6.2f, -7.8f, ze, 5.8f * visible, OUTLINE_ARGB, flat = true)
+                    c.localSph(b, 8.5f, -7.8f, ze + sd * 1.9f, 4.5f * visible, eye, flat = true)
+                    c.localLine(b, x, y - 1.8f, ze + sd * 4.6f, x, y + 1.8f, ze + sd * 4.6f,
+                        1.55f * visible, 1.12f * visible, PUPIL_DARK_ARGB)
+                    c.localSph(b, x + 0.8f, y - 1.4f, ze + sd * 5.8f, 1.2f * visible, WHITE_ARGB, flat = true)
+                }
             }
             c.localLine(b, 13f, -11.0f, ze + sd * 0.4f, 1f, -15.4f, ze + sd * 1.6f, 3.7f, 3.0f, fin)
             c.localLine(b, 1f, -15.4f, ze + sd * 1.6f, -15f, -20.5f + sin(t * 5.2f + sd) * 1.8f, ze + sd * 3.8f, 3.0f, 1.1f, fin)
@@ -280,7 +285,8 @@ internal object SculptCreatures {
         val cruise = if (scene?.action == SceneAction.GLIDE) scene.intensity else 0f
         val bank = if (scene?.action == SceneAction.BANK) scene.intensity else 0f
         val cycle = (scene?.seconds ?: 0f) * path.cadence
-        val turnIn = bank * sin(cycle)
+        val steering = (scene?.turning ?: 0f) * (1f - pose.rest)
+        val turnIn = (bank * sin(cycle) + steering * 0.55f).coerceIn(-1f, 1f)
         // 休息时让龙头缓行。龙身各节仍相隔同样的弧长，避免缩在一起。
         val lead = pose.orbitSec * speed * 1.15f
         // 龙头领航，前胸跟进，尾端留在原轨迹上。收身时只缩短颈部，不重置巡游时钟。
@@ -289,7 +295,7 @@ internal object SculptCreatures {
             val neck = (1f - s) * (1f - s)
             val p = path.at(lead - i * step + drive * neck * 0.14f)
             val swing = sin(wave - s * 6f) * (1.6f + pose.excitement * 3f) * (1f - pose.rest) * pose.motionScale
-            p.x += 4f * pose.balanceX * neck - 10f * pose.earLag * s * s
+            p.x += 4f * pose.balanceX * neck - 10f * pose.earLag * s * s + steering * (8f * neck - 12f * s * s)
             // 前几节抬起并探出盘身，避免龙吻和鬃角被回环的躯干遮挡。
             val chest = neck * neck
             p.x *= 1f - 0.09f * chest
@@ -314,7 +320,11 @@ internal object SculptCreatures {
 
         // 四节颈椎的平均朝向决定回首幅度。头骨主动保持水平，龙角不随盘身倒悬。
         val neck = pts[0] - pts[4]
-        val turn = 1.09f * tanh(neck.x * 0.075f) + pose.neck * 0.32f + pose.gazeX * 0.07f + 0.24f * turnIn
+        // 正面巡游时看向前方，换向时龙吻先于颈部转入弯道。
+        val facing = scene?.facing ?: 0f
+        val range = 1.09f - 0.82f * cos(facing).coerceAtLeast(0f)
+        val turn = range * tanh(neck.x * 0.075f) + pose.neck * 0.32f + pose.gazeX * 0.07f +
+            0.24f * turnIn + 0.32f * steering
         val pitch = neck.y * 0.009f - pose.gazeZ * 0.09f + 0.14f * pose.rest
         val look = Vec3(sin(turn), pitch, cos(turn) + pose.depth * 0.25f)
         clearDragonFace(c, pts, look, cruise + bank, path === storm)
@@ -455,8 +465,8 @@ internal object SculptCreatures {
             fun mark(name: String, x: Float, y: Float, z: Float) =
                 c.anchors.place(c, name, wx(x, y, z), wy(x, y, z), wz(x, y, z))
             mark("head", 0f, -24f, 0f)
-            mark("eyeL", 8.4f, -7.8f, -13.8f)
-            mark("eyeR", 8.4f, -7.8f, 13.8f)
+            mark("eyeL", 8.5f, -7.8f, 13.1f)
+            mark("eyeR", 8.5f, -7.8f, -13.1f)
             mark("mouth", 34f, 9f, 0f)
             c.breath(pose, wx(34f, 9f, 0f), wy(34f, 9f, 0f), wz(34f, 9f, 0f),
                 fx, fy, fz, cool = ch.id == "azure_dragon")

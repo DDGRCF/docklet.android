@@ -36,16 +36,28 @@ internal class SculptSpiritDeer(private val c: Canvas, ch: PixelCharacter, priva
     private val seconds = if (feeding > 0f) pose.elapsedSec else pose.scene?.seconds ?: 0f
     private val support = (1f - maxOf(jump, pace, pose.rest)).coerceIn(0f, 1f)
     private val amount = (pose.scene?.intensity ?: 0f).coerceIn(0f, 1f)
-    // 通用进食与草地进食共用颈部和下颌。让出其他动作的权重，避免同一关节重复弯折。
-    private val graze = support * if (action == SceneAction.GRAZE) maxOf(amount, feeding) else feeding
-    private val forage = if (action == SceneAction.FORAGE) support * amount * (1f - feeding) else 0f
-    private val lookout = if (action == SceneAction.LOOKOUT) support * amount * (1f - feeding) else 0f
+    // 雕塑沿 +X 站立。转头只参考主动朝向，保留手机和观察者手动转动的角度。
+    private val facing = pose.scene?.facing ?: (PI.toFloat() * 0.5f)
+    private val turning = (pose.scene?.turning ?: 0f) * support
+    private val stepAngle = (pose.scene?.clock ?: 0f) * 10f
+    private val sideView = sin(facing)
+    private val rear = ((-cos(facing) - 0.2f) / 0.68f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
+    private val rearStep = rear * ((abs(sideView) - 0.08f) / 0.14f).coerceIn(0f, 1f)
+    // 转到后侧时自然抬头，从肩上回望。低头时只让一条前腿刨地。
+    private val graze = support * (1f - rear) * if (action == SceneAction.GRAZE) maxOf(amount, feeding) else feeding
+    private val forage = if (action == SceneAction.FORAGE) support * amount * (1f - feeding) * (1f - rear) else 0f
+    private val lookout = support * amount * (1f - feeding) * when (action) {
+        SceneAction.LOOKOUT -> 1f
+        SceneAction.GRAZE, SceneAction.FORAGE -> rear
+        else -> 0f
+    }
+    private val glance = rear * facing.coerceIn(-1f, 1f) * (0.57f + 0.43f * sin(seconds * 1.52f - 0.9f))
     private val scan = sin(seconds * 2.8f)
     private val chew = graze * (0.5f - 0.5f * cos(seconds * 9.4f))
     private val pawPhase = ((t % 7.3f - 2.6f) / 0.95f).coerceIn(0f, 1f)
     private val brushTime = (seconds % 2.8f - 0.85f).coerceIn(0f, 1f)
-    private val paw = sin(pawPhase * PI.toFloat()).let { it * it * (1f - pace) * pose.idleWeight } *
-        (1f - graze - forage - lookout) + sin(brushTime * PI.toFloat()) * forage * 0.62f
+    private val paw = (sin(pawPhase * PI.toFloat()).let { it * it * (1f - pace) * pose.idleWeight } *
+        (1f - graze - forage - lookout) + sin(brushTime * PI.toFloat()) * forage * 0.62f) * (1f - abs(turning))
     private val recoil = maxOf(0f, -pose.depth)
     private val reach = maxOf(pose.reach, pose.depth) * (1f - graze)
     private val sway = 3.5f * pose.balanceX - 3f * paw + sin(t * 1.65f) * 0.9f + 4f * pose.depth
@@ -57,20 +69,22 @@ internal class SculptSpiritDeer(private val c: Canvas, ch: PixelCharacter, priva
     // 从肩到头骨的向量是 (20, -40)。绕肩转动时保持颈长，头骨另有俯角和左右转动。
     private val bend = 1.79f * graze + (1.26f + 0.09f * scan) * forage - 0.14f * lookout
     private val nod = naturalNod * (1f - graze) + 20f * sin(bend) + 40f * (1f - cos(bend)) - chew * 1.9f
+    private val neckTurn = 0.31f * sideView + 1.08f * glance * lookout - 0.26f * turning
     private val extension = 0.47f * naturalNod * (1f - graze) + 4f * reach - 6f * recoil +
-        20f * (cos(bend) - 1f) + 40f * sin(bend)
+        20f * cos(bend) * cos(neckTurn) - 20f + 40f * sin(bend)
     private val head = run {
-        val direction = Vec3(1f, 0.03f * naturalNod - 0.14f * jump,
-            0.92f - 0.15f * pose.rest + sin(t * 1.45f) * 0.09f - 0.11f * pose.gazeX)
-        val turn = (0.33f + scan * 0.09f) * graze + (0.35f + scan * 0.23f) * forage +
-            (1.05f + scan * 0.13f) * lookout
-        val pitch = 0.81f * graze + (0.57f + 0.06f * scan) * forage - 0.15f * lookout
-        val aim = Vec3(cos(pitch) * cos(turn), sin(pitch), cos(pitch) * sin(turn))
         val weight = graze + forage + lookout
+        val atRest = (0.75f - 0.1f * pose.rest) * sideView + sin(t * 1.45f) * 0.065f
+        val turn = atRest * (1f - weight) + (0.33f * sideView + scan * 0.09f) * graze +
+            (0.35f * sideView + scan * 0.23f) * forage +
+            (1.05f * sideView * (1f - rear) + 1.77f * glance + scan * 0.13f) * lookout -
+            0.11f * pose.gazeX - 0.42f * turning
+        val pitch = (0.022f * naturalNod - 0.14f * jump) * (1f - weight) +
+            0.81f * graze + (0.57f + 0.06f * scan) * forage - 0.15f * lookout
         Basis3.fromForward(
             Vec3(39f + sway + extension, -32f + spine(35f) + nod,
-                6f + pose.neck * 8f + pose.depth * 7f + scan * (3f * graze + 8f * forage)),
-            direction * (1f - weight) + aim * weight,
+                20f * sin(neckTurn) + pose.neck * 8f + pose.depth * 7f + scan * (3f * graze + 8f * forage)),
+            Vec3(cos(pitch) * cos(turn), sin(pitch), cos(pitch) * sin(turn)),
             bankRad = pose.balanceX * 0.14f + 0.04f * sin(t * 1.86f) + 0.13f * lookout * scan,
         )
     }
@@ -251,19 +265,26 @@ internal class SculptSpiritDeer(private val c: Canvas, ch: PixelCharacter, priva
         val diagonal = sign * side
         val brush = if (front && side == 1) paw else 0f
         val swing = diagonal * pose.stride
-        val flex = maxOf(0f, diagonal * pose.stepLift)
+        // 转身时由对角两蹄交替支撑，落地半周沿转向反向送回，抬起半周迈向新方向。
+        val plant = diagonal * cos(stepAngle)
+        val pivot = (if (front) 0.10f else 0.16f) * turning * diagonal * sin(stepAngle)
+        val flex = maxOf(0f, diagonal * pose.stepLift, plant * abs(turning) * 0.54f)
         val hip = if (front) 24f else -32f
-        val z = side * 10f
+        val shoulderZ = side * 10f
+        // 站定时后蹄比前蹄略宽。膝和球节跟随各自的支撑方向，正面能看到两对蹄。
+        val width = (if (front) 6.5f else 16.5f) + sign * 2.6f * rearStep
+        val z = side * width - hip * pivot
         val pawTime = pawPhase + (brushTime - pawPhase) * forage
-        // 近侧腿略后置，斜向观察时四蹄仍然分开。固定站姿，镜头移动不改变落脚点。
-        val footX = hip + 2f - side * (9.5f - 6f * pace) + swing * 21f + brush * (pawTime - 0.45f) * 38f +
+        // 逐渐侧身时才前后错开双蹄，斜视时保留对角腿之间的空隙。
+        val stagger = side * (9.5f - 6f * pace) * sideView * sideView * sideView
+        val footX = hip + 2f - stagger + swing * 21f + shoulderZ * pivot + brush * (pawTime - 0.45f) * 38f +
             jump * (if (front) -6f else -15f) + (if (front) 9f * reach else -4f * recoil)
         val curl = maxOf(flex, brush, jump, if (front && side > 0) reach else 0f)
         val footY = FLOOR - maxOf(flex * 17f, brush * 16f, jump * (if (front) 27f else 18f),
             if (front && side > 0) reach * 10f else 0f)
         val fetlockX = footX - 4f + 5f * curl
         val fetlockY = footY - 10f
-        val step = -(6.5f - 4f * pace) * side
+        val step = -0.68f * stagger
         val jointX = hip + sway + step + swing * 8f - sign * (if (front) 5f else 10f)
         val jointY = spine(hip) + 24f - flex * 6f - jump * 5f
         // 肘到球节之间用等长双连杆，前腕向前收，后飞节向后收。
@@ -271,12 +292,15 @@ internal class SculptSpiritDeer(private val c: Canvas, ch: PixelCharacter, priva
         val dy = fetlockY - jointY
         val span = hypot(dx, dy)
         val length = if (front) 41f else 46f
-        val bend = sign * 0.5f * sqrt(maxOf(0f, length * length - span * span)) / span.coerceAtLeast(1f)
+        val dz = z - shoulderZ
+        val bend = sign * 0.5f * sqrt(maxOf(0f, length * length - span * span - dz * dz)) / span.coerceAtLeast(1f)
         val kneeX = jointX + dx * 0.5f + dy * bend
         val kneeY = jointY + dy * 0.5f - dx * bend
         fun ring(x: Float, y: Float, r: Float, w: Float, col: Int, tilt: Float = 0f) {
-            val base = mix(col, hoof, 0.36f * (-side * c.m22).coerceAtLeast(0f))
-            section(x, y, z, -r, tilt, w, shade(base, 0.68f), base, shade(base, 1.14f))
+            val far = maxOf(-side * c.m22, -sign * c.m20).coerceAtLeast(0f)
+            val base = mix(col, hoof, 0.36f * far)
+            val lateral = shoulderZ + dz * ((y - jointY) / dy.coerceAtLeast(1f)).coerceIn(0f, 1f)
+            section(x, y, lateral, -r, tilt, w, shade(base, 0.68f), base, shade(base, 1.14f))
         }
         fresh = true
         val shoulder = hip + sway + step * 0.46f
@@ -331,7 +355,7 @@ internal class SculptSpiritDeer(private val c: Canvas, ch: PixelCharacter, priva
         fun anchor(name: String, x: Float, y: Float, z: Float) {
             c.anchors.place(c, name, head.wx(x, y, z), head.wy(x, y, z), head.wz(x, y, z))
         }
-        // 下颌轻轻侧磨。嘴部锚点、咬合线和草尖使用相同的关节位置。
+        // 下颌轻轻侧磨，嘴部锚点随咬合线移动。
         val jaw = chew * 1.6f
         val grind = sin(seconds * 9.4f) * graze * 1.2f
         if (graze > 0f) {

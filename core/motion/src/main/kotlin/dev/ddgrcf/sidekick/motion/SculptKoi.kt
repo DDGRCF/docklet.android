@@ -52,7 +52,8 @@ internal class SculptKoi(private val c: Canvas, ch: PixelCharacter, private val 
     private val dive = if (scene?.action == SceneAction.DIVE) scene.intensity else 0f
     private val current = (scene?.seconds ?: 0f) * 1.76f
     private val descent = dive * (0.75f + 0.25f * sin(current))
-    private val turn = swim * sin(current)
+    private val steering = (scene?.turning ?: 0f) * (1f - pose.rest)
+    private val turn = (swim * sin(current) + steering).coerceIn(-1f, 1f)
     private val tailTurn = swim * sin(current - 2.5f)
     private val tailRootTurn = swim * sin(current - 2.1f)
     private val phase = t * 3.8f + (swim + dive) * 0.38f * sin(current * 2f)
@@ -67,7 +68,7 @@ internal class SculptKoi(private val c: Canvas, ch: PixelCharacter, private val 
         val s = (axis[i] - axis.first()) / (axis.last() - axis.first())
         val front = (1f - s) * (1f - s)
         val tail = s * s
-        // 荷叶下转向时吻端先偏向水面，波峰逐段传到尾柄。下潜时压低吻端、上抬尾柄。
+        // 转向时吻端先偏转，尾柄反向蹬水。下潜时压低吻端、上抬尾柄。
         val bend = swim * sin(current - 1.8f * s)
         val sweep = (effort + 0.36f * recoil) * sin(phase - s * 4.2f) + 0.42f * (pose.stride * cos(4f * s) - pose.stepLift * sin(4f * s))
         Vec3(
@@ -76,7 +77,7 @@ internal class SculptKoi(private val c: Canvas, ch: PixelCharacter, private val 
             6f * pose.motionScale * sin(1.45f * t - s) * pose.resting(1f, 0.3f) + front * nod + tail * (sweep * 7f - pose.balanceX * 5f) +
                 (0.53f - s) * 33f * descent - front * swim * (5f + 3f * cos(current * 2f)),
             front * (pose.depth * 18f + pose.neck * 14f) + tail * (17f * sweep - pose.balanceX * 9f) +
-                (front * 19f - tail * 13f) * bend - front * 13f * descent,
+                (front * 19f - tail * 13f) * bend - front * 13f * descent + steering * (17f * front - 11f * tail),
         )
     }
 
@@ -139,21 +140,23 @@ internal class SculptKoi(private val c: Canvas, ch: PixelCharacter, private val 
         c.anchors.place(c, "head", p.x, p.y - height[3], p.z)
         c.anchors.place(c, "mouth", lip.x, lip.y + 2f, lip.z)
         val gape = if (pose.surprisedMouth) 2f else 0.5f + 0.5f * sin(phase)
-        c.ellip(lip.x, lip.y + 2f, lip.z, 3f, 2.5f + gape, 6f, coral)
-        c.ellip(lip.x - 2f, lip.y + 2f, lip.z, 1.6f, 0.7f + gape, 4f, ink)
+        c.line(lip.x, lip.y + 2f, lip.z - 3f, lip.x, lip.y + 2f, lip.z + 3f, 2.5f + gape, 2.5f + gape, coral)
+        c.line(lip.x - 2.3f, lip.y + 2f, lip.z - 2.6f, lip.x - 2.3f, lip.y + 2f, lip.z + 2.6f,
+            0.7f + gape, 0.7f + gape, ink)
         for (s in -1..1 step 2) {
             val z = p.z + s * 17f
-            val x = p.x - 1f + pose.gazeX.coerceIn(-1.5f, 1.5f)
+            val x = p.x - 4.5f + pose.gazeX.coerceIn(-1.5f, 1.5f)
             val y = p.y - 4f - pose.gazeZ.coerceIn(-1.5f, 1.5f)
-            c.anchors.place(c, if (s < 0) "eyeL" else "eyeR", x, y, z + s * 5f)
+            c.anchors.place(c, if (s < 0) "eyeL" else "eyeR", x, y, z + s * 4f)
             if (pose.blink || pose.rest > 0.8f) {
                 c.line(x - 5f, y, z + s * 2f, x, y + 1.7f, z + s * 3f, 1f, 1.5f, ink, flat = true)
                 c.line(x, y + 1.7f, z + s * 3f, x + 5f, y, z + s * 4f, 1.5f, 1f, ink, flat = true)
             } else {
-                c.sph(p.x, p.y - 4f, z, 6.4f, ink, flat = true)
-                c.sph(p.x, p.y - 4f, z + s * 2f, 5.5f, SculptCanvas.GOLD_ARGB)
-                c.sph(x, y, z + s * 5f, 4.2f, PUPIL_DARK_ARGB, flat = true)
-                c.sph(x - 1.4f, y - 1.5f, z + s * 8.4f, 1.6f, WHITE_ARGB, flat = true)
+                val visible = ((s * c.m22 * 0.74f - c.m20 * 0.67f) * 3f).coerceIn(0f, 1f)
+                c.sph(p.x, p.y - 4f, z, 6.4f * visible, ink, flat = true)
+                c.sph(p.x - 1.4f, p.y - 4f, z + s * 1.6f, 5.5f * visible, SculptCanvas.GOLD_ARGB)
+                c.sph(x, y, z + s * 4f, 3.8f * visible, PUPIL_DARK_ARGB, flat = true)
+                c.sph(x - 2.8f, y - 1.5f, z + s * 6.6f, 1.6f * visible, WHITE_ARGB, flat = true)
             }
             val g = spine[4]
             val pulse = sin(phase) * 0.7f

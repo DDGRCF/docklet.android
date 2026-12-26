@@ -10,10 +10,9 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class AvatarSceneTest {
-    @Test fun waitingAndActivityOverrideLeisureWithoutSilencingThePhone() {
-        val g = GravitySample(tiltX = -0.6f, driftX = 0.2f, tiltY = 0.4f)
+    @Test fun waitingAndActivityOverrideLeisure() {
         fun sample(phase: String, action: String = "idle", typed: Float = 0f, gripping: Boolean = false) =
-            sceneInput(phase, action, StackInteraction(typingEnergy = typed), g, gripping, Feeling.CALM, true)
+            sceneInput(phase, action, StackInteraction(typingEnergy = typed), gripping, Feeling.CALM)
         for ((state, phases) in mapOf(
             CompanionState.WORKING to listOf("working", "thinking", "summarizing"),
             CompanionState.WAITING to listOf("approval", "question"),
@@ -22,9 +21,6 @@ class AvatarSceneTest {
         )) for (phase in phases) {
             val cues = sample(phase, "stopped", 1f)
             assertEquals(state, cues.state)
-            assertEquals(g.tiltX, cues.tiltX)
-            assertEquals(g.driftX, cues.driftX)
-            assertTrue(cues.night)
         }
         assertEquals(CompanionState.SLEEPING, sample("idle", "stopped").state)
         assertEquals(CompanionState.ENGAGED, sample("idle", typed = 1f).state)
@@ -48,8 +44,7 @@ class AvatarSceneTest {
         val next = frame(1210, MotionContext.CHAT, "approval")
         assertEquals(CompanionState.WAITING, next.pose.scene!!.state)
         assertEquals(SceneAction.NONE, next.pose.scene!!.action)
-        assertTrue(next.pose.balanceX > 0f && next.pose.scene!!.parallax != 0f)
-        assertEquals(last.pose.scene!!.habitat, next.pose.scene!!.habitat)
+        assertTrue(next.pose.balanceX > 0f)
         assertEquals(0f, frame(1800, MotionContext.LIST).pose.scene!!.seconds, 0f)
     }
 }

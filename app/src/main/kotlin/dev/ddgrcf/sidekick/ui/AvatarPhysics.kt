@@ -44,7 +44,7 @@ internal data class AvatarPhysicsOutput(
  * - 倒置 / 猛倾 (>62°)：失重飞出 → 啪地扒住顶栏/侧边围栏 → 绕爪子单摆晃荡 → 挣扎蹬腿冒汗
  * - 翻正：松手噗通落回原位 → 压扁缓冲 + 砸出双侧尘土
  */
-internal class AvatarPhysics {
+internal class AvatarPhysics(private val lean: Float = 1f, private val tempo: Float = 1f) {
     var state: AvatarPhysicsState = AvatarPhysicsState.GROUNDED
         private set
     private var clingMode: AvatarClingMode = AvatarClingMode.NONE
@@ -77,7 +77,7 @@ internal class AvatarPhysics {
         onStruggle: () -> Unit = {},
         onLand: () -> Unit = {},
     ): AvatarPhysicsOutput {
-        val dt = if (lastStepMs == 0L) 0.032f else ((nowMs - lastStepMs).coerceIn(4L, 64L) / 1000f)
+        val dt = tempo * (if (lastStepMs == 0L) 0.032f else (nowMs - lastStepMs).coerceIn(4L, 64L) / 1000f)
         lastStepMs = nowMs
 
         val absGx = abs(gravityX)
@@ -94,14 +94,14 @@ internal class AvatarPhysics {
                     state = AvatarPhysicsState.SLIDING
                     clingMode = AvatarClingMode.SLIDE
                 } else {
-                    val targetX = (gravityX * 7f).coerceIn(-5.5f, 5.5f)
+                    val targetX = (gravityX * 7f * lean).coerceIn(-5.5f, 5.5f)
                     val targetY = ((1f - gravityY.coerceIn(0f, 1f)) * 2.5f).coerceIn(0f, 2.2f)
                     vx += ((targetX - ox) * 42f - vx * 7.2f + jerkX * 13f) * dt
                     vy += ((targetY - oy) * 48f - vy * 8.0f + jerkY * 10f) * dt
                     ox = (ox + vx * dt).coerceIn(-7.5f, 7.5f)
                     oy = (oy + vy * dt).coerceIn(-5f, 3.5f)
 
-                    val targetSwing = (gravityX * 0.38f).coerceIn(-0.42f, 0.42f)
+                    val targetSwing = (gravityX * 0.38f * lean).coerceIn(-0.42f, 0.42f)
                     swingVel += ((targetSwing - swingAngle) * 34f - swingVel * 6.5f + jerkX * 1.9f) * dt
                     swingAngle = (swingAngle + swingVel * dt).coerceIn(-0.48f, 0.48f)
                 }
@@ -122,7 +122,7 @@ internal class AvatarPhysics {
                     ox = (ox + vx * dt).coerceIn(-11f, 11f)
                     oy = (oy + vy * dt).coerceIn(-5f, 4.5f)
 
-                    val targetSwing = (gravityX * 0.48f).coerceIn(-0.52f, 0.52f)
+                    val targetSwing = (gravityX * 0.48f * lean).coerceIn(-0.52f, 0.52f)
                     swingVel += ((targetSwing - swingAngle) * 30f - swingVel * 5.5f + jerkX * 2.4f) * dt
                     swingAngle = (swingAngle + swingVel * dt).coerceIn(-0.56f, 0.56f)
 

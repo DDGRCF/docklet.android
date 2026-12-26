@@ -283,6 +283,7 @@ internal fun SessionAdaptiveHeader(
                                     size = 44.dp,
                                     phase = avatarPhase,
                                     controller = avatarController,
+                                    shareFrame = true,
                                 )
                             }
                         } else {

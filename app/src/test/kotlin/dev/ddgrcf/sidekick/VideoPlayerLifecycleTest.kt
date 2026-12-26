@@ -25,7 +25,7 @@ import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowVideoView
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [30], application = android.app.Application::class)
+@Config(sdk = [30], qualifiers = "zh-rCN")
 class VideoPlayerLifecycleTest {
     @get:Rule val compose = createEmptyComposeRule()
 

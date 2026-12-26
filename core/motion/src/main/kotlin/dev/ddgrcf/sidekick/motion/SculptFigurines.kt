@@ -66,7 +66,8 @@ internal object SculptFigurines {
             val brow = ((5f - v) / 17f).coerceIn(0f, 1f)
             val cheek = ((v - 5f) / 10f).coerceIn(0f, 1f)
             val jaw = ((v - 15f) / 10f).coerceIn(0f, 1f)
-            val w = 39f - 2f * brow - 2.73f * cheek - 10.27f * jaw
+            val w = if (id == "fox") 41f - 8f * brow - 2.87f * cheek - 18.13f * jaw
+                else 39f - 2f * brow - 2.73f * cheek - 10.27f * jaw
             val d = 33f - 3f * brow - cheek - 9f * jaw
             return 2f + d * sqrt((1f - x * x / (w * w)).coerceAtLeast(0f))
         }
@@ -296,7 +297,7 @@ internal object SculptFigurines {
         val neck = (pose.neck + if (furry || isBunny) gaitTilt * 0.65f else 0f).coerceIn(-0.40f, 0.40f)
         c.turnHead(neck)
         if (id == "lion") SculptFur.mane(c, ch, pose, headY)
-        val surface = if (isRobot || isBunny || id == "lion") FaceSurface(c, id, headY) else null
+        val surface = if (isRobot || isBunny || furry) FaceSurface(c, id, headY) else null
         // 4. 精致融合头部轮廓（彻底消除人脸两侧"白棉花球"！）
         when {
             isRobot -> {

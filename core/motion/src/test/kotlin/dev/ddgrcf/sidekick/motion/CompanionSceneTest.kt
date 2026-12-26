@@ -4,13 +4,12 @@ import kotlin.math.abs
 import kotlin.test.*
 
 class CompanionSceneTest {
-    @Test fun eachPartnerReachesEveryDeclaredClipWithoutChangingHabitatOrSnappingTheCamera() {
-        val habitats = mutableSetOf<Habitat>()
+    @Test fun eachPartnerReachesEveryDeclaredClipWithoutSnappingTheCamera() {
         var count = 0
         for (actor in PixelStack.characters) {
             val id = actor.id
             val profile = sceneProfile(id)
-            val scene = CompanionScene(id)
+            val scene = CompanionScene(id, actor.id.hashCode())
             val seen = mutableSetOf<SceneAction>()
             var last: SceneFrame? = null
             val clips = profile.actions
@@ -18,10 +17,9 @@ class CompanionSceneTest {
             assertTrue(clips.size >= 2 && clips.none { it == SceneAction.NONE || it == SceneAction.REST }, id)
             for (ms in 0L..27_000L step 50L) {
                 val f = scene.sample(actor, ms, SceneInput())
-                assertEquals(profile.habitat, f.habitat, id)
                 assertTrue(f.intensity in 0f..1f && f.action in clips, id)
                 last?.let {
-                    assertTrue(abs(it.yaw - f.yaw) < 0.10f && abs(it.pitch - f.pitch) < 0.10f, id)
+                    assertTrue(abs(it.yaw - f.yaw) < 0.16f && abs(it.pitch - f.pitch) < 0.10f, id)
                     if (it.action != f.action) {
                         assertTrue(it.intensity < 0.01f && f.intensity == 0f, id)
                         assertEquals(clips[(clips.indexOf(it.action) + 1) % clips.size], f.action, id)
@@ -31,10 +29,8 @@ class CompanionSceneTest {
                 last = f
             }
             assertEquals(clips.toSet(), seen, id)
-            habitats += profile.habitat
             count += seen.size
         }
-        assertEquals(Habitat.entries.toSet(), habitats)
         assertEquals(73 + 2, count) // 36 款可选角色和旧存档的芽芽
     }
 
@@ -43,11 +39,12 @@ class CompanionSceneTest {
             val scene = CompanionScene(actor.id)
             var time = 0L
             for (state in CompanionState.entries) {
-                val input = SceneInput(state, night = true)
+                val input = SceneInput(state)
                 scene.sample(actor, time, input)
-                val still = scene.sample(actor, time + 1100, input)
-                val moved = scene.sample(actor, time + 1150, input.copy(tiltX = 0.45f, tiltY = -0.45f))
-                assertTrue(moved.night && moved.parallax > still.parallax && moved.elevation < still.elevation)
+                val moved = scene.sample(actor, time + 1150, input)
+                val pose = PixelStack.sessionProjection(actor, StackPose(),
+                    StackInteraction(tiltX = 0.45f, tiltY = -0.45f)).inScene(actor.id, moved)
+                assertTrue(pose.balanceX > 0f && pose.balanceY < 0f)
                 assertEquals(state, moved.state)
                 when (state) {
                     CompanionState.FREE -> assertTrue(moved.action in sceneProfile(actor.id).actions)
@@ -116,28 +113,48 @@ class CompanionSceneTest {
         assertTrue(bite.y("mouth") > still.y("mouth") + 0.05f)
     }
 
-    @Test fun underwaterLayersPreserveFinsAndTendrils() {
-        for (slot in listOf(13, 17)) {
-            val actor = PixelStack.character(slot)
-            val body = StackPose(animSec = 1.25f)
-            val bare = PixelStack.renderFrame(actor, body).copyOf()
-            val scene = SceneFrame(habitat = sceneProfile(actor.id).habitat)
-            val picture = PixelStack.renderFrame(actor, body.inScene(actor.id, scene))
-            var partial = 0
-            var background = 0
-            for (i in bare.indices) {
-                val alpha = bare[i] ushr 24
-                val result = picture[i] ushr 24
-                when (alpha) {
-                    0 -> if (result > 0) background++
-                    255 -> assertEquals(bare[i], picture[i])
-                    else -> {
-                        assertTrue(result >= alpha)
-                        partial++
+    @Test fun everyRoleCanFaceTheViewerOrTurnAroundAndReturnsOnApproval() {
+        for (actor in PixelStack.characters) {
+            val scene = CompanionScene(actor.id, actor.id.hashCode())
+            val samples = mutableListOf<Float>()
+            var seenBack = false
+            var ms = 0L
+            while (ms < 95_000L) {
+                val frame = scene.sample(actor, ms, SceneInput())
+                if (abs(frame.seconds - 2.5f) < 0.001f) {
+                    samples.add(abs(frame.facing))
+                    if (abs(frame.facing) > 2.7f && !seenBack) {
+                        val interrupted = scene.sample(actor, ms + 1, SceneInput(CompanionState.WAITING))
+                        assertEquals(SceneAction.NONE, interrupted.action)
+                        assertEquals(frame.yaw, interrupted.yaw, 0.01f)
+                        for (delta in 50L..1150L step 50L) {
+                            val returning = scene.sample(actor, ms + delta, SceneInput(CompanionState.WAITING))
+                            if (delta == 1150L) assertEquals(0f, returning.facing, 0.01f)
+                        }
+                        ms += 1150
+                        seenBack = true
                     }
+                    if (samples.size == 10) break
                 }
+                ms += 50
             }
-            assertTrue(partial > 100 && background > 1000, actor.id)
+            assertEquals(10, samples.size, actor.id)
+            assertEquals(5, samples.count { it < 0.3f }, actor.id)
+            assertEquals(2, samples.count { it in 0.4f..0.9f }, actor.id)
+            assertEquals(2, samples.count { it in 1.2f..1.65f }, actor.id)
+            assertEquals(1, samples.count { it > 2.7f }, actor.id)
+        }
+    }
+
+    @Test fun noBackgroundOrPropsAreAddedToTheBodyInAnyState() {
+        for (actor in PixelStack.characters) {
+            // 未经时间线的鹿默认沿 +X 站立，保留原雕塑坐标系作像素对照。
+            val frame = SceneFrame(clock = 12f, facing = if (actor.id == "spirit_deer") -frontYaw(actor.id) else 0f)
+            val raw = PixelStack.renderFrame(actor, StackPose()).copyOf()
+            for (state in CompanionState.entries) {
+                val pose = StackPose().inScene(actor.id, frame.copy(state = state))
+                assertTrue(raw.contentEquals(PixelStack.renderFrame(actor, pose)), actor.id)
+            }
         }
     }
 
@@ -146,11 +163,6 @@ class CompanionSceneTest {
         for (actor in PixelStack.characters) {
             val id = actor.id
             val mode = Locomotion.of(id)
-            when (sceneProfile(id).habitat) {
-                Habitat.SKY, Habitat.ORBIT -> assertEquals(Locomotion.FLIGHT, mode, id)
-                Habitat.REEF -> assertEquals(Locomotion.WATER, mode, id)
-                else -> Unit
-            }
             for (action in actions) {
                 val track = MotionTrack(17)
                 val resolved = if (action == "signature") PixelStack.signatureAction(id) else action

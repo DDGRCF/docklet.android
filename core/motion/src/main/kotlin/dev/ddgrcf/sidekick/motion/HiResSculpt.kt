@@ -186,7 +186,6 @@ internal object HiResSculpt {
         }
         c.contact = pose.ao && id != "sprout"
         c.finish(out, pose.outline)
-        if (scene != null) HabitatArt.draw(out, c, character, scene)
         if (maskScratch != null) c.buf.mask.copyInto(maskScratch)
     }
 }

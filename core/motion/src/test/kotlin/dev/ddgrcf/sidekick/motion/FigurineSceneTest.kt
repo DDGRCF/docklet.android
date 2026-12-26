@@ -14,8 +14,8 @@ class FigurineSceneTest {
     }
 
     @Test fun farEyeNarrowsButStaysAttachedWhenTurningInEitherDirection() {
-        for (id in listOf("robot", "bunny", "lion")) {
-            val color = if (id == "lion") SculptCanvas.PUPIL_DARK_ARGB else
+        for (id in listOf("robot", "bunny", "lion", "cat", "tiger", "dog", "fox")) {
+            val color = if (id != "robot" && id != "bunny") SculptCanvas.PUPIL_DARK_ARGB else
                 PixelStack.characters.first { it.id == id }.eyeArgb
             fun area(yaw: Float, eye: String): Int {
                 val pixels = draw(id, yaw)

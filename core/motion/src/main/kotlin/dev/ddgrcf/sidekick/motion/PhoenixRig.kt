@@ -15,6 +15,12 @@ import kotlin.math.sqrt
 
 /** 赤凤。骨架、飞羽、尾羽共用连续时钟，动作混合只改变振幅和姿势。 */
 internal class PhoenixRig(private val c: Canvas, ch: PixelCharacter, private val pose: StackPose) {
+    private companion object {
+        const val EYE_SIDES = 16
+        val eyeU = FloatArray(EYE_SIDES) { cos(it * 2.0 * kotlin.math.PI / EYE_SIDES).toFloat() }
+        val eyeV = FloatArray(EYE_SIDES) { sin(it * 2.0 * kotlin.math.PI / EYE_SIDES).toFloat() }
+    }
+
     private val red = ch.paletteArgb[1]
     private val orange = ch.paletteArgb[2]
     private val ember = ch.paletteArgb[8]
@@ -33,7 +39,12 @@ internal class PhoenixRig(private val c: Canvas, ch: PixelCharacter, private val
     private val cruise = if (scene?.action == SceneAction.GLIDE) scene.intensity else 0f
     private val circling = if (scene?.action == SceneAction.BANK) scene.intensity else 0f
     private val air = (scene?.seconds ?: 0f) * 1.35f
-    private val turn = circling * sin(air)
+    // 开始转身时头先探向弯内，内翼压低，尾羽沿原来航向拖后。背向停留时偶尔回望。
+    private val steering = (scene?.turning ?: 0f) * active
+    private val facing = scene?.facing ?: 0f
+    private val glance = -sin(facing) * (-cos(facing)).coerceAtLeast(0f) *
+        (0.45f + 0.92f * sin(1.64f * t).coerceAtLeast(0f)) * active
+    private val turn = (circling * sin(air) + 0.78f * steering).coerceIn(-1f, 1f)
     // 每几拍短暂滑翔。相位前半段加速，下拍用时更短。
     private val glide = maxOf(
         ((sin(t * 1.48f - 1.4f) - 0.24f) * 1.6f).coerceIn(0f, 1f),
@@ -46,7 +57,7 @@ internal class PhoenixRig(private val c: Canvas, ch: PixelCharacter, private val
     private val bank = pose.balanceX * 0.22f + active * pose.motionScale * sin(t * 2.2f) * 0.07f + turn * 0.23f
     private val y = -4f - lift * 7.2f + 2.4f * pose.motionScale * sin(t * 2.1f) + rest * 7f
     private val head = Vec3(
-        4f + pose.gazeX * 2.4f + sin(t * 2f) * 2f + 16f * bank,
+        pose.gazeX * 2.4f + sin(t * 2f) * 2f + 16f * bank + 4f * glance,
         y - 43f + rest * 17f + pose.focus * 5f - pose.gazeZ * 3f + pose.balanceY * 5f +
             lift * 3f - pose.excitement * 4f + 4f * recoil - reach * 3f,
         20f + pose.focus * 6f + glide * 4f + 12f * pose.depth + 5f * reach + 8f * cruise,
@@ -208,7 +219,7 @@ internal class PhoenixRig(private val c: Canvas, ch: PixelCharacter, private val
         val rhythm = t * 3.3f + side * 0.34f
         // 从尾综骨到羽眼逐段延迟，根部随躯干升降，末端保留上一拍的惯性。
         fun axis(u: Float): Vec3 {
-            val rudder = circling * sin(air - 1.24f * u)
+            val rudder = circling * sin(air - 1.24f * u) + steering * u
             val sway = ((14f - 8f * rest) * pose.motionScale * sin(rhythm - u * 5.6f) + 15f * pose.earLag - 18f * rudder) * u
             return Vec3(
                 side * 3f + fan * u + sway,
@@ -296,12 +307,12 @@ internal class PhoenixRig(private val c: Canvas, ch: PixelCharacter, private val
             var color = colors[n - 1]
             val edge = 6.283185f * (n - 1) / n
             var below = center.offset(sin(edge) * width, 0f, cos(edge) * depth)
-            var tint = mix(back, front, cos(edge) * cos(edge))
+            var tint = mix(back, front, cos(edge).coerceAtLeast(0f))
             for (i in 0 until n) {
                 val angle = i * 6.283185f / n
                 val z = cos(angle)
                 val p = center.offset(sin(angle) * width, 0f, z * depth)
-                val hue = mix(back, front, z * z)
+                val hue = mix(back, front, z.coerceAtLeast(0f))
                 strip(last, previous[i], p, below, color, colors[i], hue, tint)
                 last = previous[i]
                 color = colors[i]
@@ -312,7 +323,7 @@ internal class PhoenixRig(private val c: Canvas, ch: PixelCharacter, private val
             }
         }
         val shoulder = Vec3(0f, y - 6f, 5f)
-        val throat = head.offset(-3f, 9f, -1f)
+        val throat = head.offset(-1.8f, 9f, -1f)
         ring(head.offset(-2f, -11f, -1f), 10f, 9f, red, orange)
         ring(head.offset(0f, -6f, 0f), 14.5f, 13.6f, ember, red)
         ring(head, 16f, 14.4f, ember, red)
@@ -331,6 +342,12 @@ internal class PhoenixRig(private val c: Canvas, ch: PixelCharacter, private val
         c.anchors.place(c, "feet", 0f, y + 33f - 3f * lift + 3f * rest, 6f)
         for (side in -1..1 step 2) {
             val s = side.toFloat()
+            // 两排肩背覆羽贴住后颈和尾综骨，转到背面能看清羽流汇入长尾。
+            for (i in 0..2) {
+                val a = Vec3(s * (3f + i * 3f), y - 7f + i * 4f, -10f - i)
+                val tip = Vec3(s * (1f + i * 3f) - steering * 2f, y + 19f - i * 4f, -18f + i)
+                plume(a, tip, 6.2f - 0.6f * i, -s * 2.8f, ember, if (i == 0) gold else orange, true)
+            }
             // 披肩、颈侧绒羽和胸甲边缘的短金羽。
             for (i in 0..2) {
                 val a = Vec3(s * (4f + i * 4f), y - 13f + i * 3f, 22f - i * 2f)
@@ -349,22 +366,23 @@ internal class PhoenixRig(private val c: Canvas, ch: PixelCharacter, private val
     }
 
     private fun face() {
-        val yaw = 0.25f - pose.gazeX * 0.16f + 0.12f * sin(t * 1.8f) + pose.depth * 0.32f +
-            0.36f * cruise + 0.30f * circling * sin(air + 0.24f)
+        val yaw = pose.gazeX * 0.16f + pose.neck * 0.36f + 0.13f * sin(t * 1.8f) +
+            0.17f * cruise * sin(air) + 0.36f * turn + 0.31f * steering + glance
         val pitch = pose.balanceY * 0.13f + rest * 0.32f - pose.gazeZ * 0.14f +
             0.08f * sin(phase - 1.4f) * power + pose.focus * 0.16f
-        val front = Vec3(cos(pitch) * cos(yaw), sin(pitch), cos(pitch) * sin(yaw))
-        val down = Vec3(-sin(pitch) * cos(yaw), cos(pitch), -sin(pitch) * sin(yaw))
-        val across = Vec3(-sin(yaw), 0f, cos(yaw))
+        val front = Vec3(cos(pitch) * sin(yaw), sin(pitch), cos(pitch) * cos(yaw))
+        val down = Vec3(-sin(pitch) * sin(yaw), cos(pitch), -sin(pitch) * cos(yaw))
+        val across = Vec3(cos(yaw), 0f, -sin(yaw))
         fun local(x: Float, y: Float, z: Float) = head + front * x + down * y + across * z
-        val eye = local(6f, -1.5f, 13f)
         val mouth = local(26f, 3f, 0f)
-        c.anchors.face(c, eye.x, eye.y, eye.z, 0f, mouth.x, mouth.y, mouth.z)
+        c.anchors.place(c, "mouth", mouth.x, mouth.y, mouth.z)
         c.anchors.place(c, "head", head.x, head.y - 14f, head.z)
         for (i in 0..2) {
             val flex = sin(t * 4.2f - i * 0.82f) * 3.8f + lift * 3f + pose.earLag * 7f
             val a = local(-1f, -7f + i, 0f)
-            val tip = local(-26f - i * 11f - form.reach * 15f, -34f - 9f * form.crest + i * 11f + flex + rest * 10f, i * 3f)
+            val spread = (i - 1) * (13f + form.reach * 3f)
+            val tip = local(-30f - i * 8f - form.reach * 15f,
+                -36f - 9f * form.crest + abs(i - 1) * 9f + flex + rest * 10f, spread - 7f * steering)
             if (form.radiance > 0f) c.glowSph(tip.x, tip.y, tip.z, 8f * form.radiance, gold)
             plume(a, tip, 6.5f - i * 0.6f, 6f - i, if (i == 1) red else orange,
                 if (i == 0) cream else gold, true)
@@ -377,22 +395,47 @@ internal class PhoenixRig(private val c: Canvas, ch: PixelCharacter, private val
         for (side in -1..1 step 2) {
             val s = side.toFloat()
             fun cheek(x: Float, y: Float, z: Float) = local(x, y, z * s)
-            plume(cheek(10f, -2f, 11f), cheek(-19f, -10f, 10f), 5f, 2.8f, gold, orange)
-            plume(cheek(7f, 3f, 13f), cheek(-18f, 7f, 11f), 4f, -2.5f, gold, ember)
-            val e = cheek(6f, -1.5f, 13.4f)
+            plume(cheek(9f, -6f, 10f), cheek(-19f, -13f, 10f), 5f, 2.8f, gold, orange)
+            plume(cheek(7f, 4.5f, 12f), cheek(-18f, 8f, 11f), 4f, -2.5f, gold, ember)
+            // 瞳孔、虹膜和眼眶共用头骨曲面。转到侧面时远眼渐窄，背面由头骨自己遮挡。
+            fun eye(u: Float, v: Float, height: Float = 0f, out: Vec3 = Vec3()): Vec3 {
+                val f = 11.5f + 0.66f * u
+                val r = s * (10.1f - 0.75f * u)
+                val d = v - 1.8f
+                val x = front.x * f + across.x * r + down.x * d
+                val y = front.y * f + down.y * d
+                val z = front.z * f + across.z * r + down.z * d
+                val radius = sqrt(x * x / (16f * 16f) + y * y / (14f * 14f) + z * z / (14.4f * 14.4f))
+                val scale = (1.024f + height * 0.065f) / radius
+                return out.set(head.x + x * scale, head.y + y * scale, head.z + z * scale)
+            }
+            fun oval(x: Float, y: Float, w: Float, h: Float, height: Float, color: Int) {
+                // 羽片和眼睛依次绘制，复用三个顶点即可完成整个扇面。
+                val center = eye(x, y, height, plumeRows[0])
+                var prev = eye(x + w, y, height, plumeRows[1])
+                for (j in 1..EYE_SIDES) {
+                    val k = j % EYE_SIDES
+                    val next = eye(x + w * eyeU[k], y + h * eyeV[k], height, plumeRows[1 + j % 2])
+                    c.tri(center.x, center.y, center.z, color, prev.x, prev.y, prev.z, color,
+                        next.x, next.y, next.z, color, flat = true, outlineTag = false)
+                    prev = next
+                }
+            }
+            val e = eye(0f, 0f)
+            c.anchors.place(c, if (side < 0) "eyeL" else "eyeR", e.x, e.y, e.z)
             if (pose.blink || rest > 0.83f) {
-                stroke(cheek(1f, -2.5f, 14.5f), e, 0.8f, 1.4f, PUPIL_DARK_ARGB)
-                stroke(e, cheek(10f, -2.5f, 11f), 1.4f, 0.8f, PUPIL_DARK_ARGB)
+                stroke(eye(-4.8f, -1.2f), e, 0.8f, 1.4f, PUPIL_DARK_ARGB)
+                stroke(e, eye(4.8f, -1.2f), 1.4f, 0.8f, PUPIL_DARK_ARGB)
             } else {
-                val tilt = if (pose.angryEyes) 0.32f else 0.1f
-                val height = 4.2f - pose.focus * 0.82f
-                c.tiltedEllip(e.x, e.y, e.z, 5.8f, height, 1.8f, tilt, PUPIL_DARK_ARGB, flat = true)
-                val iris = cheek(6.4f, -1.4f, 15f)
+                val height = 5.1f - pose.focus * 0.82f
+                val gx = 0.5f - s * pose.gazeX.coerceIn(-1.4f, 1.4f) * 0.74f
+                val gy = -pose.gazeZ.coerceIn(-1.4f, 1.4f) * 0.42f
+                oval(0f, 0f, 6.6f, height, 0f, PUPIL_DARK_ARGB)
                 val hue = if (pose.loveEyes) SculptCanvas.HEART_ARGB else GOLD_ARGB
-                c.sph(iris.x, iris.y, iris.z, 3.1f, hue, flat = true)
-                val p = cheek(6.8f + pose.gazeX * 0.65f, -1.7f - pose.gazeZ * 0.6f, 16.7f)
-                c.sph(p.x, p.y, p.z, 2.3f, PUPIL_DARK_ARGB, flat = true)
-                c.sph(p.x - 0.7f, p.y - 1f, p.z + 2f * s, 1.05f, WHITE_ARGB, flat = true)
+                oval(gx, gy, 4.4f, height * 0.79f, 0.28f, hue)
+                oval(gx, gy, 3.1f, height * 0.6f, 0.54f, PUPIL_DARK_ARGB)
+                oval(gx + 0.9f * s, gy - 1.15f, 1.38f, 1.38f, 0.77f, WHITE_ARGB)
+                if (pose.angryEyes) stroke(eye(-5f, -4.8f), eye(5f, -1.6f), 1f, 1.4f, wine)
             }
             if (pose.cryEyes) {
                 val tear = cheek(5f, 5f + sin(phase), 14f)

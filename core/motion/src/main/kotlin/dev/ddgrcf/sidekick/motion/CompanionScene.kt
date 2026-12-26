@@ -1,9 +1,10 @@
 package dev.ddgrcf.sidekick.motion
 
 import dev.ddgrcf.sidekick.motion.behavior.Feeling
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
-
-enum class Habitat { MEADOW, FOREST, SKY, POND, REEF, WORKSHOP, ORBIT, STUDY }
+import kotlin.random.Random
 
 enum class SceneAction {
     NONE, GRAZE, GLIDE, BANK, SWIM, DIVE, SNIFF, STRETCH, LOOKOUT, PLAY, FORAGE,
@@ -16,46 +17,40 @@ enum class CompanionState { FREE, SLEEPING, ENGAGED, WORKING, WAITING, WATCHING,
 data class SceneInput(
     val state: CompanionState = CompanionState.FREE,
     val feeling: Feeling = Feeling.CALM,
-    val night: Boolean = false,
-    val tiltX: Float = 0f,
-    val tiltY: Float = 0f,
-    val driftX: Float = 0f,
-    val depth: Float = 0f,
 )
 
-/** 上一个姿势被高优先级事件打断后，只允许关节收势，不延续旧的动作和道具。 */
+/** 上一个姿势被高优先级事件打断后，只允许关节收势，不重放旧的动作。 */
 data class SceneRelease(val action: SceneAction, val seconds: Float, val intensity: Float)
 
-data class SceneProfile(val habitat: Habitat, val actions: List<SceneAction>)
+data class SceneProfile(val actions: List<SceneAction>)
 
 fun sceneProfile(id: String): SceneProfile = when (id) {
-    "spirit_deer" -> SceneProfile(Habitat.MEADOW, listOf(SceneAction.GRAZE, SceneAction.LOOKOUT, SceneAction.FORAGE))
-    "azure_dragon", "frost_dragon", "phoenix" -> SceneProfile(Habitat.SKY, listOf(SceneAction.GLIDE, SceneAction.BANK))
-    "ember_dragon", "storm_dragon" -> SceneProfile(Habitat.SKY, listOf(SceneAction.BANK, SceneAction.GLIDE))
-    "koi_fish" -> SceneProfile(Habitat.POND, listOf(SceneAction.SWIM, SceneAction.DIVE))
-    "star_jellyfish" -> SceneProfile(Habitat.REEF, listOf(SceneAction.DIVE, SceneAction.SWIM))
+    "spirit_deer" -> SceneProfile(listOf(SceneAction.GRAZE, SceneAction.LOOKOUT, SceneAction.FORAGE))
+    "azure_dragon", "frost_dragon", "phoenix" -> SceneProfile(listOf(SceneAction.GLIDE, SceneAction.BANK))
+    "ember_dragon", "storm_dragon" -> SceneProfile(listOf(SceneAction.BANK, SceneAction.GLIDE))
+    "koi_fish" -> SceneProfile(listOf(SceneAction.SWIM, SceneAction.DIVE))
+    "star_jellyfish" -> SceneProfile(listOf(SceneAction.DIVE, SceneAction.SWIM))
     else -> characterProfile(id)
 }
 
-/** 不可变的一帧。动作时间在切换时归零，环境时间连续前进，镜头单位为弧度。 */
+/** 不可变的一帧。动作时间在切换时归零，身体时钟连续前进，朝向和俯仰单位为弧度。 */
 data class SceneFrame(
     val action: SceneAction = SceneAction.NONE,
     val intensity: Float = 0f,
     val seconds: Float = 0f,
     val state: CompanionState = CompanionState.FREE,
-    val habitat: Habitat = Habitat.MEADOW,
-    val night: Boolean = false,
     val clock: Float = 0f,
     val yaw: Float = 0f,
     val pitch: Float = 0f,
-    val parallax: Float = 0f,
-    val elevation: Float = 0f,
-    val visibility: Float = 1f,
+    val facing: Float = 0f,
+    val turning: Float = 0f,
     val release: SceneRelease? = null,
 )
 
 /** 每位伙伴一份记忆。短暂交互不重放上一个片段，离开太久只选择下一段。 */
-class CompanionScene(private val id: String) {
+class CompanionScene(private val id: String, seed: Int = Random.nextInt()) {
+    private val facing = CompanionFacing(seed)
+    private val front = frontYaw(id)
     private val profile = sceneProfile(id)
     private var previous: CompanionState? = null
     private var outgoing: SceneRelease? = null
@@ -67,7 +62,6 @@ class CompanionScene(private val id: String) {
     private var duration = 0L
     private var yaw = 0f
     private var pitch = 0f
-    private var visibility = 1f
 
     fun sample(actor: PixelCharacter, nowMs: Long, input: SceneInput): SceneFrame {
         val now = maxOf(last, nowMs)
@@ -75,7 +69,9 @@ class CompanionScene(private val id: String) {
         val resume = last < 0L || gap > 1_500L
         val entering = previous != input.state || resume
         last = now
+        facing.advance(now)
         if (entering || now - started >= duration) {
+            facing.aim(now, input.state == CompanionState.FREE, resume)
             val old = previousFrame
             if (resume) {
                 outgoing = null
@@ -109,23 +105,18 @@ class CompanionScene(private val id: String) {
         val aim = sceneCamera(id, action, weight, seconds)
         val k = if (resume) 1f else 1f - kotlin.math.exp(-gap / 320f)
         yaw += (aim.first - yaw) * k
-        pitch += (aim.second - pitch) * k
-        val quiet = when (input.state) {
-            CompanionState.FREE, CompanionState.SLEEPING -> 1f
-            CompanionState.ENGAGED -> 0.75f
-            CompanionState.WORKING -> 0.46f
-            else -> 0.32f
-        }
-        visibility += (quiet - visibility) * k
-        val parallax = (input.tiltX + input.driftX * 0.6f + yaw * 0.65f).coerceIn(-1f, 1f)
-        val elevation = (input.tiltY + input.depth * 0.65f).coerceIn(-1f, 1f)
+        val elevation = if (id == "spirit_deer") -0.14f * abs(cos(facing.angle)) else 0f
+        pitch += (aim.second + elevation - pitch) * k
         // 连续到达的审批、提问和工作信号不重置收势时间。
         val elapsed = now - releasedAt
         if (elapsed >= 320) outgoing = null
         val release = outgoing?.let { it.copy(intensity = it.intensity * (1f - smooth(elapsed / 320f))) }
-        return SceneFrame(action, weight, seconds, input.state, profile.habitat, input.night,
-            ((now + actor.temperament.offsetMs) % 86_400_000L) * 0.001f,
-            yaw, pitch, parallax, elevation, visibility, release).also { previousFrame = it }
+        return SceneFrame(
+            action, weight, seconds, input.state,
+            clock = ((now + actor.temperament.offsetMs) % 86_400_000L) * 0.001f,
+            yaw = front + facing.angle + yaw, pitch = pitch, facing = facing.angle,
+            turning = facing.turning, release = release,
+        ).also { previousFrame = it }
     }
 
     private fun smooth(value: Float): Float {
@@ -134,7 +125,7 @@ class CompanionScene(private val id: String) {
     }
 }
 
-/** 统一构图。身体朝向进入三维投影，场景层按远近产生相对运动，不旋转最终位图。 */
+/** 动作只补充小幅偏转与俯仰，身体朝向独立选择。 */
 private fun sceneCamera(id: String, action: SceneAction, weight: Float, seconds: Float): Pair<Float, Float> {
     val bank = action == SceneAction.BANK || action == SceneAction.DIVE
     val aim = when (id) {
@@ -154,12 +145,12 @@ private fun sceneCamera(id: String, action: SceneAction, weight: Float, seconds:
             else -> -0.22f to 0.08f
         }
     }
-    val base = if (id == "spirit_deer") -0.32f else 0f
+    val range = if (id == "spirit_deer") 0.10f else 0.31f
     val pan = if (action == SceneAction.REST) 0f else 0.055f * sin(seconds * 1.35f)
-    return (base + (aim.first + pan - base) * weight) to (aim.second * weight)
+    return ((aim.first + pan) * range * weight) to (aim.second * weight)
 }
 
-/** 收势只提供给关节。背景、道具与外部读到的仍然是这一帧的真实会话状态。 */
+/** 收势只提供给关节。外部仍然读到这一帧的真实会话状态。 */
 internal fun SceneFrame.joints(): SceneFrame = release?.let {
     copy(action = it.action, seconds = it.seconds, intensity = it.intensity, release = null)
 } ?: this

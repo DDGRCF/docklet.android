@@ -224,6 +224,27 @@ internal fun buildChatItems(
     return out
 }
 
+/** 每轮只镜像一个头像。排队和系统事件不换轮，已发出的提问立即让旧回复静止。 */
+internal fun latestReplyAvatarKey(
+    items: List<ChatItem>,
+    standaloneReply: Boolean,
+    ownerSeq: Long,
+): String? {
+    for (index in items.indices.reversed()) {
+        when (val item = items[index]) {
+            // 等待首个字时只有提示行。工具调用之间的短暂等待仍可沿用本轮助手头像。
+            ChatItem.Live -> if (standaloneReply) return item.key
+            is ChatItem.Optimistic -> if (!item.message.queued) return null
+            is ChatItem.Turn -> when (val turn = item.turn) {
+                is ChatTurn.User -> return null
+                is ChatTurn.Assistant -> return turn.key.takeIf { ownerSeq <= turn.lastSeq }
+                is ChatTurn.SystemEvent -> continue
+            }
+        }
+    }
+    return null
+}
+
 private data class ChatLayout(
     val index: Int,
     val offset: Int,
@@ -542,6 +563,9 @@ internal fun ChatView(
     val chatItems = remember(turns, optimisticUserMessages, standalone) {
         buildChatItems(turns, optimisticUserMessages, standalone)
     }
+    val mirroredReply = latestReplyAvatarKey(
+        chatItems, showStandaloneStreaming, if (resolvedDraft.active) resolvedDraft.ownerSeq else 0L,
+    )
     val totalItems = chatItems.size + if (pendingForm != null) 1 else 0
 
     // Restore before measurement. A saved LazyColumn index would point at another turn
@@ -779,7 +803,10 @@ internal fun ChatView(
                     if (item === ChatItem.Live) {
                         if (showStandaloneStreaming) {
                             TraceOutputFrame(resolvedDraft)
-                            StreamingAssistantTurn(tool = tool, activeDraft = resolvedDraft, onCopyText = onCopyText)
+                            StreamingAssistantTurn(
+                                tool = tool, activeDraft = resolvedDraft, onCopyText = onCopyText,
+                                mirrorHeader = item.key == mirroredReply,
+                            )
                         } else {
                             AwaitingModelLine(startedMs = turnStartedMs ?: 0L, status = resolvedDraft.status)
                         }
@@ -875,6 +902,7 @@ internal fun ChatView(
                                         ModernAssistantTurn(
                                             tool = tool,
                                             turn = turn,
+                                            mirrorHeader = turn.key == mirroredReply,
                                             liveDraft = if (attachLiveFlows) resolvedDraft else null,
                                             lastEventMs = if (attachLiveFlows && lastEventMsFlow == null) lastEventMs else 0L,
                                             lastEventMsFlow = if (attachLiveFlows) lastEventMsFlow else null,
@@ -1141,11 +1169,26 @@ private data class AssistantTurnMenuTarget(
     val mediaThumbnailB64: String? = null,
 )
 
+@Composable
+private fun ReplyAvatar(tool: String, mirrorHeader: Boolean) {
+    val controller = if (mirrorHeader) LocalAgentAvatarController.current else null
+    val session = LocalSessionAvatarKey.current
+    val identity = if (controller != null && session.isNotBlank() && tool.isNotBlank()) {
+        LocalAgentIdentities.current?.getOrNull(session, tool)
+    } else null
+    if (identity != null && controller != null) {
+        MirroredAgentAvatar(identity, 30.dp, controller, modifier = Modifier.testTag("latest_reply_avatar"))
+    } else {
+        AgentIconOrAvatar(tool, defaultSize = 22.dp, avatarSize = 30.dp)
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ModernAssistantTurn(
     tool: String,
     turn: ChatTurn.Assistant,
+    mirrorHeader: Boolean,
     liveDraft: StreamingMessageState? = null,
     lastEventMs: Long = 0L,
     lastEventMsFlow: StateFlow<Long>? = null,
@@ -1229,12 +1272,7 @@ private fun ModernAssistantTurn(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            AgentIconOrAvatar(
-                tool = tool,
-                defaultSize = 22.dp,
-                avatarSize = 30.dp,
-                phase = if (activeDraft?.active == true) "working" else "still",
-            )
+            ReplyAvatar(tool, mirrorHeader)
             Text(
                 text = authorLabel,
                 style = MaterialTheme.typography.titleSmall.copy(
@@ -1755,6 +1793,7 @@ private fun StreamingAssistantTurn(
     tool: String,
     activeDraft: StreamingMessageState,
     onCopyText: (String, String) -> Unit,
+    mirrorHeader: Boolean,
 ) {
     val authorLabel = activeDraft.model?.takeIf { it.isNotBlank() }
         ?: LocalAgentIdentities.current?.getOrNull(LocalSessionAvatarKey.current, tool)?.name
@@ -1772,7 +1811,7 @@ private fun StreamingAssistantTurn(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            AgentIconOrAvatar(tool = tool, defaultSize = 22.dp, avatarSize = 30.dp, phase = "working")
+            ReplyAvatar(tool, mirrorHeader)
             Text(
                 text = authorLabel,
                 style = MaterialTheme.typography.titleSmall.copy(

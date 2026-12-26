@@ -5,9 +5,9 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** 一个角色的环境、可选片段与关节控制放在一起，避免排到骨架不支持的动作。 */
-private class CharacterPlan(habitat: Habitat, vararg clips: Pair<SceneAction, Gesture.() -> Unit>) {
-    val profile = SceneProfile(habitat, clips.map { it.first })
+/** 一个角色的可选片段与关节控制放在一起，避免排到骨架不支持的动作。 */
+private class CharacterPlan(vararg clips: Pair<SceneAction, Gesture.() -> Unit>) {
+    val profile = SceneProfile(clips.map { it.first })
     val gestures = clips.toMap()
 }
 
@@ -52,23 +52,6 @@ private class Gesture(val t: Float) {
         focus = 0.72f * amount
     }
 
-    /** 道具先吸引目光；头颈只跟随部分行程，保留各自的嗅探、侧耳与扑按。 */
-    fun trackProp(id: String, scene: SceneFrame, viewYaw: Float) {
-        val attention = when (scene.action) {
-            PLAY, ORBIT, SCAN -> 0.88f
-            LOOKOUT, SNIFF, FORAGE -> 0.81f
-            TINKER, SIGNAL -> 0.5f
-            else -> return
-        }
-        val x = (scene.propX(id) - 96f) / 50f
-        val y = (86f - scene.propY()) / 68f
-        gaze += (x - gaze) * attention
-        up += (y - up) * attention
-        neck += (x * 0.25f - neck) * attention * 0.72f
-        // 道具在屏幕坐标系，先减去镜头和模型的固定偏角，保留手机及拖拽的增量。
-        turn += (x * 0.24f - viewYaw - turn) * attention
-    }
-
     fun applyTo(base: StackPose, weight: Float, facing: Float, turnLimit: Float): StackPose {
         // 取景、默认机身偏角和手机姿态占用一部分可见转角。只收敛同方向的自主转动。
         val delta = weight * (turn + neck)
@@ -103,7 +86,7 @@ private class Gesture(val t: Float) {
 
 // 每段都用本地时间驱动。抬爪、翅展、天线、尾摆等交给原模型的关节解算。
 private val plans = mapOf(
-    "dino" to CharacterPlan(Habitat.MEADOW,
+    "dino" to CharacterPlan(
         FORAGE {
             follow(1.65f, 0.78f)
             lower(0.65f + 0.33f * beat(4f))
@@ -119,7 +102,7 @@ private val plans = mapOf(
             right = 1.9f + 1.3f * sin(1.6f * t - 0.52f)
             lag = 0.25f * cos(1.6f * t)
         }),
-    "dragon" to CharacterPlan(Habitat.SKY,
+    "dragon" to CharacterPlan(
         GLIDE {
             follow(1.25f, 0.67f)
             reach = 0.72f + 0.18f * cos(2.2f * t)
@@ -134,7 +117,7 @@ private val plans = mapOf(
             reach = 0.55f * beat(3.36f)
             energy = 0.78f
         }),
-    "tiger" to CharacterPlan(Habitat.FOREST,
+    "tiger" to CharacterPlan(
         LOOKOUT {
             follow(1.3f)
             crouch = 0.5f * beat(2.6f)
@@ -150,7 +133,7 @@ private val plans = mapOf(
             crouch = 0.62f * beat(4.2f, -0.3f)
             lag = -neck
         }),
-    "lion" to CharacterPlan(Habitat.MEADOW,
+    "lion" to CharacterPlan(
         LOOKOUT {
             follow(0.96f, 1.08f)
             pitch = 0.1f
@@ -167,7 +150,7 @@ private val plans = mapOf(
             right = 1.7f * beat(1.6f, 0.14f)
             lag = 0.31f * sin(2.9f * t)
         }),
-    "robot" to CharacterPlan(Habitat.WORKSHOP,
+    "robot" to CharacterPlan(
         SCAN {
             follow(1.75f)
             up = 0.7f * sin(3.5f * t)
@@ -183,7 +166,7 @@ private val plans = mapOf(
             close = 1.9f
             reach = 0.52f * beat(6.5f, 0.24f)
         }),
-    "cat" to CharacterPlan(Habitat.STUDY,
+    "cat" to CharacterPlan(
         // 左右爪轮流按下，手腕的前后差由 DollRig 解算。
         PLAY {
             val press = sin(5f * t)
@@ -203,7 +186,7 @@ private val plans = mapOf(
             earR = 0.55f * arch
             turn = 0.2f * cos(1.58f * t)
         }),
-    "dog" to CharacterPlan(Habitat.MEADOW,
+    "dog" to CharacterPlan(
         SNIFF {
             follow(2.24f, 0.78f)
             lower(0.72f + 0.26f * beat(9.2f))
@@ -219,7 +202,7 @@ private val plans = mapOf(
             bank = -0.15f * gaze
             energy = 0.92f
         }),
-    "bunny" to CharacterPlan(Habitat.MEADOW,
+    "bunny" to CharacterPlan(
         FORAGE {
             lower(0.7f + 0.2f * beat(7.2f))
             left = 2.4f
@@ -235,7 +218,7 @@ private val plans = mapOf(
             bank = 0.13f * gaze
             up = 0.41f
         }),
-    "fox" to CharacterPlan(Habitat.FOREST,
+    "fox" to CharacterPlan(
         SNIFF {
             follow(1.42f)
             up = 0.64f + 0.24f * sin(t * 7.8f)
@@ -250,7 +233,7 @@ private val plans = mapOf(
             earR = 0.6f * beat(4.35f)
             energy = 0.54f
         }),
-    "nine_tail_fox" to CharacterPlan(Habitat.FOREST,
+    "nine_tail_fox" to CharacterPlan(
         LOOKOUT {
             follow(1.2f, 1.12f)
             up = 0.48f * cos(t * 2.4f)
@@ -264,7 +247,7 @@ private val plans = mapOf(
             reach = 0.56f * beat(4.8f)
             lag = -0.7f * sin(t * 2.4f - 0.8f)
         }),
-    "cube_bot" to CharacterPlan(Habitat.WORKSHOP,
+    "cube_bot" to CharacterPlan(
         TINKER {
             lower(0.84f)
             left = 1.6f + 1.4f * sin(5f * t)
@@ -280,7 +263,7 @@ private val plans = mapOf(
             earR = 0.55f * beat(6.2f, 0.16f)
             earL = -0.3f * beat(3.1f)
         }),
-    "cube_tv" to CharacterPlan(Habitat.STUDY,
+    "cube_tv" to CharacterPlan(
         SIGNAL {
             follow(1.76f, 0.73f)
             earL = 0.75f * beat(4.9f)
@@ -295,7 +278,7 @@ private val plans = mapOf(
             left = 1.7f
             close = 1.1f
         }),
-    "cube_knight" to CharacterPlan(Habitat.FOREST,
+    "cube_knight" to CharacterPlan(
         LOOKOUT {
             follow(1.14f)
             left = 2.9f
@@ -311,7 +294,7 @@ private val plans = mapOf(
             up = -0.6f * salute
             turn = 0.16f * cos(1.82f * t)
         }),
-    "cube_astro" to CharacterPlan(Habitat.ORBIT,
+    "cube_astro" to CharacterPlan(
         ORBIT {
             follow(1.56f)
             bank = -0.18f * gaze
@@ -326,7 +309,7 @@ private val plans = mapOf(
             left = 2f + 1.75f * sin(2.1f * t)
             reach = 0.46f * beat(2.1f)
         }),
-    "cube_arcade" to CharacterPlan(Habitat.WORKSHOP,
+    "cube_arcade" to CharacterPlan(
         // 目光先追踪，摇杆和按钮随后响应。
         PLAY {
             follow(3.1f, 0.86f)
@@ -342,7 +325,7 @@ private val plans = mapOf(
             right = left
             bank = 0.16f * cos(1.6f * t)
         }),
-    "cube_cat" to CharacterPlan(Habitat.STUDY,
+    "cube_cat" to CharacterPlan(
         PLAY {
             follow(2.65f)
             right = 3.72f * beat(2.65f, 0.19f)
@@ -356,7 +339,7 @@ private val plans = mapOf(
             earR = 0.5f - 0.3f * sin(3.08f * t)
             bank = 0.14f * gaze
         }),
-    "cube_dino" to CharacterPlan(Habitat.MEADOW,
+    "cube_dino" to CharacterPlan(
         FORAGE {
             follow(1.55f, 0.68f)
             lower(0.84f)
@@ -376,7 +359,7 @@ private val plans = mapOf(
             right = 2.6f * yawn
             lag = 0.7f * cos(1.48f * t)
         }),
-    "cube_owl" to CharacterPlan(Habitat.SKY,
+    "cube_owl" to CharacterPlan(
         GLIDE {
             follow(1.54f)
             up = -0.65f
@@ -393,7 +376,7 @@ private val plans = mapOf(
             reach = 0.57f
             rise = 0.86f * cos(3.7f * t)
         }),
-    "cube_core" to CharacterPlan(Habitat.ORBIT,
+    "cube_core" to CharacterPlan(
         ORBIT {
             turn = 0.46f * sin(1.14f * t)
             pitch = 0.13f * cos(1.14f * t)
@@ -408,7 +391,7 @@ private val plans = mapOf(
             rise = 1.8f * expand
             gaze = sin(2.09f * t)
         }),
-    "head_bot" to CharacterPlan(Habitat.WORKSHOP,
+    "head_bot" to CharacterPlan(
         SCAN {
             follow(2.16f)
             up = 0.75f * cos(4.32f * t)
@@ -420,7 +403,7 @@ private val plans = mapOf(
             lag = 0.55f * cos(3.15f * t)
             bank = 0.14f * sin(3.15f * t)
         }),
-    "head_kitty" to CharacterPlan(Habitat.STUDY,
+    "head_kitty" to CharacterPlan(
         PLAY {
             follow(2.71f)
             up = 0.69f * cos(2.71f * t)
@@ -433,7 +416,7 @@ private val plans = mapOf(
             earR = 0.58f * beat(4f, 0.31f)
             lag = 0.34f * cos(t * 1.36f)
         }),
-    "head_tv" to CharacterPlan(Habitat.WORKSHOP,
+    "head_tv" to CharacterPlan(
         SCAN {
             follow(2.8f, 1.14f)
             neck = 0.34f * sin(2.8f * t - 0.25f)
@@ -445,7 +428,7 @@ private val plans = mapOf(
             neck = 0.28f * cos(2.24f * t)
             reach = 0.54f * beat(2.24f)
         }),
-    "head_shiba" to CharacterPlan(Habitat.MEADOW,
+    "head_shiba" to CharacterPlan(
         SNIFF {
             follow(1.68f, 0.83f)
             lower(0.63f)
@@ -458,7 +441,7 @@ private val plans = mapOf(
             up = 0.6f
             energy = 0.76f + 0.22f * sin(5.9f * t)
         }),
-    "head_frog" to CharacterPlan(Habitat.POND,
+    "head_frog" to CharacterPlan(
         LOOKOUT {
             follow(2.05f, 1.26f)
             crouch = 0.52f * beat(2.05f)
@@ -471,7 +454,7 @@ private val plans = mapOf(
             energy = 0.93f * snap
             crouch = 0.64f * beat(4.7f)
         }),
-    "head_panda" to CharacterPlan(Habitat.FOREST,
+    "head_panda" to CharacterPlan(
         FORAGE {
             lower(0.58f)
             neck = 0.22f * sin(1.72f * t)
@@ -484,7 +467,7 @@ private val plans = mapOf(
             earL = -0.5f * cos(1.52f * t)
             earR = -earL
         }),
-    "head_dev" to CharacterPlan(Habitat.STUDY,
+    "head_dev" to CharacterPlan(
         READ {
             lower(0.89f)
             gaze = 1.11f * sin(4.2f * t)
@@ -497,7 +480,7 @@ private val plans = mapOf(
             earR = 0.6f * beat(6.8f, 0.27f)
             pitch = 0.14f * sin(3.4f * t)
         }),
-    "head_slime" to CharacterPlan(Habitat.REEF,
+    "head_slime" to CharacterPlan(
         SWIM {
             follow(1.52f, 0.82f)
             rise = 2f * cos(t * 2f)
@@ -511,7 +494,7 @@ private val plans = mapOf(
             crouch = 0.86f * beat(1.39f, -0.34f)
             lag = 0.49f * cos(t * 1.39f)
         }),
-    "head_king" to CharacterPlan(Habitat.ORBIT,
+    "head_king" to CharacterPlan(
         ORBIT {
             follow(1.24f, 1.1f)
             bank = 0.11f * cos(1.24f * t)
@@ -525,7 +508,7 @@ private val plans = mapOf(
             lag = 0.58f * sin(2.1f * t - 0.47f)
         }),
     // 旧头像仍可在历史会话出现。
-    "sprout" to CharacterPlan(Habitat.MEADOW,
+    "sprout" to CharacterPlan(
         STRETCH {
             up = 0.72f
             left = 2.6f + 1.1f * sin(1.72f * t)
@@ -561,7 +544,10 @@ internal fun StackPose.characterScene(id: String, scene: SceneFrame): StackPose 
     }
     val motion = Gesture(scene.seconds).apply(move)
     val viewYaw = scene.yaw + bias
-    motion.trackProp(id, scene, viewYaw)
+    // 转身前先移动视线，头和耳朵稍后跟上，避免像转台一样整身旋转。
+    motion.gaze += 0.54f * scene.turning
+    motion.neck += 0.16f * scene.turning
+    motion.lag -= 0.27f * scene.turning
     return motion.applyTo(this, weight, yaw + neck + viewYaw, limit)
 }
 

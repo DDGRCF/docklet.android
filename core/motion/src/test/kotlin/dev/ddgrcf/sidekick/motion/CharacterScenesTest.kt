@@ -16,11 +16,11 @@ class CharacterScenesTest {
             assertEquals(profile, sceneProfile(actor.id))
             assertTrue(profile.actions.distinct().size >= 2, actor.id)
             val base = StackPose()
-            // 两个姿态用同一时钟和视角，场景背景不参与比较，以免环境动画掩盖静止角色。
+            // 两个姿态用同一时钟和视角，只比较伙伴自身动作。
             val neutral = PixelStack.renderFrame(actor, base).copyOf()
             for (action in profile.actions) {
                 val label = "${actor.id} $action"
-                val clip = SceneFrame(action = action, intensity = 1f, habitat = profile.habitat)
+                val clip = SceneFrame(action = action, intensity = 1f)
                 val poses = listOf(0.9f, 1.75f, 2.6f).map { t ->
                     base.characterScene(actor.id, clip.copy(seconds = t))
                 }
@@ -32,20 +32,16 @@ class CharacterScenesTest {
         }
     }
 
-    @Test fun eyesFollowTheDisplayedBallAndOrbitRatherThanAnIndependentOscillator() {
+    @Test fun headAndEarsLeadTheBodyIntoATurn() {
         for (slot in slots) {
             val id = PixelStack.character(slot).id
-            for (action in characterProfile(id).actions) {
-                if (action != SceneAction.PLAY && action != SceneAction.ORBIT && action != SceneAction.SCAN) continue
-                for (step in 0..50) {
-                    val clip = SceneFrame(action, intensity = 1f, seconds = step * 0.1f)
-                    val x = clip.propX(id) - 96f
-                    val y = 86f - clip.propY()
-                    val pose = StackPose().characterScene(id, clip)
-                    if (abs(x) > 19f) assertTrue(x * pose.gazeX > 0f, "$id $action x")
-                    if (abs(y) > 20f) assertTrue(y * pose.gazeZ > 0f, "$id $action y")
-                }
-            }
+            val action = characterProfile(id).actions.first()
+            fun turn(rate: Float) = StackPose().characterScene(id,
+                SceneFrame(action, intensity = 1f, seconds = 0.65f, turning = rate))
+            val left = turn(-1f)
+            val right = turn(1f)
+            assertTrue(left.gazeX < right.gazeX, id)
+            assertTrue(left.earLag > right.earLag, id)
         }
     }
 
@@ -56,7 +52,7 @@ class CharacterScenesTest {
             val id = PixelStack.character(slot).id
             val profile = characterProfile(id)
             for (action in SceneAction.entries) {
-                val clip = SceneFrame(action = action, seconds = 1.2f, intensity = 1f, habitat = profile.habitat)
+                val clip = SceneFrame(action = action, seconds = 1.2f, intensity = 1f)
                 if (action !in profile.actions) {
                     assertSame(base, base.characterScene(id, clip))
                     continue
@@ -93,12 +89,6 @@ class CharacterScenesTest {
                     }
                 }
             }
-        }
-        // 骑士和青蛙的瞭望目标在左侧，模型默认偏右，不能背对目标。
-        for ((id, bias) in listOf("cube_knight" to 0.24f, "head_frog" to 0.22f)) {
-            val scene = SceneFrame(SceneAction.LOOKOUT, intensity = 1f, seconds = 2f, yaw = 0.38f)
-            val pose = StackPose().characterScene(id, scene)
-            assertTrue((pose.yaw + pose.neck + scene.yaw + bias) * (scene.propX(id) - 96f) > 0f, id)
         }
     }
 

@@ -5,10 +5,10 @@ import dev.ddgrcf.sidekick.motion.SceneInput
 import dev.ddgrcf.sidekick.motion.StackInteraction
 import dev.ddgrcf.sidekick.motion.behavior.Feeling
 
-/** 将会话、角色、手机、用户输入汇成语义快照。重力可以改变视差，但不会改写审批或叫醒伙伴。 */
+/** 任务和交互决定动作权限。体感单独驱动身体，不会改写审批或叫醒伙伴。 */
 internal fun sceneInput(
-    phase: String, action: String, interaction: StackInteraction, gravity: GravitySample,
-    gripping: Boolean, feeling: Feeling, night: Boolean,
+    phase: String, action: String, interaction: StackInteraction,
+    gripping: Boolean, feeling: Feeling,
 ): SceneInput {
     val state = when {
         phase == "approval" || phase == "question" -> CompanionState.WAITING
@@ -21,5 +21,5 @@ internal fun sceneInput(
             interaction.typingEnergy > 0f || interaction.surprised -> CompanionState.ENGAGED
         else -> CompanionState.FREE
     }
-    return SceneInput(state, feeling, night, gravity.tiltX, gravity.tiltY, gravity.driftX, gravity.depth)
+    return SceneInput(state, feeling)
 }

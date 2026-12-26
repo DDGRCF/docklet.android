@@ -81,13 +81,44 @@ class AvatarSurfaceTest {
         compose.onNodeWithContentDescription("小狐狸").performScrollTo().performClick().assertIsSelected()
     }
 
+    @Test fun currentReplyReusesTheHeaderPixelsAndReleasesThemWhenTheHeaderLeaves() {
+        val ctrl = AgentAvatarController(greet = false, motionSeed = 17)
+        val showHeader = mutableStateOf(true)
+        compose.setContent {
+            SidekickTheme(darkTheme = false) {
+                Surface(color = androidx.compose.ui.graphics.Color.White) {
+                    Row(Modifier.testTag("shared_pair")) {
+                        if (showHeader.value) AgentAvatar(bird, 60.dp, "approval", controller = ctrl, shareFrame = true)
+                        MirroredAgentAvatar(bird, 60.dp, ctrl)
+                    }
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(320)
+        compose.runOnIdle {
+            assertSame(ctrl.timeline.last, ctrl.headerFrame?.frame)
+            assertEquals("approval", ctrl.director.activeAction)
+        }
+        // 一次截取两份等尺寸的头像。分别截图会跨过动画帧。
+        val image = compose.onNodeWithTag("shared_pair").captureToImage().asAndroidBitmap()
+        val half = image.width / 2
+        val header = Bitmap.createBitmap(image, 0, 0, half, image.height)
+        val reply = Bitmap.createBitmap(image, half, 0, half, image.height)
+        assertTrue(header.sameAs(reply))
+        compose.runOnIdle { showHeader.value = false }
+        compose.runOnIdle {
+            assertNull(ctrl.headerFrame)
+            assertFalse(ctrl.timeline.observed)
+        }
+    }
+
     @Test fun flightInSmallRowsFollowsGentleTiltInBothDirections() {
         val app = ApplicationProvider.getApplicationContext<Context>()
         val sensors = shadowOf(app.getSystemService(SensorManager::class.java))
         val gravity = SensorBuilder.newBuilder().setType(Sensor.TYPE_GRAVITY).build()
         sensors.addSensor(gravity)
         val actors = listOf(bird, bird.copy(portrait = 9, name = "青龙"))
-        val controllers = actors.map { AgentAvatarController(greet = false) }
+        val controllers = actors.mapIndexed { i, _ -> AgentAvatarController(greet = false, motionSeed = 41 + i) }
         compose.setContent {
             SidekickTheme(darkTheme = false) {
                 Surface(color = androidx.compose.ui.graphics.Color.White) {
@@ -167,8 +198,15 @@ class AvatarSurfaceTest {
                 ready()
             }
         }
-        val currentCtrl = checkNotNull(AgentAvatarHub.peek(bridge, current))
-        awaitFrame { currentCtrl.timeline.last != null }
+        fun visibleController(key: String): AgentAvatarController {
+            awaitFrame { AgentAvatarHub.peek(bridge, key)?.timeline?.last != null }
+            return checkNotNull(AgentAvatarHub.peek(bridge, key))
+        }
+        val currentCtrl = visibleController(current)
+        compose.onNode(
+            hasContentDescription(ToolVisuals.label(bird.tool)) and hasAnyAncestor(hasContentDescription(bird.name)),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
         val upright = imageOf(bird.name)
         val atRest = currentCtrl.timeline.last!!.pose.animSec
         awaitFrame { currentCtrl.timeline.last!!.pose.animSec > atRest + .15f }
@@ -182,9 +220,8 @@ class AvatarSurfaceTest {
         }
         awaitFrame { kotlin.math.abs(currentCtrl.timeline.last!!.pose.balanceX) < .05f }
         compose.onNodeWithText("全部历史 (1)").performClick()
-        compose.mainClock.advanceTimeBy(500)
-        val pastCtrl = checkNotNull(AgentAvatarHub.peek(bridge, past))
-        awaitFrame { pastCtrl.timeline.last != null }
+        // 切换标签后，历史行完成组合并且首帧就绪，才能检查它独立的传感器响应。
+        val pastCtrl = visibleController(past)
         val before = imageOf(deer.name)
         compose.runOnIdle {
             assertTrue("历史会话应订阅线性加速度", sensors.hasListener(AvatarSensorHub, linear))

@@ -1,5 +1,6 @@
 package dev.ddgrcf.sidekick.motion
 
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -11,15 +12,52 @@ class DeerSceneTest {
 
     private fun render(
         action: SceneAction, seconds: Float, weight: Float = 1f, yaw: Float = -0.14f,
-        pose: StackPose = StackPose(), release: SceneRelease? = null,
+        pose: StackPose = StackPose(), release: SceneRelease? = null, turning: Float = 0f,
     ): AvatarAnchors {
         val frame = SceneFrame(
             action = action, seconds = seconds, intensity = weight, yaw = yaw, release = release,
+            facing = yaw - frontYaw(deer.id), turning = turning, clock = seconds,
             state = if (release == null) CompanionState.FREE else CompanionState.WAITING,
         )
         val anchors = AvatarAnchors()
         PixelStack.renderFrame(deer, pose.inScene(deer.id, frame), anchors)
         return anchors
+    }
+
+    @Test fun frontAndBackKeepFourSeparateContactsAndTheMuzzleFacesForwardAtRest() {
+        val front = frontYaw(deer.id)
+        for (yaw in listOf(front, -front)) {
+            val a = render(SceneAction.NONE, 0f, yaw = yaw)
+            val hooves = feet.map(a::x).sorted()
+            assertTrue(hooves.zipWithNext().all { (l, r) -> r - l > 0.036f })
+            for (foot in feet) assertEquals(a.y("feet"), a.y(foot), foot)
+            val center = (a.x("eyeL") + a.x("eyeR")) * 0.5f
+            assertEquals(center, a.x("mouth"), 0.005f)
+        }
+    }
+
+    @Test fun deerLooksOverEitherShoulderInsteadOfHidingBehindItsBack() {
+        val front = frontYaw(deer.id)
+        for (side in listOf(-1, 1)) {
+            val back = front + side * 2.93f
+            for (action in sceneProfile(deer.id).actions) {
+                val pose = render(action, 1.6f, yaw = back)
+                assertTrue((pose.x("mouth") - pose.x("head")) * side > 0.07f, "$side $action")
+                assertTrue(pose.y("feet") - pose.y("mouth") > 0.3f)
+            }
+        }
+    }
+
+    @Test fun pivotAlternatesDiagonalHoovesAndSettlesOnAllFour() {
+        fun raised(t: Float, turn: Float): List<String> {
+            val pose = render(SceneAction.NONE, t, yaw = frontYaw(deer.id), turning = turn)
+            return feet.filter { pose.y(it) < pose.y("feet") - 0.02f }
+        }
+        for (turn in listOf(-1f, 1f)) {
+            assertEquals(listOf("footL", "pawR"), raised(0f, turn))
+            assertEquals(listOf("footR", "pawL"), raised(PI.toFloat() / 10f, turn))
+        }
+        assertTrue(raised(0f, 0f).isEmpty())
     }
 
     @Test fun approvalInterruptsGrazingWithAHeadLiftAndFourPlantedHooves() {
