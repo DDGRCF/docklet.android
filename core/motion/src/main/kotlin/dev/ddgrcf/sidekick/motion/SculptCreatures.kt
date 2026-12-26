@@ -17,82 +17,17 @@ import kotlin.math.*
 
 /** 各物种共用投影和动作目标，关节随各自的游动、挥翼或步态运动。 */
 internal object SculptCreatures {
-    // 青龙穿过盘身，焰龙绕珠升高，霜龙缓慢倾环，雷龙快速压弯。
-    private val azure = FlightPath("soar8", cadence = 1.46f, dive = 58f, rise = 11f, bank = 0.44f)
-    private val ember = FlightPath("spiral", cadence = 1.74f, dive = 39f, rise = 17f, bank = 0.53f)
-    private val frost = FlightPath("pearlRing", cadence = 1.22f, dive = 29f, rise = 8f, bank = 0.62f)
-    private val storm = FlightPath("lightningS", cadence = 2.24f, dive = 48f, rise = 12f, bank = 0.68f)
-
     fun drawAzureDragon(c: Canvas, ch: PixelCharacter, pose: StackPose) =
-        drawSerpentDragon(c, ch, pose, azure, 28, 0.96f, 0.72f, 0.135f)
+        drawSerpentDragon(c, ch, pose, DragonFlight.AZURE)
 
     fun drawEmberDragon(c: Canvas, ch: PixelCharacter, pose: StackPose) =
-        drawSerpentDragon(c, ch, pose, ember, 27, 1.04f, 0.92f, 0.155f)
+        drawSerpentDragon(c, ch, pose, DragonFlight.EMBER)
 
     fun drawFrostDragon(c: Canvas, ch: PixelCharacter, pose: StackPose) =
-        drawSerpentDragon(c, ch, pose, frost, 29, 0.90f, 0.56f, 0.165f)
+        drawSerpentDragon(c, ch, pose, DragonFlight.FROST)
 
     fun drawStormDragon(c: Canvas, ch: PixelCharacter, pose: StackPose) =
-        drawSerpentDragon(c, ch, pose, storm, 28, 0.95f, 1.15f, 0.140f)
-
-    // 建表一次，把一个周期内走过的路程换回轨迹参数。弯道与直道上的关节间距保持一致。
-    private class FlightPath(
-        val mode: String, val cadence: Float, val dive: Float, val rise: Float, val bank: Float,
-    ) {
-        private val step = (2 * PI / 128).toFloat()
-        private val distance = FloatArray(129)
-
-        init {
-            var prev = sampleDragonPath(mode, 0.6f)
-            for (i in 1..distance.lastIndex) {
-                val point = sampleDragonPath(mode, 0.6f + step * i)
-                distance[i] = distance[i - 1] + (point - prev).len()
-                prev = point
-            }
-        }
-
-        fun at(phase: Float): Vec3 {
-            val cycle = phase / (2 * PI).toFloat()
-            val arc = (cycle - floor(cycle)) * distance.last()
-            val result = distance.binarySearch(arc)
-            val i = (if (result < 0) -result - 1 else result).coerceIn(1, distance.lastIndex)
-            val u = (arc - distance[i - 1]) / (distance[i] - distance[i - 1])
-            return sampleDragonPath(mode, 0.6f + step * (i - 1 + u))
-        }
-    }
-
-    private fun sampleDragonPath(mode: String, u: Float): Vec3 {
-        return when (mode) {
-            // 优雅凌云 ∞ 字飞升（柔和连续 3D 弧线，龙头始终清晰威严且匀速流畅）
-            "soar8" -> {
-                val x = sin(u) * 68f
-                val y = sin(u * 2f) * 22f + cos(u) * 8f - 4f
-                val z = cos(u) * 24f + sin(u * 2f) * 6f
-                Vec3(x, y, z)
-            }
-            // 赤焰盘龙柱螺旋飞升（平滑闭合谐波，零速度突变）
-            "spiral" -> {
-                val x = cos(u) * 52f + sin(u * 2f) * 10f
-                val y = sin(u) * 18f + cos(u * 2f) * 14f - 6f
-                val z = sin(u) * 32f
-                Vec3(x, y, z)
-            }
-            // 太极戏珠环游（头尾相望、连贯圆润）
-            "pearlRing" -> {
-                val x = cos(u) * 54f
-                val y = sin(u) * 38f + cos(u * 2f) * 4f
-                val z = sin(u * 2f) * 16f
-                Vec3(x, y, z)
-            }
-            // 雷霆疾走 S 波穿云（平滑谐波，无锐角停顿）
-            else -> {
-                val x = sin(u) * 68f
-                val y = sin(u * 2f) * 20f - 4f
-                val z = cos(u) * 20f - sin(u * 2f) * 8f
-                Vec3(x, y, z)
-            }
-        }
-    }
+        drawSerpentDragon(c, ch, pose, DragonFlight.STORM)
 
     private val maneAngles = floatArrayOf(-2.45f, -2.0f, -1.55f, -1.1f, -0.68f, 0.68f, 1.1f, 1.55f, 2.0f, 2.45f)
 
@@ -236,36 +171,9 @@ internal object SculptCreatures {
     private val radial = FloatArray(12) { cos(it * PI / 6).toFloat() }
     private val lateral = FloatArray(12) { sin(it * PI / 6).toFloat() }
 
-    // 盘身回环掠过眼鼻时，把后半段轨迹让到头颈后方。沿视线让位，保留原来投影和头部纵深。
-    private fun clearDragonFace(c: Canvas, pts: Array<Vec3>, look: Vec3, weight: Float, tightTurn: Boolean) {
-        val front = weight * (c.m22 * 2f).coerceIn(0f, 1f)
-        if (front == 0f) return
-        val face = pts[0] + look * 13f
-        var clearance = 0f
-        val transition = if (tightTurn) 5f else 8f
-        for (i in (if (tightTurn) 4 else 6) until pts.size) {
-            val dx = pts[i].x - face.x
-            val dy = pts[i].y - face.y
-            val dz = pts[i].z - face.z
-            val depth = c.m20 * dx + c.m21 * dy + c.m22 * dz
-            val distance = sqrt(maxOf(0f, dx * dx + dy * dy + dz * dz - depth * depth))
-            val overlap = ((49f - distance) / 23f).coerceIn(0f, 1f)
-            clearance = maxOf(clearance, (depth + 18f) * overlap * overlap * (3f - 2f * overlap))
-        }
-        if (clearance == 0f) return
-        // 颈部逐节过渡，之后再按新切线建立各节鳞片与四爪的标架。
-        for (i in 2 until pts.size) {
-            val u = ((i - 1) / transition).coerceAtMost(1f)
-            val offset = front * minOf(clearance, 68f) * u * u * (3f - 2f * u)
-            pts[i].x -= c.m20 * offset
-            pts[i].y -= c.m21 * offset
-            pts[i].z -= c.m22 * offset
-        }
-    }
-
     private fun drawSerpentDragon(
         c: Canvas, ch: PixelCharacter, pose: StackPose,
-        path: FlightPath, segs: Int, thick: Float, speed: Float, step: Float,
+        path: DragonFlight,
     ) {
         val pal = ch.paletteArgb
         val body = pal[1]
@@ -275,7 +183,9 @@ internal object SculptCreatures {
         val horn = pal[5]
         val eye = ch.eyeArgb
         val t = pose.animSec
-        val mode = path.mode
+        val segs = path.joints
+        val thick = path.thickness
+        val speed = path.speed
         val roar = pose.surprisedMouth || pose.fxMark == "fire"
         val reach = maxOf(pose.depth, pose.reach)
         val recoil = maxOf(-pose.depth, pose.compress)
@@ -284,66 +194,29 @@ internal object SculptCreatures {
         val scene = pose.scene
         val cruise = if (scene?.action == SceneAction.GLIDE) scene.intensity else 0f
         val bank = if (scene?.action == SceneAction.BANK) scene.intensity else 0f
-        val cycle = (scene?.seconds ?: 0f) * path.cadence
-        val steering = (scene?.turning ?: 0f) * (1f - pose.rest)
-        val turnIn = (bank * sin(cycle) + steering * 0.55f).coerceIn(-1f, 1f)
-        // 休息时让龙头缓行。龙身各节仍相隔同样的弧长，避免缩在一起。
-        val lead = pose.orbitSec * speed * 1.15f
-        // 龙头领航，前胸跟进，尾端留在原轨迹上。收身时只缩短颈部，不重置巡游时钟。
-        val pts = Array(segs) { i ->
-            val s = i.toFloat() / (segs - 1)
-            val neck = (1f - s) * (1f - s)
-            val p = path.at(lead - i * step + drive * neck * 0.14f)
-            val swing = sin(wave - s * 6f) * (1.6f + pose.excitement * 3f) * (1f - pose.rest) * pose.motionScale
-            p.x += 4f * pose.balanceX * neck - 10f * pose.earLag * s * s + steering * (8f * neck - 12f * s * s)
-            // 前几节抬起并探出盘身，避免龙吻和鬃角被回环的躯干遮挡。
-            val chest = neck * neck
-            p.x *= 1f - 0.09f * chest
-            p.y += swing + neck * (4f * pose.balanceY + 6f * pose.rest - 7f * reach) + 4f * pose.stride * s - 8f * chest
-            p.z += chest * (34f - p.z * 0.64f + pose.depth * 15f + 5f * pose.reach) + s * s * 7f * pose.stepLift
-            if (cruise > 0f || bank > 0f) {
-                // 同一股气流先托起头颈，再沿脊柱后传。过云时龙头可从盘身后方穿出。
-                val local = cycle - 2.4f * s
-                val climb = sin(local)
-                p.y -= path.rise * climb * (cruise + 0.4f * bank) * (0.4f + 0.6f * neck)
-                p.z -= path.dive * (0.5f - 0.5f * cos(local)) * neck * (cruise + 0.64f * bank)
-                // 压弯围绕飞行轨迹倾转各截面，再由新切线求出龙鳞、爪和鬃毛的局部朝向。
-                val angle = path.bank * bank * climb
-                val ca = cos(angle)
-                val sa = sin(angle)
-                val y = p.y
-                p.y = ca * y - sa * p.z
-                p.z = sa * y + ca * p.z
-            }
-            p
-        }
-
-        // 四节颈椎的平均朝向决定回首幅度。头骨主动保持水平，龙角不随盘身倒悬。
-        val neck = pts[0] - pts[4]
-        // 正面巡游时看向前方，换向时龙吻先于颈部转入弯道。
-        val facing = scene?.facing ?: 0f
-        val range = 1.09f - 0.82f * cos(facing).coerceAtLeast(0f)
-        val turn = range * tanh(neck.x * 0.075f) + pose.neck * 0.32f + pose.gazeX * 0.07f +
-            0.24f * turnIn + 0.32f * steering
-        val pitch = neck.y * 0.009f - pose.gazeZ * 0.09f + 0.14f * pose.rest
-        val look = Vec3(sin(turn), pitch, cos(turn) + pose.depth * 0.25f)
-        clearDragonFace(c, pts, look, cruise + bank, path === storm)
-
-        // 从头颈向尾端传递腹向，尾巴绕弯时不会扭转整个胸腔。
-        var down = Vec3(0f, 1f, 0f)
+        val spine = c.dragon
+        spine.solve(c, path, pose)
+        val pts = spine.points
+        val look = spine.look
+        val turnIn = spine.turnIn
+        // 从头颈向尾端传递腹向。切线只读取同一帧已经约束好长度的关节。
+        val down = Vec3(0f, 1f, 0f)
+        val forward = Vec3()
         val frames = Array(segs) { i ->
-            val forward = pts[maxOf(i - 1, 0)] - pts[minOf(i + 1, segs - 1)]
+            val a = pts[maxOf(i - 1, 0)]
+            val d = pts[minOf(i + 1, segs - 1)]
+            forward.set(a.x - d.x, a.y - d.y, a.z - d.z)
             val b = Basis3.transport(pts[i], forward, down)
-            down = Vec3(b.dx, b.dy, b.dz)
+            down.set(b.dx, b.dy, b.dz)
             b
         }
 
         // 戏珠龙珠（太极/盘龙时位于路径中心发光）
-        if (mode == "pearlRing" || mode == "spiral") {
-            val pearlX = if (mode == "spiral") -14f else 0f
-            val pearlY = sin(t * 2.2f) * 6f * pose.motionScale - (if (mode == "spiral") 8f else 0f)
+        if (path == DragonFlight.FROST || path == DragonFlight.EMBER) {
+            val pearlX = if (path == DragonFlight.EMBER) -14f else 0f
+            val pearlY = sin(t * 2.2f) * 6f * pose.motionScale - (if (path == DragonFlight.EMBER) 8f else 0f)
             val pearlZ = 10f - 22f * (cruise + bank)
-            val pearlCol = if (mode == "spiral") GOLD_ARGB else SKY_ARGB
+            val pearlCol = if (path == DragonFlight.EMBER) GOLD_ARGB else SKY_ARGB
             c.glowSph(pearlX, pearlY, pearlZ, 19f, pearlCol, 0.36f)
             c.sph(pearlX, pearlY, pearlZ, 8.2f, pearlCol, rimStrength = 0.55f)
             c.sph(pearlX - 2.6f, pearlY - 2.6f, pearlZ + 6f, 2.8f, WHITE_ARGB, flat = true)
@@ -359,8 +232,8 @@ internal object SculptCreatures {
         }
 
         // 相邻横截面共享顶点，腹甲和背鳍随同一截面的法线转向。
-        var prev = Array(12) { Vec3() }
-        var curr = Array(12) { Vec3() }
+        var prev = spine.ringA
+        var curr = spine.ringB
         val form = ch.form
         val tip = mix(fin, YELLOW_ARGB, 0.35f)
         for (i in frames.indices.reversed()) {

@@ -29,6 +29,24 @@ class AvatarSceneTest {
         assertEquals(CompanionState.FREE, sample("idle").state)
     }
 
+    @Test fun motionFeedsSecondaryJointsWithoutMovingFeetOrChangingApproval() {
+        val ctrl = AgentAvatarController(greet = false, motionSeed = 19)
+        val actor = PixelStack.character(14)
+        val start = ctrl.birthMs + 2000
+        fun frame(ms: Long, tilt: Float, enabled: Boolean = true) = ctrl.timeline.frame(
+            actor, "approval", start + ms, 0L, MotionContext.CHAT, GravitySample(tiltX = tilt), enabled,
+        ).pose.scene!!
+        frame(0, 0f)
+        val bank = frame(60, 0.7f)
+        assertEquals(CompanionState.WAITING, bank.state)
+        assertTrue(bank.turnBank > 0f && bank.turnLag > 0f)
+        assertEquals(0f, bank.turnTravel, 0f)
+        val off = frame(120, 0f, false)
+        assertTrue(off.turnBank in 0f..bank.turnBank)
+        assertTrue(frame(180, -0.5f).turnBank in 0f..off.turnBank)
+        assertEquals(0f, frame(5000, -0.5f).turnLag, 0f)
+    }
+
     @Test fun sceneProgressSurvivesNavigationAndStopsOnTheSameApprovalFrame() {
         val ctrl = AgentAvatarController(greet = false)
         val actor = PixelStack.character(15)

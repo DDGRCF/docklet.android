@@ -6,18 +6,11 @@ import kotlin.math.sign
 import kotlin.random.Random
 
 /** 每个伙伴单独安排朝向。五次正视、两次斜正视、两次侧身、一次背身，次序和停留角度各自变化。 */
-internal class CompanionFacing(seed: Int) {
+internal class CompanionFacing(seed: Int, mode: Locomotion) {
     private val random = Random(seed)
     private val angles = floatArrayOf(0f, 0f, 0f, 0f, 0f, 0.64f, 0.64f, 1.39f, 1.39f, 2.93f)
     private var next = angles.size
-    private var from = 0f
-    private var target = 0f
-    private var started = 0L
-    private var duration = 1f
-    var angle = 0f
-        private set
-    var turning = 0f
-        private set
+    val motion = TurnMotion(mode)
 
     private fun choose(): Float {
         if (next == angles.size) {
@@ -38,34 +31,21 @@ internal class CompanionFacing(seed: Int) {
         val amount = anchor + (random.nextFloat() - 0.5f) * 0.32f
         // 侧身转到背面时沿当前一侧继续，防止绕远路转一整圈。
         val side = when {
-            abs(angle) + amount > PI -> sign(angle)
+            abs(motion.angle) + amount > PI -> sign(motion.angle)
             random.nextBoolean() -> 1f
             else -> -1f
         }
         return amount * side
     }
 
-    fun aim(now: Long, free: Boolean, resume: Boolean) {
-        if (resume) {
-            angle = 0f
-            turning = 0f
-        }
-        if (!free && target == 0f && !resume) return
-        from = angle
-        target = when {
+    fun aim(free: Boolean, resume: Boolean) {
+        if (!free && motion.target == 0f && !resume) return
+        val target = when {
             !free -> 0f
             resume && next < angles.size -> (random.nextFloat() - 0.5f) * 0.32f
             else -> choose()
         }
-        started = now
-        // 有任务时尽快回头。空闲时大角度转身要多留几步时间。
-        duration = if (free) 520f + abs(target - from) * 435f else 260f + abs(from) * 250f
-    }
-
-    fun advance(now: Long) {
-        val u = ((now - started) / duration).coerceIn(0f, 1f)
-        angle = from + (target - from) * u * u * (3f - 2f * u)
-        turning = if (u == 0f || u == 1f) 0f else ((target - from) * (6f * u * (1f - u)) * 400f / duration).coerceIn(-1f, 1f)
+        motion.aim(target, leisure = free)
     }
 }
 

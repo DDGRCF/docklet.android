@@ -64,7 +64,10 @@ internal class AvatarTimeline(private val owner: AgentAvatarController) {
         )
         val projected = if (context == MotionContext.INSPECTOR) pose
             else PixelStack.sessionProjection(actor, pose, motion.applyTo(input, physics))
-        val cues = sceneInput(base, action, input, physics?.clingPaws?.let { it != 0 } == true, track.feeling)
+        val cues = sceneInput(
+            base, action, input, physics?.clingPaws?.let { it != 0 } == true, track.feeling,
+            balanceX = projected.balanceX.takeIf { sensorEnabled },
+        )
         val composed = projected.inScene(actor.id, scene.sample(actor, now, cues))
         at = now
         phase = base

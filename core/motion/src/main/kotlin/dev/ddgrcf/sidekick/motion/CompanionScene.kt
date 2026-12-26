@@ -17,6 +17,8 @@ enum class CompanionState { FREE, SLEEPING, ENGAGED, WORKING, WAITING, WATCHING,
 data class SceneInput(
     val state: CompanionState = CompanionState.FREE,
     val feeling: Feeling = Feeling.CALM,
+    /** 经过个体响应和重力投影的侧向重心。只使用变化量，不重复施加手机偏角。 */
+    val balanceX: Float? = null,
 )
 
 /** 上一个姿势被高优先级事件打断后，只允许关节收势，不重放旧的动作。 */
@@ -45,11 +47,16 @@ data class SceneFrame(
     val facing: Float = 0f,
     val turning: Float = 0f,
     val release: SceneRelease? = null,
+    /** 可见期间实际走过的转角、跟随身体的角度差（弧度）和归一化的侧倾余势。 */
+    val turnTravel: Float = 0f,
+    val turnLag: Float = 0f,
+    val turnBank: Float = turning,
 )
 
 /** 每位伙伴一份记忆。短暂交互不重放上一个片段，离开太久只选择下一段。 */
 class CompanionScene(private val id: String, seed: Int = Random.nextInt()) {
-    private val facing = CompanionFacing(seed)
+    private val facing = CompanionFacing(seed, Locomotion.of(id))
+    private val turn = facing.motion
     private val front = frontYaw(id)
     private val profile = sceneProfile(id)
     private var previous: CompanionState? = null
@@ -69,9 +76,9 @@ class CompanionScene(private val id: String, seed: Int = Random.nextInt()) {
         val resume = last < 0L || gap > 1_500L
         val entering = previous != input.state || resume
         last = now
-        facing.advance(now)
+        if (resume) turn.reset(now, input.balanceX) else turn.advance(now, input.balanceX)
         if (entering || now - started >= duration) {
-            facing.aim(now, input.state == CompanionState.FREE, resume)
+            facing.aim(input.state == CompanionState.FREE, resume)
             val old = previousFrame
             if (resume) {
                 outgoing = null
@@ -105,7 +112,7 @@ class CompanionScene(private val id: String, seed: Int = Random.nextInt()) {
         val aim = sceneCamera(id, action, weight, seconds)
         val k = if (resume) 1f else 1f - kotlin.math.exp(-gap / 320f)
         yaw += (aim.first - yaw) * k
-        val elevation = if (id == "spirit_deer") -0.14f * abs(cos(facing.angle)) else 0f
+        val elevation = if (id == "spirit_deer") -0.14f * abs(cos(turn.angle)) else 0f
         pitch += (aim.second + elevation - pitch) * k
         // 连续到达的审批、提问和工作信号不重置收势时间。
         val elapsed = now - releasedAt
@@ -114,8 +121,9 @@ class CompanionScene(private val id: String, seed: Int = Random.nextInt()) {
         return SceneFrame(
             action, weight, seconds, input.state,
             clock = ((now + actor.temperament.offsetMs) % 86_400_000L) * 0.001f,
-            yaw = front + facing.angle + yaw, pitch = pitch, facing = facing.angle,
-            turning = facing.turning, release = release,
+            yaw = front + turn.angle + yaw, pitch = pitch, facing = turn.angle,
+            turning = turn.turning, release = release,
+            turnTravel = turn.turnTravel, turnLag = turn.turnLag, turnBank = turn.turnBank,
         ).also { previousFrame = it }
     }
 
@@ -158,5 +166,5 @@ internal fun SceneFrame.joints(): SceneFrame = release?.let {
 fun StackPose.inScene(id: String, frame: SceneFrame): StackPose {
     val pose = if (frame.release != null || (frame.state == CompanionState.FREE && frame.intensity > 0f))
         characterScene(id, frame.joints()) else this
-    return pose.copy(scene = frame)
+    return pose.withTurnSupport(id, frame)
 }

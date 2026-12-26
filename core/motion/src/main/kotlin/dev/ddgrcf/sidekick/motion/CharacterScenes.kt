@@ -547,7 +547,7 @@ internal fun StackPose.characterScene(id: String, scene: SceneFrame): StackPose 
     // 转身前先移动视线，头和耳朵稍后跟上，避免像转台一样整身旋转。
     motion.gaze += 0.54f * scene.turning
     motion.neck += 0.16f * scene.turning
-    motion.lag -= 0.27f * scene.turning
+    motion.lag -= 0.27f * scene.turnBank
     return motion.applyTo(this, weight, yaw + neck + viewYaw, limit)
 }
 

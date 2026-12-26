@@ -199,6 +199,10 @@ internal object SculptCanvas {
         private val sideLength = buf.side
         val bevel = BeveledBox()
         val headRig = HeadRig()
+        val dragon = DragonSpine()
+        val phoenix = PhoenixBuffer()
+        val koi = SculptKoi.Scratch()
+        val jellyfish = SculptJellyfish.Scratch()
         var view = ModelView.DEFAULT
         var contact = false
         var part: Byte = 0
@@ -258,7 +262,7 @@ internal object SculptCanvas {
             buf.depth.fill(-99999f)
             buf.mask.fill(false)
             buf.out.fill(0)
-            buf.raw.fill(0)
+            // raw 只在 mask 为真时读取，每个写入遮罩的图元都会同时覆盖对应底色。
             buf.lit.fill(0)
 
             val cy = cos(yaw + view.yaw); val sy0 = sin(yaw + view.yaw)

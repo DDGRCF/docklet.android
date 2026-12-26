@@ -1,6 +1,5 @@
 package dev.ddgrcf.sidekick.motion
 
-import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -13,10 +12,11 @@ class DeerSceneTest {
     private fun render(
         action: SceneAction, seconds: Float, weight: Float = 1f, yaw: Float = -0.14f,
         pose: StackPose = StackPose(), release: SceneRelease? = null, turning: Float = 0f,
+        travel: Float = 0f,
     ): AvatarAnchors {
         val frame = SceneFrame(
             action = action, seconds = seconds, intensity = weight, yaw = yaw, release = release,
-            facing = yaw - frontYaw(deer.id), turning = turning, clock = seconds,
+            facing = yaw - frontYaw(deer.id), turning = turning, clock = seconds, turnTravel = travel,
             state = if (release == null) CompanionState.FREE else CompanionState.WAITING,
         )
         val anchors = AvatarAnchors()
@@ -48,16 +48,66 @@ class DeerSceneTest {
         }
     }
 
-    @Test fun pivotAlternatesDiagonalHoovesAndSettlesOnAllFour() {
-        fun raised(t: Float, turn: Float): List<String> {
-            val pose = render(SceneAction.NONE, t, yaw = frontYaw(deer.id), turning = turn)
+    @Test fun pivotFollowsTurnTravelAcrossClipChangesAndSettlesOnAllFour() {
+        fun raised(travel: Float, turn: Float, seconds: Float = 0f): List<String> {
+            val pose = render(SceneAction.NONE, seconds, yaw = frontYaw(deer.id), turning = turn, travel = travel)
             return feet.filter { pose.y(it) < pose.y("feet") - 0.02f }
         }
         for (turn in listOf(-1f, 1f)) {
             assertEquals(listOf("footL", "pawR"), raised(0f, turn))
-            assertEquals(listOf("footR", "pawL"), raised(PI.toFloat() / 10f, turn))
+            assertTrue(raised(DeerPivot.STEP * 0.5f, turn).isEmpty())
+            assertEquals(listOf("footR", "pawL"), raised(DeerPivot.STEP, turn))
+            assertEquals(raised(DeerPivot.STEP, turn), raised(DeerPivot.STEP, turn, 3.75f))
         }
-        assertTrue(raised(0f, 0f).isEmpty())
+        assertTrue(raised(DeerPivot.STEP, 0f).isEmpty())
+    }
+
+    @Test fun plantedHoovesStayInPlaceThroughTheTurnAndTorsoFollowsTheSupportingForeleg() {
+        for (dir in listOf(-1f, 1f)) for (step in 1..2) {
+            val planted = if (step == 1) listOf("footL", "pawR") else listOf("footR", "pawL")
+            fun sample(offset: Float) = render(
+                SceneAction.NONE, 0f, yaw = frontYaw(deer.id) + dir * offset,
+                turning = dir, travel = step * DeerPivot.STEP + offset,
+            )
+            val mid = sample(0f)
+            val shift = mid.x("body") - mid.x("feet")
+            assertTrue(shift * (mid.x(planted[1]) - mid.x("feet")) > 0f)
+            for (offset in listOf(-0.19f, -0.10f, 0.10f, 0.19f)) {
+                val frame = sample(offset)
+                for (hoof in planted) {
+                    assertEquals(mid.x(hoof), frame.x(hoof), 0.0001f, hoof)
+                    assertEquals(frame.y("feet"), frame.y(hoof), 0.0001f, hoof)
+                }
+            }
+        }
+    }
+
+    @Test fun grazingWaitsForSupportAndWeightMovesForwardAsTheHeadDrops() {
+        val profile = 0f
+        fun sample(turn: Float) = render(SceneAction.GRAZE, 1.35f, yaw = profile, turning = turn)
+        val down = sample(0f)
+        val slowing = sample(0.5f)
+        val turning = sample(1f)
+        assertTrue(down.y("mouth") > slowing.y("mouth") && slowing.y("mouth") > turning.y("mouth"))
+        assertTrue(down.x("body") > turning.x("body") + 0.005f)
+        for (foot in feet) assertEquals(down.y("feet"), down.y(foot), 0.0001f)
+        val searching = render(SceneAction.FORAGE, 1.35f, yaw = profile, turning = 0.8f, travel = DeerPivot.STEP)
+        for (foot in listOf("footL", "pawR")) assertEquals(searching.y("feet"), searching.y(foot), 0.0001f)
+    }
+
+    @Test fun residualSwingMovesTheTailAndBellWithoutDisplacingTheMuzzleOrFeet() {
+        val front = frontYaw(deer.id)
+        fun sample(lag: Float, anchors: AvatarAnchors): IntArray {
+            val frame = SceneFrame(yaw = front + 0.78f, facing = 0.78f, turnLag = lag)
+            return PixelStack.renderFrame(deer, StackPose(scene = frame), anchors).copyOf()
+        }
+        val a = AvatarAnchors()
+        val b = AvatarAnchors()
+        assertTrue(!sample(-0.35f, a).contentEquals(sample(0.35f, b)))
+        for (p in feet + "mouth") {
+            assertEquals(a.x(p), b.x(p), p)
+            assertEquals(a.y(p), b.y(p), p)
+        }
     }
 
     @Test fun approvalInterruptsGrazingWithAHeadLiftAndFourPlantedHooves() {

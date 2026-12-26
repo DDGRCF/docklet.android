@@ -35,7 +35,8 @@ internal class SculptJellyfish(private val c: Canvas, ch: PixelCharacter, privat
     private val dive = if (scene?.action == SceneAction.DIVE) scene.intensity else 0f
     private val current = (scene?.seconds ?: 0f) * 1.52f
     private val phase = t * 4.25f + (swim + dive) * 0.36f * sin(current)
-    private val steering = (scene?.turning ?: 0f) * (1f - pose.rest)
+    private val steering = (scene?.turnBank ?: 0f) * (1f - pose.rest)
+    private val lag = (scene?.turnLag ?: 0f) * (1f - pose.rest)
     private val drift = swim * sin(current)
     private val plunge = dive * (0.75f + 0.25f * sin(current))
     private val reach = maxOf(pose.depth, pose.reach)
@@ -47,12 +48,22 @@ internal class SculptJellyfish(private val c: Canvas, ch: PixelCharacter, privat
     private val rise = -8f - 12f * (pulse(phase - 0.86f) - 0.5f) * effort - 7f * pose.airborne + 5f * recoil + 11f * plunge
     private val lean = pose.balanceX * 0.15f + pose.neck * 0.5f + 0.22f * drift + 0.12f * steering
     private val depth = pose.depth * 16f + 9f * swim * cos(current) - 16f * plunge
-    private val prevRing = Array(SIDES) { Vec3() }
-    private val nextRing = Array(SIDES) { Vec3() }
-    private val rim = Array(SIDES) { Vec3() }
-    private val xs = FloatArray(16)
-    private val ys = FloatArray(16)
-    private val zs = FloatArray(16)
+
+    class Scratch {
+        val prevRing = Array(SIDES) { Vec3() }
+        val nextRing = Array(SIDES) { Vec3() }
+        val rim = Array(SIDES) { Vec3() }
+        val xs = FloatArray(16)
+        val ys = FloatArray(16)
+        val zs = FloatArray(16)
+    }
+
+    private val prevRing = c.jellyfish.prevRing
+    private val nextRing = c.jellyfish.nextRing
+    private val rim = c.jellyfish.rim
+    private val xs = c.jellyfish.xs
+    private val ys = c.jellyfish.ys
+    private val zs = c.jellyfish.zs
 
     // 弯曲相位使收缩快、回弹慢；周期首尾的位置和速度连续。
     private fun pulse(a: Float) = 0.5f - 0.5f * cos(a + 0.68f * (1f - cos(a)))
@@ -155,7 +166,7 @@ internal class SculptJellyfish(private val c: Canvas, ch: PixelCharacter, privat
             val a = phase - u * 4.1f
             val delayed = (pulse(a) - 0.5f) * effort
             // 口腕和触须的末端随水流在转身外侧拖后。
-            val trail = u * u * (pose.earLag + steering * 0.68f)
+            val trail = u * u * (pose.earLag + steering * 0.68f + u * lag * 0.54f)
             val spread = if (oral) 10f else radius * (0.93f - u * (0.20f + 0.37f * delayed + 0.26f * reach - 0.12f * recoil))
             val wave = sin(a + j * 0.54f) * (if (oral) 9f else 14f) * effort
             val vertical = cos(a + j)
