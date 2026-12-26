@@ -81,6 +81,62 @@ class AvatarSurfaceTest {
         compose.onNodeWithContentDescription("小狐狸").performScrollTo().performClick().assertIsSelected()
     }
 
+    @Test fun flightInSmallRowsFollowsGentleTiltInBothDirections() {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val sensors = shadowOf(app.getSystemService(SensorManager::class.java))
+        val gravity = SensorBuilder.newBuilder().setType(Sensor.TYPE_GRAVITY).build()
+        sensors.addSensor(gravity)
+        val actors = listOf(bird, bird.copy(portrait = 9, name = "青龙"))
+        val controllers = actors.map { AgentAvatarController(greet = false) }
+        compose.setContent {
+            SidekickTheme(darkTheme = false) {
+                Surface(color = androidx.compose.ui.graphics.Color.White) {
+                    Row {
+                        actors.forEachIndexed { i, who ->
+                            AgentAvatar(who, 42.dp, "approval", Modifier.testTag(who.name),
+                                motionContext = dev.ddgrcf.sidekick.motion.MotionContext.LIST, controller = controllers[i])
+                        }
+                    }
+                }
+            }
+        }
+        var ms = 0L
+        fun tilt(x: Float) {
+            compose.runOnIdle {
+                repeat(18) {
+                    ms += 20L
+                    sensors.sendSensorEventToListeners(SensorEventBuilder.newBuilder(gravity, floatArrayOf(x, 9.5f, 0f))
+                        .setTimestamp(ms * 1_000_000L).build(), gravity)
+                }
+            }
+            compose.waitUntil(5000) {
+                org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(32))
+                controllers.all { (it.timeline.last?.pose?.balanceX ?: 0f) * x < -0.9f }
+            }
+        }
+        // 直接测 42 dp 成像的彩色像素重心。审批期间不允许打滑、抓边或播放特技。
+        fun center(name: String): Float {
+            val bitmap = compose.onNodeWithTag(name).captureToImage().asAndroidBitmap()
+            var mass = 0
+            var total = 0
+            for (y in 0 until bitmap.height) for (x in 0 until bitmap.width) {
+                val pixel = bitmap.getPixel(x, y)
+                val r = android.graphics.Color.red(pixel)
+                val g = android.graphics.Color.green(pixel)
+                val b = android.graphics.Color.blue(pixel)
+                if (maxOf(r, g, b) - minOf(r, g, b) > 30) { total += x; mass++ }
+            }
+            check(mass > 10)
+            return total * 42f / (mass * bitmap.width)
+        }
+        tilt(2.5f)
+        val left = actors.map { center(it.name) }
+        tilt(-2.5f)
+        actors.forEachIndexed { i, who ->
+            compose.waitUntil(3000) { center(who.name) - left[i] >= 3f }
+        }
+    }
+
     @Test fun liveAndHistoricalRowsFollowThePhoneAndReleaseTheirSharedListener() {
         val app = ApplicationProvider.getApplicationContext<Context>()
         val sensors = shadowOf(app.getSystemService(SensorManager::class.java))

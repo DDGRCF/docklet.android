@@ -82,5 +82,5 @@ internal fun StackPose.projectMotion(character: PixelCharacter, interaction: Sta
         reach = if (grip) 0f else maxOf(base.reach, force.reach),
         compress = maxOf(base.compress, force.compress),
         surprisedMouth = base.surprisedMouth || input.physicsScared || (free && force.surprisedMouth),
-    )
+    ).withRetreat(character.id, interaction)
 }

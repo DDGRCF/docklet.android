@@ -1,9 +1,12 @@
 package dev.ddgrcf.sidekick
 
+import dev.ddgrcf.sidekick.ui.AvatarPhysicsOutput
+import dev.ddgrcf.sidekick.ui.AvatarPhysicsState
+import dev.ddgrcf.sidekick.ui.sessionOffset
 import dev.ddgrcf.sidekick.ui.GravityFilter
 import dev.ddgrcf.sidekick.ui.GravitySample
 import dev.ddgrcf.sidekick.ui.TranslationSpring
-import dev.ddgrcf.sidekick.ui.ListMotionSampler
+import dev.ddgrcf.sidekick.ui.SessionMotionSampler
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -11,8 +14,30 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AvatarInertiaTest {
-    @Test fun listSamplesIgnoreNoiseLimitFramesAndHoldTheLastAngleUntilNeutral() {
-        val frames = ListMotionSampler()
+    @Test fun sessionBodyFollowsTiltAndBrakingWithoutRequiringGroundContact() {
+        val filter = GravityFilter()
+        filter.onGravityOrAccel(0f, 9.81f, 0f, false, 0L)
+        for (ms in 20L..320L step 20L) filter.onGravityOrAccel(-2.5f, 9.5f, 0f, false, ms)
+        val sample = filter.lastSample
+        assertTrue(sample.sessionOffset(null).x.value in 2.5f..3.5f)
+        val spring = TranslationSpring()
+        for (ms in 0L..120L step 20L) spring.advance(6f, 0f, 0f, ms)
+        fun offset() = spring.sample(GravitySample()).sessionOffset(null)
+        assertTrue(offset().x.value < -2f)
+        for (ms in 140L..300L step 20L) spring.advance(-6f, 0f, 0f, ms)
+        assertTrue(offset().x.value > 2f)
+        for (ms in 320L..1800L step 20L) spring.advance(0f, 0f, 0f, ms)
+        assertEquals(0f, offset().x.value, 0.01f)
+        val strong = GravitySample(tiltX = 1f, tiltY = -1f, driftX = 1f, driftY = -1f)
+        assertEquals(6f, strong.sessionOffset(null).x.value, 0f)
+        assertEquals(-4f, strong.sessionOffset(null).y.value, 0f)
+        val grip = AvatarPhysicsOutput(state = AvatarPhysicsState.CLINGING, offsetXdp = -9f, offsetYdp = -5f)
+        assertEquals(-9f, strong.sessionOffset(grip).x.value, 0f)
+        assertEquals(-5f, strong.sessionOffset(grip).y.value, 0f)
+    }
+
+    @Test fun sessionSamplesIgnoreNoiseLimitFramesAndHoldTheLastAngleUntilNeutral() {
+        val frames = SessionMotionSampler()
         val neutral = GravitySample()
         val tilt = GravitySample(tiltX = 0.42f)
         assertEquals(null, frames.next(GravitySample(tiltX = 0.02f), 0L))
@@ -59,7 +84,7 @@ class AvatarInertiaTest {
         assertFalse(filter.checkUpsideDown(8000L))
     }
 
-    @Test fun retreatLeadsTheReachThenBouncesForwardAndSettlesAcrossSampleRates() {
+    @Test fun retreatFinishesItsStepsBeforeReturningAcrossSampleRates() {
         for (interval in listOf(5L, 10L, 20L, 40L)) {
             val spring = TranslationSpring()
             val samples = (0L..1800L step interval).associateWith { ms ->
@@ -72,11 +97,14 @@ class AvatarInertiaTest {
                 spring.sample(GravitySample())
             }
             val retreat = samples.getValue(160L)
-            val forward = samples.getValue(320L)
-            assertTrue(retreat.depth < -0.75f)
-            assertTrue(forward.depth > 0.5f)
-            assertTrue(forward.catchReach > retreat.catchReach + 0.25f)
-            assertTrue(samples.values.all { abs(it.depth) <= 1f && it.catchReach in 0f..1f })
+            val braking = samples.getValue(320L)
+            assertTrue(retreat.depth in -0.3f..-0.2f)
+            assertTrue(braking.depth < retreat.depth)
+            assertTrue(braking.catchReach > retreat.catchReach + 0.25f)
+            assertEquals(-0.72f, samples.getValue(400L).depth, 0.01f)
+            assertTrue(samples.getValue(800L).depth in -0.4f..-0.3f)
+            assertTrue(samples.values.all { it.depth in -0.72f..0.24f && it.catchReach in 0f..0.52f })
+            assertTrue(samples.values.zipWithNext().all { (a, b) -> abs(a.depth - b.depth) <= 0.0023f * interval })
             val rest = samples.getValue(1800L)
             assertTrue(abs(rest.depth) < 0.002f && rest.catchReach < 0.004f)
         }
@@ -107,7 +135,7 @@ class AvatarInertiaTest {
             filter.onGravityOrAccel(0f, 9.81f, -7f, true, ms)
             filter.onRawAcceleration(0f, 9.81f, -7f, ms, 0)
         }
-        assertTrue(filter.translation.sample(filter.lastSample).depth < -0.35f)
+        assertTrue(filter.translation.sample(filter.lastSample).depth in -0.3f..-0.1f)
         assertFalse(filter.onLinearShake(0f, 0f, -10f, 900L))
         assertTrue(filter.onLinearShake(10f, 0f, 0f, 940L))
     }

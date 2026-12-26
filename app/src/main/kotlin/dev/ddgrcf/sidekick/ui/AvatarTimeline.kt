@@ -9,7 +9,7 @@ import dev.ddgrcf.sidekick.motion.StackPose
 
 /** 每个会话仅在主线程推进一次动作、关节、重力和粒子。界面拿到的帧不再修改。 */
 internal class AvatarTimeline(private val owner: AgentAvatarController) {
-    data class Frame(val pose: StackPose, val physics: AvatarPhysicsOutput = AvatarPhysicsOutput())
+    data class Frame(val pose: StackPose, val grip: AvatarPhysicsOutput? = null)
 
     private var track = MotionTrack()
     var last: Frame? = null
@@ -55,7 +55,7 @@ internal class AvatarTimeline(private val owner: AgentAvatarController) {
         at = now
         phase = base
         revision = owner.wakeTick
-        return Frame(projected, physics ?: AvatarPhysicsOutput()).also { last = it }
+        return Frame(projected, physics).also { last = it }
     }
 
     private fun stepPhysics(g: GravitySample, now: Long): AvatarPhysicsOutput {

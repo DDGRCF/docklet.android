@@ -32,7 +32,7 @@ internal class PhoenixRig(private val c: Canvas, ch: PixelCharacter, private val
     // 每几拍短暂滑翔。相位前半段加速，下拍用时更短。
     private val glide = maxOf(
         ((sin(t * 1.48f - 1.4f) - 0.24f) * 1.6f).coerceIn(0f, 1f),
-        reach,
+        reach, recoil * 0.94f,
     ) * (1f - pose.excitement)
     private val beat = t * (7.4f - form.maturity * 0.7f)
     private val phase = beat + 0.32f * (1f - cos(beat))

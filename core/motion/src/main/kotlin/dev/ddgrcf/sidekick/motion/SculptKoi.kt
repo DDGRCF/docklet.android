@@ -58,7 +58,7 @@ internal class SculptKoi(private val c: Canvas, ch: PixelCharacter, private val 
         val s = (axis[i] - axis.first()) / (axis.last() - axis.first())
         val front = (1f - s) * (1f - s)
         val tail = s * s
-        val sweep = effort * sin(phase - s * 4.2f) + 0.42f * (pose.stride * cos(4f * s) - pose.stepLift * sin(4f * s))
+        val sweep = (effort + 0.36f * recoil) * sin(phase - s * 4.2f) + 0.42f * (pose.stride * cos(4f * s) - pose.stepLift * sin(4f * s))
         Vec3(
             axis[i] - 8f * push * front - tail * (pose.earLag * 7f + sweep * sweep * 3f),
             6f * pose.motionScale * sin(1.45f * t - s) * pose.resting(1f, 0.3f) + front * nod + tail * (sweep * 7f - pose.balanceX * 5f),

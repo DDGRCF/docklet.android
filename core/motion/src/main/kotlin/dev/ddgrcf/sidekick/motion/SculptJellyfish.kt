@@ -33,7 +33,7 @@ internal class SculptJellyfish(private val c: Canvas, ch: PixelCharacter, privat
     private val reach = maxOf(pose.depth, pose.reach)
     private val recoil = maxOf(-pose.depth, pose.compress)
     private val effort = pose.motionScale * (pose.resting(1f, 0.21f) + 0.3f * pose.excitement - 0.2f * pose.focus)
-    private val squeeze = (pulse(phase) - 0.5f) * effort + 0.43f * (reach - recoil)
+    private val squeeze = (pulse(phase) - 0.5f) * effort + 0.43f * (reach + recoil)
     private val radius = 44f + 10f * form.strength - 9f * squeeze
     private val rise = -8f - 12f * (pulse(phase - 0.86f) - 0.5f) * effort - 7f * pose.airborne + 5f * recoil
     private val lean = pose.balanceX * 0.15f + pose.neck * 0.5f

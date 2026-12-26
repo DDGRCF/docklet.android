@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -422,7 +423,6 @@ private val rowRenderer = ThreadPoolExecutor(
 
 private data class RowFrame(
     val frame: AvatarTimeline.Frame,
-    val sensor: GravitySample,
     val time: Long,
     val image: ImageBitmap,
     val anchors: AvatarAnchors,
@@ -441,14 +441,14 @@ private fun rememberRowFrame(
         while (true) {
             val now = SystemClock.uptimeMillis()
             val base = latestPhase
-            val motion = AvatarSensorHub.listSample
+            val motion = AvatarSensorHub.sessionSample
             val tick = controller.wakeTick
             val sensor = if (sensorEnabled) AvatarSensorHub.sample else AvatarSensorHub.neutral
             val frame = controller.timeline.frame(actor, base, now, offset, MotionContext.LIST, sensor, sensorEnabled)
             val pose = frame.pose.withoutDuplicateBurst(controller)
             val image = withContext(rowRenderer) { back.render(actor, pose, ModelView.DEFAULT) }
             if (base != latestPhase) continue
-            current = RowFrame(frame, sensor, now, image, back.anchors)
+            current = RowFrame(frame, now, image, back.anchors)
             val old = front
             front = back
             back = old ?: PixelFrameBuffer(null)
@@ -462,7 +462,7 @@ private fun rememberRowFrame(
             if (remaining > 0) withTimeoutOrNull(remaining) {
                 snapshotFlow {
                     latestPhase != base || controller.wakeTick != tick ||
-                        (sensorEnabled && AvatarSensorHub.listSample != motion)
+                        (sensorEnabled && AvatarSensorHub.sessionSample != motion)
                 }.first { it }
             }
         }
@@ -536,7 +536,7 @@ internal fun AgentAvatar(
     val row = if (inList && !staticOnly && controller != null) {
         rememberRowFrame(controller, character, baseAction, phaseOffset, sensorActive)
     } else null
-    val sensor = row?.sensor ?: if (sensorActive) AvatarSensorHub.sample else AvatarSensorHub.neutral
+    val sensor = if (!inList && sensorActive) AvatarSensorHub.sample else AvatarSensorHub.neutral
     var nowUptimeMs by remember(controller, character, baseAction, staticOnly, wake) {
         mutableLongStateOf(SystemClock.uptimeMillis())
     }
@@ -570,7 +570,10 @@ internal fun AgentAvatar(
         }
     }
     val renderPose = frame.pose
-    val physicsOut = frame.physics
+    // 合成时取最新位置，不等待可见行依次完成 384 像素的模型绘制。
+    val follow = sensorActive && inspector == null && !staticOnly
+    fun displacement() = if (follow) AvatarSensorHub.sessionSample.sessionOffset(frame.grip)
+        else DpOffset.Zero
     val liveImage = row?.image ?: buffer?.render(character, renderPose.withoutDuplicateBurst(controller), camera)
         ?: PixelStackCache.still(character, baseAction)
 
@@ -589,13 +592,13 @@ internal fun AgentAvatar(
         contentAlignment = Alignment.Center,
     ) {
         if (camera == ModelView.DEFAULT) Canvas(Modifier.fillMaxSize()) {
-            val sw = this.size.width * 0.56f * shadowWidthScale * (1f + renderPose.depth * 0.24f)
+            val sw = this.size.width * 0.56f * shadowWidthScale * (1f + renderPose.depth * 0.06f)
             val sh = this.size.height * 0.11f * shadowWidthScale
             // 抓边悬空时阴影自然变淡；站立/打滑时随真实重心与重力偏移
-            val clingFade = if (physicsOut.state == AvatarPhysicsState.CLINGING) 0.22f else 1f
-            val shiftX = physicsOut.offsetXdp.dp.toPx() * 0.72f +
-                (sensor.tiltX * 0.02f + sensor.driftX * 0.035f) * this.size.width
-            val shiftY = sensor.tiltY * 1.5.dp.toPx()
+            val clingFade = if (frame.grip?.state == AvatarPhysicsState.CLINGING) 0.22f else 1f
+            val offset = displacement()
+            val shiftX = offset.x.toPx() * 0.72f
+            val shiftY = offset.y.toPx() * 0.42f + renderPose.depth * this.size.height / 16f
             val footY = this.size.height * 0.875f + shiftY
             drawOval(
                 color = shadowTint.copy(alpha = shadowTint.alpha * shadowAlphaScale * clingFade),
@@ -604,8 +607,9 @@ internal fun AgentAvatar(
             )
         }
         val shift = Modifier.fillMaxSize().graphicsLayer {
-            translationX = physicsOut.offsetXdp.dp.toPx()
-            translationY = physicsOut.offsetYdp.dp.toPx()
+            val offset = displacement()
+            translationX = offset.x.toPx()
+            translationY = offset.y.toPx()
         }
         Canvas(shift) {
             drawImage(

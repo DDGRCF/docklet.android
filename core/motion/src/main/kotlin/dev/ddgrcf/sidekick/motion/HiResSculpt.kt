@@ -98,8 +98,8 @@ internal object HiResSculpt {
         val stretch = (pose.squash - 1f).coerceAtLeast(0f)
         val lift = (-pose.bobY / 7f).coerceIn(0f, 1f)
         val margin = maxOf(kotlin.math.abs(pose.balanceX), kotlin.math.abs(pose.balanceY)) * 0.045f
-        // 远近在投影前生效，关节命中、粒子锚点和轮廓一起移动。前扑留出翼尖空间。
-        val distance = 1f + pose.depth * if (pose.depth < 0f) 0.28f else 0.065f
+        // 固定镜头，沿地面纵深移动落脚点。关节命中和粒子锚点跟随同一投影原点。
+        val floorY = pose.depth * 16f
         // 长角、长羽和长尾预留空间，尺寸与形态同时连续插值。
         val allowance = when (id) {
             "dino", "fox", "cube_bot", "cube_tv" -> 0.055f + character.form.study * 0.135f
@@ -107,12 +107,12 @@ internal object HiResSculpt {
             "star_jellyfish", "dragon", "bunny", "spirit_deer" -> 0.09f
             else -> 0.055f
         }
-        val scale = f.scale * (1f - character.form.maturity * allowance) * distance * (1f - margin - stretch * 0.52f - lift * (if (tumble) 0.17f else 0.08f))
+        val scale = f.scale * (1f - character.form.maturity * allowance) * (1f - margin - stretch * 0.52f - lift * (if (tumble) 0.17f else 0.08f))
         val bob = pose.bobY * if (pose.bobY < 0f) 0.70f else 1f
         when {
             id == "sprout" -> {
                 c.reset(pose.yaw + 0.16f, 0.19f + pose.balanceY * 0.18f, pose.roll, pose.squash,
-                    pose.shakeX, pose.bobY, oy = 142f, scale = 1.65f * distance * (1f - margin))
+                    pose.shakeX, pose.bobY, oy = 142f + floorY, scale = 1.65f * (1f - margin))
                 Sprout.draw(c, character, pose)
             }
             isPureCreature(id) -> {
@@ -124,7 +124,7 @@ internal object HiResSculpt {
                     shakeX = pose.shakeX,
                     bobY = pose.bobY * 0.35f,
                     ox = f.ox,
-                    oy = f.oy,
+                    oy = f.oy + floorY,
                     scale = scale,
                 )
                 when (id) {
@@ -148,7 +148,7 @@ internal object HiResSculpt {
                     shakeX = pose.shakeX,
                     bobY = bob,
                     ox = f.ox,
-                    oy = f.oy,
+                    oy = f.oy + floorY,
                     scale = scale,
                 )
                 SculptCubeHeads.draw(c, character, pose)
@@ -162,7 +162,7 @@ internal object HiResSculpt {
                     shakeX = pose.shakeX,
                     bobY = bob,
                     ox = f.ox,
-                    oy = f.oy,
+                    oy = f.oy + floorY,
                     scale = scale,
                 )
                 SculptBlocks.draw(c, character, pose)
@@ -176,7 +176,7 @@ internal object HiResSculpt {
                     shakeX = pose.shakeX,
                     bobY = bob,
                     ox = f.ox,
-                    oy = f.oy,
+                    oy = f.oy + floorY,
                     scale = scale,
                 )
                 SculptFigurines.draw(c, character, pose)

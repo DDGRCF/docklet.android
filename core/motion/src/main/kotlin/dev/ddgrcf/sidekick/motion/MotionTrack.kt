@@ -111,7 +111,7 @@ class MotionTrack(variationSeed: Int = Random.nextInt()) {
             kotlin.math.abs(interaction.driftX), kotlin.math.abs(interaction.driftY),
             kotlin.math.abs(raw.depth), interaction.catchReach).coerceAtMost(1f)
         val targetPose = variation.pose(base, now, style, context, intensity * (1f - directed) * context.attention)
-        val pose = HiResSculpt.orient(actor.id, targetPose).copy(orbitClock = (orbitMs * 0.001).toFloat())
+        val pose = HiResSculpt.orient(actor.id, targetPose.withRetreat(actor.id, interaction)).copy(orbitClock = (orbitMs * 0.001).toFloat())
         // 思考与工作切换时，性格动作可能和新目标同向叠加。按时间限制转头速度。
         val maxYawRate = when (action) {
             "thinking", "working", "read" -> kotlin.math.PI.toFloat()

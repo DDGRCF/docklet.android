@@ -41,13 +41,49 @@ class BalanceReactionTest {
             return preview.anchors.y("feet") - preview.anchors.y("head")
         }
         val standing = height(normal)
-        assertTrue(height(back) < 0.8f * standing)
-        assertTrue(height(front) > standing)
+        val standingFeet = preview.anchors.y("feet")
+        for (pose in listOf(back, front)) {
+            val ratio = height(pose) / standing
+            assertTrue(ratio in 0.90f..1.10f, "身体高度比例 $ratio")
+            val displacement = preview.anchors.y("feet") - standingFeet
+            assertTrue(displacement * pose.depth > 0f, "落脚点随前后移动 $displacement")
+        }
         assertTrue(front.reach > back.reach && front.pawL > 4f && front.pawR > 4f)
         assertEquals(0f, PixelStack.pose("idle", 0, reduced = true, interaction = input).depth)
         val cling = PixelStack.pose("idle", 0, interaction = input.copy(catchReach = 1f, clingPaws = 1))
         assertEquals(5.2f, cling.pawL)
         assertEquals(0f, cling.reach)
+    }
+
+    @Test fun retreatFollowsTravelAndOnlyGroundedBodiesStep() {
+        val travel = DepthTravel()
+        fun drive(force: Float, ms: Int) = repeat(ms / 5) { travel.advance(force, 0.005f) }
+        drive(-0.1f, 120)
+        assertEquals(0f, travel.depth)
+        drive(-0.35f, 260)
+        assertEquals(-0.36f, travel.depth, 0.001f)
+        drive(-0.9f, 200)
+        assertEquals(-0.72f, travel.depth, 0.001f)
+        drive(1f, 120)
+        assertEquals(-0.72f, travel.depth, 0.001f)
+        drive(0f, 650)
+        assertEquals(0f, travel.depth, 0.001f)
+        fun pose(slot: Int, depth: Float, grip: Int = 0) = PixelStack.sessionProjection(
+            PixelStack.character(slot), StackPose(), StackInteraction(depth = depth, clingPaws = grip))
+        for (slot in listOf(3, 5, 15, 18)) {
+            val first = pose(slot, -0.18f)
+            val second = pose(slot, -0.54f)
+            assertTrue(first.stepLift > 0.5f && second.stepLift < -0.5f)
+            assertTrue(pose(slot, -0.36f).stride < -0.5f)
+            assertEquals(0f, pose(slot, -0.72f).stepLift, 0.001f)
+            assertEquals(0f, pose(slot, -0.18f, 1).stepLift)
+        }
+        for (slot in listOf(1, 9, 10, 11, 12, 13, 14, 17, 25)) {
+            val moved = pose(slot, -0.18f)
+            assertEquals(0f, moved.airborne)
+            assertEquals(0f, moved.stepLift)
+            assertTrue(moved.roll > 0.05f && moved.depth < 0f)
+        }
     }
 
     @Test fun quietMomentsIncludeIndependentEarPawAndWholeBodyGestures() {

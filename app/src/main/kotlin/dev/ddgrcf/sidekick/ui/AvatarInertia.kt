@@ -1,5 +1,8 @@
 package dev.ddgrcf.sidekick.ui
 
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.dp
+import dev.ddgrcf.sidekick.motion.DepthTravel
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.exp
@@ -37,8 +40,17 @@ internal data class GravitySample(
         abs(driftX) + abs(driftY) + abs(depth) + catchReach > 0.08f
 }
 
-/** 姿态变化可以提前唤醒下一帧。只对唤醒信号去噪，两页实际绘制读取相同的完整样本。 */
-internal class ListMotionSampler {
+/** 体感位移独立于动作和抓边。已有地面物理解算时沿用其支点，避免重复施力。 */
+internal fun GravitySample.sessionOffset(grip: AvatarPhysicsOutput?): DpOffset {
+    if (grip != null) return DpOffset(grip.offsetXdp.dp, grip.offsetYdp.dp)
+    // 约 15° 倾斜时，42 dp 的头像移动约 3 dp。平移使用已滤波的惯性弹簧，急停后自然回摆。
+    val x = (tiltX * 5.5f + driftX * 4f).coerceIn(-6f, 6f)
+    val y = (tiltY * 3.5f + driftY * 3f).coerceIn(-4f, 4f)
+    return DpOffset(x.dp, y.dp)
+}
+
+/** 两页用同一份去噪快照平移图层并唤醒列表。关节渲染仍读取完整样本。 */
+internal class SessionMotionSampler {
     private val rest = GravitySample()
     private var shown = rest
     private var lastMs = -1L
@@ -205,6 +217,7 @@ internal class TranslationSpring {
     private val x = Axis()
     private val y = Axis()
     private val z = Axis()
+    private val travel = DepthTravel()
     private var previous = -1L
     private var rotation = -1
     private var reach = 0f
@@ -217,6 +230,7 @@ internal class TranslationSpring {
             x.reset()
             y.reset()
             z.reset()
+            travel.reset()
             reach = 0f
             return
         }
@@ -229,13 +243,14 @@ internal class TranslationSpring {
             x.advance(-right, dt)
             y.advance(up, dt)
             z.advance(az, dt)
+            travel.advance(z.position, dt)
             // 沿屏幕法线拉远时先后缩，再借急停的回弹速度向前够。
-            val target = (abs(z.position) * 0.78f + z.speed.coerceAtLeast(0f) * 0.055f).coerceAtMost(1f)
+            val target = (abs(travel.depth) * 0.36f + z.speed.coerceAtLeast(0f) * 0.022f).coerceAtMost(0.52f)
             reach += (target - reach) * dt * if (target > reach) 15f else 6f
         }
     }
 
     fun sample(gravity: GravitySample) = gravity.copy(
-        driftX = x.position, driftY = y.position, depth = z.position, catchReach = reach,
+        driftX = x.position, driftY = y.position, depth = travel.depth, catchReach = reach,
     )
 }

@@ -32,8 +32,8 @@ internal object AvatarSensorHub : SensorEventListener {
     val neutral = GravitySample()
     var sample = neutral
         private set
-    private var listSampler = ListMotionSampler()
-    var listSample by mutableStateOf(neutral)
+    private var sessionSampler = SessionMotionSampler()
+    var sessionSample by mutableStateOf(neutral)
         private set
     var shakeTick by mutableIntStateOf(0)
         private set
@@ -67,8 +67,8 @@ internal object AvatarSensorHub : SensorEventListener {
             sensorManager = null
             display = null
             sample = neutral
-            listSampler = ListMotionSampler()
-            listSample = neutral
+            sessionSampler = SessionMotionSampler()
+            sessionSample = neutral
         }
     }
 
@@ -100,7 +100,7 @@ internal object AvatarSensorHub : SensorEventListener {
             else -> return
         }
         sample = filter.translation.sample(filter.lastSample)
-        listSampler.next(sample, now)?.let { listSample = it }
+        sessionSampler.next(sample, now)?.let { sessionSample = it }
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
