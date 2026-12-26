@@ -17,6 +17,79 @@ import kotlin.math.*
 /** 九种玩偶共享四肢解算和表情，毛皮、鳞片和机壳各自塑形。 */
 internal object SculptFigurines {
 
+    private const val SIDES = 32
+    private val radialX = FloatArray(SIDES) { cos(it * 2.0 * PI / SIDES).toFloat() }
+    private val radialY = FloatArray(SIDES) { sin(it * 2.0 * PI / SIDES).toFloat() }
+
+    // 壳、密封圈和显示面首尾相接。显示面以头部坐标 (0, 2) 为中心，向外弯曲。
+    private fun Canvas.robotHead(y: Float, shell: Int, rim: Int) {
+        var width = 0f
+        var height = 0f
+        var center = y
+        var depth = -28f
+        fun ring(w: Float, h: Float, cy: Float, z: Float, color: Int) {
+            for (i in 0 until SIDES) {
+                val j = (i + 1) % SIDES
+                quad(width * radialX[i], center + height * radialY[i], depth, color,
+                    width * radialX[j], center + height * radialY[j], depth, color,
+                    w * radialX[j], cy + h * radialY[j], z, color,
+                    w * radialX[i], cy + h * radialY[i], z, color)
+            }
+            width = w
+            height = h
+            center = cy
+            depth = z
+        }
+        ring(17f, 14f, y, -25f, shell)
+        ring(30f, 25f, y, -18f, shell)
+        ring(38f, 31.5f, y, -9f, shell)
+        ring(41f, 34f, y, 2f, shell)
+        ring(39f, 32f, y, 13f, shell)
+        ring(35f, 25f, y + 2f, 23f, shell)
+        ring(34f, 24f, y + 2f, 26f, rim)
+        ring(32f, 22f, y + 2f, 29f, rim)
+        for (i in 5 downTo 0) {
+            val r = i / 6f
+            ring(32f * r, 22f * r, y + 2f, screenDepth(32f * r, 0f), SCREEN_BG_ARGB)
+        }
+    }
+
+    private fun screenDepth(x: Float, y: Float) = 36f - 7f * (x * x / 1024f + y * y / 484f)
+
+    /** 眼睛、反光和腮红在同一个局部曲面上取样，随头部一起透视缩短。 */
+    private class FaceSurface(val c: Canvas, val id: String, val headY: Float) {
+        fun z(x: Float, y: Float): Float {
+            val v = y - headY
+            if (id == "robot") return screenDepth(x, v - 2f)
+            if (id == "bunny") return 35.06f
+            // 与 SculptFur.face 的眉弓、颧骨、下颌三段截面一致。
+            val brow = ((5f - v) / 17f).coerceIn(0f, 1f)
+            val cheek = ((v - 5f) / 10f).coerceIn(0f, 1f)
+            val jaw = ((v - 15f) / 10f).coerceIn(0f, 1f)
+            val w = 39f - 2f * brow - 2.73f * cheek - 10.27f * jaw
+            val d = 33f - 3f * brow - cheek - 9f * jaw
+            return 2f + d * sqrt((1f - x * x / (w * w)).coerceAtLeast(0f))
+        }
+
+        fun spot(x: Float, y: Float, rx: Float, ry: Float, color: Int, layer: Float = 0f) {
+            val stride = if (rx < 3f) 4 else 2
+            val center = z(x, y) + 0.35f
+            var a = x + rx
+            var b = y
+            var prev = z(a, b) + 0.35f
+            for (i in stride..SIDES step stride) {
+                val u = x + rx * radialX[i % SIDES]
+                val v = y + ry * radialY[i % SIDES]
+                val next = z(u, v) + 0.35f
+                c.tri(x, y, center, color, a, b, prev, color, u, v, next, color,
+                    flat = true, outlineTag = false, zBias = layer)
+                a = u
+                b = v
+                prev = next
+            }
+        }
+    }
+
     private fun Canvas.bellyBands(y: Float, w: Float, h: Float, d: Float, color: Int) {
         for (row in -1..1) {
             var x0 = 0f
@@ -223,19 +296,17 @@ internal object SculptFigurines {
         val neck = (pose.neck + if (furry || isBunny) gaitTilt * 0.65f else 0f).coerceIn(-0.40f, 0.40f)
         c.turnHead(neck)
         if (id == "lion") SculptFur.mane(c, ch, pose, headY)
+        val surface = if (isRobot || isBunny || id == "lion") FaceSurface(c, id, headY) else null
         // 4. 精致融合头部轮廓（彻底消除人脸两侧"白棉花球"！）
         when {
             isRobot -> {
-                c.ellip(0f, headY, 2f, 41f, 34f, 30f, headMain)
-                c.ellip(0f, headY + 2f, 21f, 34f, 24f, 12f, visor, zBias = 3.5f)
+                c.robotHead(headY, headMain, visor)
                 for (s in -1..1 step 2) for (i in 0..2) {
                     val x = s * (10f + i * 3.6f)
                     c.line(x, headY - 26f, 22f, x + s, headY - 23f, 23f, 0.9f, 0.9f, visor)
                 }
-                c.ellip(0f, headY + 2f, 22f, 32f, 22f, 12f, SCREEN_BG_ARGB, zBias = 4f)
-                // 极细角落玻璃微光（退到眼睛后方且远离瞳孔区，绝不遮盖眼睛！）
-                c.sph(-19f, headY - 11f, 34f, 1.5f, WHITE_ARGB, flat = true, outlineTag = false, zBias = 5.5f)
-                c.sph(-14.5f, headY - 12.5f, 34f, 1.0f, WHITE_ARGB, flat = true, outlineTag = false, zBias = 5.5f)
+                surface?.spot(-19f, headY - 11f, 1.5f, 1.5f, WHITE_ARGB)
+                surface?.spot(-14.5f, headY - 12.5f, 1f, 1f, WHITE_ARGB)
                 for (sd in intArrayOf(-1, 1)) {
                     c.ellip(sd * 42f, headY + 2f, 0f, 6.2f, 14.5f, 14f, visor)
                     c.sph(sd * 46.5f, headY + 2f, 4f, 4.2f, MINT_ARGB, flat = true)
@@ -250,9 +321,8 @@ internal object SculptFigurines {
                     c.bevel.draw(c, sd * 36f, headY + 3f, -1f, 6f, 13f, 11f, bodyHi, bevel = 4f)
                     c.line(sd * 42f, headY - 2f, -1f, sd * 42f, headY + 8f, -1f, 2f, 2f, MINT_ARGB, flat = true)
                 }
-                // 极细角落玻璃微光（远离眼睛区且置于瞳孔之后，倾斜时绝不会泛白遮盖眼睛！）
-                c.sph(-17f, headY - 10f, 35f, 1.4f, WHITE_ARGB, flat = true, outlineTag = false, zBias = 5.5f)
-                c.sph(-13f, headY - 11.5f, 35f, 0.9f, WHITE_ARGB, flat = true, outlineTag = false, zBias = 5.5f)
+                surface?.spot(-17f, headY - 10f, 1.4f, 1.4f, WHITE_ARGB)
+                surface?.spot(-13f, headY - 11.5f, 0.9f, 0.9f, WHITE_ARGB)
                 SculptFur.ears(c, ch, pose, headY)
             }
             furry -> SculptFur.face(c, ch, headY)
@@ -408,8 +478,8 @@ internal object SculptFigurines {
         if (furry) SculptFur.brows(c, ch, pose, headY)
 
         // 眼睛追随视线，鼻口固定在面部中线。
-        val gx = pose.gazeX * 3.6f
-        val gz = -pose.gazeZ * 2.6f
+        val gx = if (isBunny) (pose.gazeX * 3.6f).coerceIn(-2f, 2f) else pose.gazeX * 3.6f
+        val gz = if (isBunny) (-pose.gazeZ * 2.6f).coerceIn(-2f, 1.5f) else -pose.gazeZ * 2.6f
         val eyeY = headY + 1.5f + gz
         val eyeZ = if (isRobot || isBunny) 36.2f else if (furry) 33f else 35.4f
         val eyeCol = if (isRobot || isBunny) ch.eyeArgb else PUPIL_DARK_ARGB
@@ -420,69 +490,83 @@ internal object SculptFigurines {
         val mouthY = if (furry) headY + 16f else eyeY + 16f
         c.anchors.face(c, gx, eyeY, eyeZ, if (id == "dog") 16f else 14f, mouthX, mouthY, mouthZ)
 
-        if (facingFront) {
-            for (sd in intArrayOf(-1, 1)) {
-                if (furry && c.m22 + sd * c.m20 * 0.48f < 0.1f) continue
-                val ex = sd * (if (id == "dog") 16f else 14f) + gx
-                when {
-                    pose.blink || pose.mood == "stopped" -> {
-                        c.line(ex - 5.5f, eyeY, eyeZ, ex + 5.5f, eyeY, eyeZ, 2.0f, 2.0f, eyeCol, flat = true, zBias = eyeBias)
-                    }
-                    pose.mood == "done" -> {
-                        c.line(ex - 5f, eyeY + 1f, eyeZ, ex, eyeY - 3f, eyeZ, 1.8f, 2f, eyeCol, flat = true, zBias = eyeBias)
-                        c.line(ex, eyeY - 3f, eyeZ, ex + 5f, eyeY + 1f, eyeZ, 2f, 1.8f, eyeCol, flat = true, zBias = eyeBias)
-                    }
-                    pose.loveEyes -> {
-                        c.sph(ex - 2.8f, eyeY - 2f, eyeZ, 4.0f, HEART_ARGB, flat = true, outlineTag = false, zBias = eyeBias)
-                        c.sph(ex + 2.8f, eyeY - 2f, eyeZ, 4.0f, HEART_ARGB, flat = true, outlineTag = false, zBias = eyeBias)
-                        c.sph(ex, eyeY + 2.2f, eyeZ, 4.2f, HEART_ARGB, flat = true, outlineTag = false, zBias = eyeBias)
-                    }
-                    pose.cryEyes -> {
-                        c.ellip(ex, eyeY, eyeZ, 5.8f, 5.8f, 2.4f, SKY_ARGB, flat = true, outlineTag = false, zBias = eyeBias)
-                        c.line(ex, eyeY + 5f, eyeZ, ex + sd * 3f, eyeY + 16f, eyeZ, 2.2f, 1.5f, SKY_ARGB, flat = true, zBias = eyeBias)
-                    }
-                    pose.dizzy -> {
-                        c.line(ex - 4.5f, eyeY - 4.5f, eyeZ, ex + 4.5f, eyeY + 4.5f, eyeZ, 1.8f, 1.8f, WHITE_ARGB, flat = true, zBias = eyeBias)
-                        c.line(ex + 4.5f, eyeY - 4.5f, eyeZ, ex - 4.5f, eyeY + 4.5f, eyeZ, 1.8f, 1.8f, WHITE_ARGB, flat = true, zBias = eyeBias)
-                    }
-                    else -> {
-                        val eR = when (id) { "robot", "bunny", "dog" -> 6.5f; "fox" -> 5.4f; else -> 6.0f }
-                        val h = eR * (1.12f - 0.23f * pose.focus)
-                        val tint = when (id) {
-                            "cat", "dino" -> MINT_ARGB
-                            "robot", "bunny" -> WHITE_ARGB
-                            "dragon" -> SKY_ARGB
-                            else -> GOLD_ARGB
-                        }
-                        // 虹膜和瞳孔共用眼球中心，缩眼时保持上下眼缘内的月牙形反光。
-                        c.ellip(ex, eyeY, eyeZ, eR, h, 2.6f, eyeCol, flat = true, outlineTag = false, zBias = eyeBias)
-                        c.ellip(ex, eyeY + h * 0.20f, eyeZ + 1f, eR * 0.79f, h * 0.71f, 2f,
-                            mix(eyeCol, tint, 0.78f), flat = true, outlineTag = false, zBias = eyeBias + 0.6f)
-                        c.ellip(ex, eyeY - h * 0.12f, eyeZ + 1.5f, eR * 0.69f, h * 0.69f, 2f,
-                            eyeCol, flat = true, outlineTag = false, zBias = eyeBias + 1.3f)
-                        c.sph(ex - 0.35f * eR, eyeY - 0.38f * h, eyeZ + 2f, 0.37f * eR,
-                            WHITE_ARGB, flat = true, outlineTag = false, zBias = eyeBias + 2.5f)
-                        c.sph(ex + 0.39f * eR, eyeY + 0.33f * h, eyeZ + 2f, 0.18f * eR,
-                            WHITE_ARGB, flat = true, outlineTag = false, zBias = eyeBias + 2.5f)
-                    }
+        fun mark(
+            x: Float, y: Float, rx: Float, ry: Float, color: Int,
+            layer: Float = 0f, lift: Float = 0f, depth: Float = rx,
+        ) {
+            if (surface != null) {
+                surface.spot(x, y, rx, ry, color, layer * 0.24f)
+            } else if (rx == ry && rx == depth) {
+                c.sph(x, y, eyeZ + lift, rx, color, flat = true,
+                    outlineTag = false, zBias = eyeBias + layer)
+            } else {
+                c.ellip(x, y, eyeZ + lift, rx, ry, depth, color,
+                    flat = true, outlineTag = false, zBias = eyeBias + layer)
+            }
+        }
+        fun stroke(x: Float, y: Float, u: Float, v: Float, r: Float, w: Float, color: Int, brow: Boolean = false) {
+            val z = eyeZ + if (brow) 1.5f else 0f
+            val bias = if (surface != null) 0f else eyeBias + if (brow) 3f else 0f
+            c.line(x, y, surface?.z(x, y) ?: z, u, v, surface?.z(u, v) ?: z,
+                r, w, color, flat = true, zBias = bias)
+        }
+        for (sd in -1..1 step 2) {
+            val ex = sd * (if (id == "dog") 16f else 14f) + gx
+            if (surface != null) c.anchors.place(c, if (sd < 0) "eyeL" else "eyeR", ex, eyeY, surface.z(ex, eyeY))
+            if (!facingFront || (furry && c.m22 + sd * c.m20 * 0.48f < 0.1f)) continue
+            when {
+                pose.blink || pose.mood == "stopped" ->
+                    stroke(ex - 5.5f, eyeY, ex + 5.5f, eyeY, 2f, 2f, eyeCol)
+                pose.mood == "done" -> {
+                    stroke(ex - 5f, eyeY + 1f, ex, eyeY - 3f, 1.8f, 2f, eyeCol)
+                    stroke(ex, eyeY - 3f, ex + 5f, eyeY + 1f, 2f, 1.8f, eyeCol)
                 }
-                if (pose.angryEyes) {
-                    c.line(ex - sd * 6.5f, eyeY - 8.5f, eyeZ + 1.5f, ex + sd * 4.5f, eyeY - 4.8f, eyeZ + 1.5f, 2.2f, 1.8f, OUTLINE_ARGB, flat = true, zBias = eyeBias + 3f)
+                pose.loveEyes -> {
+                    mark(ex - 2.8f, eyeY - 2f, 4f, 4f, HEART_ARGB)
+                    mark(ex + 2.8f, eyeY - 2f, 4f, 4f, HEART_ARGB)
+                    mark(ex, eyeY + 2.2f, 4.2f, 4.2f, HEART_ARGB)
                 }
-                val blushR = if (pose.blushBoost) 6.2f else 4.5f
-                if (isBunny) {
-                    // 腮红也是屏幕的一部分，转身后应沿着显示面收窄。
-                    c.faceRect(sd * 20f + gx * 0.3f, eyeY + 10f, 35f, blushR * 0.86f, 1.9f, SculptCanvas.BLUSH_ARGB)
-                } else {
-                    val cheekZ = when {
-                        furry -> 27f
-                        isRobot -> 31.5f
-                        else -> 27.5f
+                pose.cryEyes -> {
+                    mark(ex, eyeY, 5.8f, 5.8f, SKY_ARGB, depth = 2.4f)
+                    val bottom = if (isBunny) headY + 13f else eyeY + 16f
+                    stroke(ex, eyeY + 5f, ex + sd * 3f, bottom, 2.2f, 1.5f, SKY_ARGB)
+                }
+                pose.dizzy -> {
+                    stroke(ex - 4.5f, eyeY - 4.5f, ex + 4.5f, eyeY + 4.5f, 1.8f, 1.8f, WHITE_ARGB)
+                    stroke(ex + 4.5f, eyeY - 4.5f, ex - 4.5f, eyeY + 4.5f, 1.8f, 1.8f, WHITE_ARGB)
+                }
+                else -> {
+                    val eR = when (id) { "robot", "bunny", "dog" -> 6.5f; "fox" -> 5.4f; else -> 6.0f }
+                    val h = eR * (1.12f - 0.23f * pose.focus)
+                    val tint = when (id) {
+                        "cat", "dino" -> MINT_ARGB
+                        "robot", "bunny" -> WHITE_ARGB
+                        "dragon" -> SKY_ARGB
+                        else -> GOLD_ARGB
                     }
-                    c.ellip(sd * 23f + gx * 0.4f, eyeY + 11f, cheekZ,
-                        blushR, blushR * 0.62f, 2f, SculptCanvas.BLUSH_ARGB, flat = true, outlineTag = false,
-                        zBias = if (furry) 2f else 6f)
+                    mark(ex, eyeY, eR, h, eyeCol, depth = 2.6f)
+                    mark(ex, eyeY + h * 0.20f, eR * 0.79f, h * 0.71f, mix(eyeCol, tint, 0.78f), 0.6f, 1f, 2f)
+                    mark(ex, eyeY - h * 0.12f, eR * 0.69f, h * 0.69f, eyeCol, 1.3f, 1.5f, 2f)
+                    mark(ex - 0.35f * eR, eyeY - 0.38f * h, 0.37f * eR, 0.37f * eR, WHITE_ARGB, 2.5f, 2f)
+                    mark(ex + 0.39f * eR, eyeY + 0.33f * h, 0.18f * eR, 0.18f * eR, WHITE_ARGB, 2.5f, 2f)
                 }
+            }
+            if (pose.angryEyes) {
+                stroke(ex - sd * 6.5f, eyeY - 8.5f, ex + sd * 4.5f, eyeY - 4.8f,
+                    2.2f, 1.8f, OUTLINE_ARGB, brow = true)
+            }
+            val blushR = if (pose.blushBoost) 6.2f else 4.5f
+            when {
+                isBunny -> c.faceRect(sd * 17f + gx * 0.3f, eyeY + 10f, 35.1f,
+                    blushR * 0.86f, 1.9f, SculptCanvas.BLUSH_ARGB)
+                surface != null -> {
+                    val x = if (isRobot) sd * 19f + gx * 0.2f else sd * 22f + gx * 0.4f
+                    val y = if (isRobot) headY + 12f + gz * 0.4f else headY + 12f
+                    surface.spot(x, y, blushR, blushR * 0.62f, SculptCanvas.BLUSH_ARGB)
+                }
+                else -> c.ellip(sd * 23f + gx * 0.4f, eyeY + 11f, if (furry) 27f else 27.5f,
+                    blushR, blushR * 0.62f, 2f, SculptCanvas.BLUSH_ARGB, flat = true,
+                    outlineTag = false, zBias = if (furry) 2f else 6f)
             }
         }
 

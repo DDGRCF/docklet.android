@@ -14,9 +14,16 @@ enum class Locomotion(val clip: String) {
     companion object {
         fun of(id: String) = when (id) {
             "dragon", "azure_dragon", "ember_dragon", "frost_dragon", "storm_dragon",
-            "phoenix", "cube_owl" -> FLIGHT
-            "koi_fish", "star_jellyfish" -> WATER
+            "phoenix", "cube_owl", "cube_astro", "cube_core", "head_king" -> FLIGHT
+            "koi_fish", "star_jellyfish", "head_slime" -> WATER
             else -> GROUND
+        }
+
+        fun actionFor(id: String, request: String): String {
+            if ((id == "spirit_deer" || id == "nine_tail_fox") && (request == "flip" || request == "cartwheel")) {
+                return "jump"
+            }
+            return of(id).action(request)
         }
 
         internal fun travels(action: String) = when (action) {

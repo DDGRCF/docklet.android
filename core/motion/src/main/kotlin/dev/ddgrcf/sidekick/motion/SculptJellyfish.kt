@@ -29,15 +29,22 @@ internal class SculptJellyfish(private val c: Canvas, ch: PixelCharacter, privat
         mix(sky, blue, 0.5f), blue, blue, blue, violet, pink, sky)
     private val form = ch.form
     private val t = pose.animSec
-    private val phase = t * 4.25f
+    private val scene = pose.scene
+    private val swim = if (scene?.action == SceneAction.SWIM) scene.intensity else 0f
+    private val dive = if (scene?.action == SceneAction.DIVE) scene.intensity else 0f
+    private val current = (scene?.seconds ?: 0f) * 1.52f
+    private val phase = t * 4.25f + (swim + dive) * 0.36f * sin(current)
+    private val drift = swim * sin(current)
+    private val plunge = dive * (0.75f + 0.25f * sin(current))
     private val reach = maxOf(pose.depth, pose.reach)
     private val recoil = maxOf(-pose.depth, pose.compress)
-    private val effort = pose.motionScale * (pose.resting(1f, 0.21f) + 0.3f * pose.excitement - 0.2f * pose.focus)
-    private val squeeze = (pulse(phase) - 0.5f) * effort + 0.43f * (reach + recoil)
+    private val effort = pose.motionScale * (pose.resting(1f, 0.21f) + 0.3f * pose.excitement - 0.2f * pose.focus) +
+        (0.55f * swim + 0.26f * dive) * (1f - pose.rest)
+    private val squeeze = (pulse(phase) - 0.5f) * effort + 0.43f * (reach + recoil) + 0.48f * plunge
     private val radius = 44f + 10f * form.strength - 9f * squeeze
-    private val rise = -8f - 12f * (pulse(phase - 0.86f) - 0.5f) * effort - 7f * pose.airborne + 5f * recoil
-    private val lean = pose.balanceX * 0.15f + pose.neck * 0.5f
-    private val depth = pose.depth * 16f
+    private val rise = -8f - 12f * (pulse(phase - 0.86f) - 0.5f) * effort - 7f * pose.airborne + 5f * recoil + 11f * plunge
+    private val lean = pose.balanceX * 0.15f + pose.neck * 0.5f + 0.22f * drift
+    private val depth = pose.depth * 16f + 9f * swim * cos(current) - 16f * plunge
     private val prevRing = Array(SIDES) { Vec3() }
     private val nextRing = Array(SIDES) { Vec3() }
     private val rim = Array(SIDES) { Vec3() }
@@ -149,9 +156,14 @@ internal class SculptJellyfish(private val c: Canvas, ch: PixelCharacter, privat
             val spread = if (oral) 10f else radius * (0.93f - u * (0.20f + 0.37f * delayed + 0.26f * reach - 0.12f * recoil))
             val wave = sin(a + j * 0.54f) * (if (oral) 9f else 14f) * effort
             val vertical = cos(a + j)
-            xs[i] = side * spread + u * (wave + reachX + 8f * pose.stride) - 19f * trail + (root.x - side * radius * 0.93f) * (1f - u)
-            ys[i] = root.y - 3f + u * (length + delayed * 9f - lift * 4.8f) + 4f * u * vertical
-            zs[i] = depth * (1f - u) + lateral[j] * spread + u * (vertical * 8f + 16f * reach)
+            // 伞先受力，口腕和触须沿长度依次转向，末梢在下潜时向外回卷。
+            val bend = current - u * 1.8f
+            val curl = plunge * u * u
+            xs[i] = side * spread + u * (wave + reachX + 8f * pose.stride) - 19f * trail +
+                (root.x - side * radius * 0.93f) * (1f - u) - 15f * u * swim * sin(bend) + side * curl * 16f
+            ys[i] = root.y - 3f + u * (length + delayed * 9f - lift * 4.8f) + 4f * u * vertical - 27f * curl
+            zs[i] = depth * (1f - u) + lateral[j] * spread + u * (vertical * 8f + 16f * reach) +
+                lateral[j] * curl * 16f - 9f * u * swim * cos(bend)
         }
         if (oral) {
             c.ribbon(xs, ys, zs, xs.size, 7.5f, 2.4f, pink, violet, alpha = 0.75f, outlineTag = false,

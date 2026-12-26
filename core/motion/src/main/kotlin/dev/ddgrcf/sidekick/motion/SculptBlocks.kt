@@ -548,7 +548,9 @@ internal object SculptBlocks {
         // 方颅、上吻和下颌分开建模，让牙齿与口腔在侧面也可见。
         val open = (pose.excitement * 0.65f + pose.reach * 0.34f +
             if (pose.surprisedMouth) 0.7f else 0f).coerceAtMost(1f)
-        c.blockHead(pose, 0.78f, nod = open * 0.10f) {
+        val tilt = if (pose.scene?.action == SceneAction.FORAGE)
+            0.12f * pose.scene.intensity + 0.22f * pose.compress else 0f
+        c.blockHead(pose, 0.78f, nod = open * 0.10f, tilt = tilt) {
             val hy = -16f + stomp
             c.bevel.draw(c, -4f, hy, 4f, 26f, 23f, 28f, body, topCol = hi, bevel = 2.3f)
             c.bevel.draw(c, 24f, hy - 6f, 4f, 16f, 15f, 26f, body, topCol = hi, bevel = 2.3f)

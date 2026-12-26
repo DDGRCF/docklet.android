@@ -1,5 +1,7 @@
 package dev.ddgrcf.sidekick.ui
 
+import dev.ddgrcf.sidekick.motion.CompanionScene
+import dev.ddgrcf.sidekick.motion.inScene
 import dev.ddgrcf.sidekick.motion.MotionContext
 import dev.ddgrcf.sidekick.motion.MotionTrack
 import dev.ddgrcf.sidekick.motion.PixelCharacter
@@ -12,6 +14,7 @@ internal class AvatarTimeline(private val owner: AgentAvatarController) {
     data class Frame(val pose: StackPose, val grip: AvatarPhysicsOutput? = null)
 
     private var track = MotionTrack()
+    private lateinit var scene: CompanionScene
     var last: Frame? = null
         private set
     private var actorId = ""
@@ -32,6 +35,7 @@ internal class AvatarTimeline(private val owner: AgentAvatarController) {
         if (actorId != actor.id) {
             if (actorId.isNotEmpty()) track = MotionTrack()
             actorId = actor.id
+            scene = CompanionScene(actor.id)
             last = null
         }
         last?.let {
@@ -52,10 +56,13 @@ internal class AvatarTimeline(private val owner: AgentAvatarController) {
         )
         val projected = if (context == MotionContext.INSPECTOR) pose
             else PixelStack.sessionProjection(actor, pose, gravity.applyTo(input, physics))
+        val cues = sceneInput(base, action, input, gravity, physics?.clingPaws?.let { it != 0 } == true,
+            track.feeling, director.isNight)
+        val composed = projected.inScene(actor.id, scene.sample(actor, now, cues))
         at = now
         phase = base
         revision = owner.wakeTick
-        return Frame(projected, physics).also { last = it }
+        return Frame(composed, physics).also { last = it }
     }
 
     private fun stepPhysics(g: GravitySample, now: Long): AvatarPhysicsOutput {

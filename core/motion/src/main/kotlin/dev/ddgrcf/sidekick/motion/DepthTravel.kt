@@ -76,7 +76,7 @@ internal fun StackPose.withRetreat(id: String, input: StackInteraction): StackPo
             roll = roll + 0.10f * lift,
         )
         Locomotion.GROUND -> {
-            if (id.startsWith("head_") || id == "cube_core" || id == "cube_astro" ||
+            if (id.startsWith("head_") ||
                 rest > 0.5f || abs(stride) + abs(stepLift) > 0.01f) return this
             copy(stride = -0.66f * shift, stepLift = 0.76f * lift,
                 roll = roll + 0.06f * lift)

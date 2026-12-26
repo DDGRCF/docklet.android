@@ -394,7 +394,8 @@ private class PixelFrameBuffer(private val inspector: ModelPreview?) {
     val bitmap: Bitmap = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
 
     fun render(character: PixelCharacter, pose: StackPose, camera: ModelView): ImageBitmap {
-        val pixels = inspector?.render(character, pose, camera)
+        // 手动转动时只展示模型，命中检测和拖动始终使用同一视角。
+        val pixels = inspector?.render(character, if (camera == ModelView.DEFAULT) pose else pose.copy(scene = null), camera)
             ?: PixelStack.renderFrame(character, pose, anchors)
         bitmap.setPixels(pixels, 0, n, 0, 0, n, n)
         // 复用像素缓冲，用新的轻量引用通知 Canvas 更新这一帧。

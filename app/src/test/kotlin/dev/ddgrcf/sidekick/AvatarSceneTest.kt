@@ -1,0 +1,55 @@
+package dev.ddgrcf.sidekick
+
+import dev.ddgrcf.sidekick.motion.*
+import dev.ddgrcf.sidekick.motion.behavior.Feeling
+import dev.ddgrcf.sidekick.ui.*
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class AvatarSceneTest {
+    @Test fun waitingAndActivityOverrideLeisureWithoutSilencingThePhone() {
+        val g = GravitySample(tiltX = -0.6f, driftX = 0.2f, tiltY = 0.4f)
+        fun sample(phase: String, action: String = "idle", typed: Float = 0f, gripping: Boolean = false) =
+            sceneInput(phase, action, StackInteraction(typingEnergy = typed), g, gripping, Feeling.CALM, true)
+        for ((state, phases) in mapOf(
+            CompanionState.WORKING to listOf("working", "thinking", "summarizing"),
+            CompanionState.WAITING to listOf("approval", "question"),
+            CompanionState.WATCHING to listOf("monitoring"),
+            CompanionState.UNAVAILABLE to listOf("failed", "disconnected", "connecting", "interrupting"),
+        )) for (phase in phases) {
+            val cues = sample(phase, "stopped", 1f)
+            assertEquals(state, cues.state)
+            assertEquals(g.tiltX, cues.tiltX)
+            assertEquals(g.driftX, cues.driftX)
+            assertTrue(cues.night)
+        }
+        assertEquals(CompanionState.SLEEPING, sample("idle", "stopped").state)
+        assertEquals(CompanionState.ENGAGED, sample("idle", typed = 1f).state)
+        assertEquals(CompanionState.ENGAGED, sample("idle", gripping = true).state)
+        assertEquals(CompanionState.ENGAGED, sample("idle", "wave").state)
+        assertEquals(CompanionState.FREE, sample("idle").state)
+    }
+
+    @Test fun sceneProgressSurvivesNavigationAndStopsOnTheSameApprovalFrame() {
+        val ctrl = AgentAvatarController(greet = false)
+        val actor = PixelStack.character(15)
+        val start = ctrl.birthMs + 2000
+        val motion = GravitySample(tiltX = 0.38f)
+        fun frame(ms: Long, context: MotionContext, phase: String = "idle") =
+            ctrl.timeline.frame(actor, phase, start + ms, 0, context, motion, true)
+        frame(0, MotionContext.LIST)
+        val last = frame(1200, MotionContext.LIST)
+        assertEquals(CompanionState.FREE, last.pose.scene!!.state)
+        assertTrue(last.pose.scene!!.intensity > 0.9f)
+        assertSame(last, frame(1204, MotionContext.CHAT))
+        val next = frame(1210, MotionContext.CHAT, "approval")
+        assertEquals(CompanionState.WAITING, next.pose.scene!!.state)
+        assertEquals(SceneAction.NONE, next.pose.scene!!.action)
+        assertTrue(next.pose.balanceX > 0f && next.pose.scene!!.parallax != 0f)
+        assertEquals(last.pose.scene!!.habitat, next.pose.scene!!.habitat)
+        assertEquals(0f, frame(1800, MotionContext.LIST).pose.scene!!.seconds, 0f)
+    }
+}

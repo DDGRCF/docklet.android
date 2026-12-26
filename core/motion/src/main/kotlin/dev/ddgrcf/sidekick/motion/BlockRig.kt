@@ -4,11 +4,20 @@ import dev.ddgrcf.sidekick.motion.SculptCanvas.Canvas
 import kotlin.math.*
 
 /** 颈部位于模型原点附近。头壳、面板和附件共用局部坐标，绘制后还原身体的拾取矩阵。 */
-internal inline fun Canvas.blockHead(p: StackPose, mobility: Float, nod: Float = 0f, draw: () -> Unit) {
+internal inline fun Canvas.blockHead(p: StackPose, mobility: Float, nod: Float = 0f, tilt: Float = 0f, draw: () -> Unit) {
     val a = m00; val b = m01; val d = m02
     val e = m10; val f = m11; val g = m12
     val h = m20; val i = m21; val j = m22
     turnBlockHead(p, mobility, nod)
+    if (tilt != 0f) {
+        // 绕局部颈轴压低长吻，身体和脚掌仍沿用原来的姿态。
+        val cs = cos(tilt)
+        val sn = sin(tilt)
+        val x = m00; val y = m10; val z = m20
+        m00 = x * cs + m01 * sn; m01 = m01 * cs - x * sn
+        m10 = y * cs + m11 * sn; m11 = m11 * cs - y * sn
+        m20 = z * cs + m21 * sn; m21 = m21 * cs - z * sn
+    }
     draw()
     m00 = a; m01 = b; m02 = d
     m10 = e; m11 = f; m12 = g

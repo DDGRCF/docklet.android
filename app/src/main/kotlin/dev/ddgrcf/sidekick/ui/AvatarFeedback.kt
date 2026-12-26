@@ -10,16 +10,13 @@ internal fun supportsGrip(id: String): Boolean = when (id) {
 }
 
 /** 没有落脚点的形象用漂浮、摆动和发光替代地面反馈。 */
-internal fun floats(id: String) = id.startsWith("head_") || when (id) {
-    "cube_core", "cube_astro" -> true
-    else -> Locomotion.of(id) != Locomotion.GROUND
-}
+internal fun floats(id: String) = id.startsWith("head_") || Locomotion.of(id) != Locomotion.GROUND
 
 internal fun bodyAction(id: String, action: String): String {
-    val mode = Locomotion.of(id)
+    val speciesAction = Locomotion.actionFor(id, action)
     return when {
         action == "roar" && id != "dino" && id != "cube_dino" -> "proud"
-        mode != Locomotion.GROUND -> mode.action(action)
+        speciesAction != action -> speciesAction
         !floats(id) -> action
         action == "run" -> "dance"
         action == "squat" -> "nod"

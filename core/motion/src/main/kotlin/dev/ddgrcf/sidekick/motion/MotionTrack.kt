@@ -25,7 +25,7 @@ class MotionTrack(variationSeed: Int = Random.nextInt()) {
         localMs: Long? = null, reduced: Boolean = false, context: MotionContext = MotionContext.CHAT,
     ): StackPose {
         val mode = Locomotion.of(actor.id)
-        val next = mode.action(if (request == "signature") PixelStack.signatureAction(actor.id) else request)
+        val next = Locomotion.actionFor(actor.id, if (request == "signature") PixelStack.signatureAction(actor.id) else request)
         if (reduced) return PixelStack.pose(next, 0, reduced = true)
         val now = maxOf(nowMs, lastMs)
         val resumed = lastMs >= 0 && now - lastMs > 600L
@@ -69,7 +69,7 @@ class MotionTrack(variationSeed: Int = Random.nextInt()) {
         orbitMs += elapsed * orbitRate
         targetPace = target * energy
         val raw = PixelStack.pose(action, phaseMs.toLong(), interaction = style.respond(interaction),
-            localElapsedMs = variation.timing(localMs ?: (now - startMs), traits))
+            localElapsedMs = variation.timing(localMs ?: (now - startMs), traits)).headGesture(actor.id, action)
         orbitRate = if (context == MotionContext.CHAT || context == MotionContext.LIST)
             raw.sessionAmplitude else 1f
         val base = if (action == "idle" || action == "thinking" || action == "working" || action == "read") {

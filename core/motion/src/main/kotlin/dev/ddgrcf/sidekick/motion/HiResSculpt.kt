@@ -91,9 +91,11 @@ internal object HiResSculpt {
     ) {
         val id = character.id
         val f = framingMap[id] ?: Framing(1.25f, SculptCanvas.HALF, SculptCanvas.HALF + 8f)
-        val pose = orient(id, input)
+        val oriented = orient(id, input)
+        val scene = oriented.scene
+        val pose = if (scene == null) oriented else oriented.copy(yaw = oriented.yaw + scene.yaw, scene = scene.joints())
         val tumble = pose.mood == "cartwheel"
-        fun pitch(factor: Float) = (pose.pitch - 0.28f) * factor + pose.balanceY * (0.20f - 0.14f * factor)
+        fun pitch(factor: Float) = (scene?.pitch ?: 0f) + (pose.pitch - 0.28f) * factor + pose.balanceY * (0.20f - 0.14f * factor)
         // 腾空时限制纵向拉伸，给耳朵、天线和翻转的四肢留出空间。
         val stretch = (pose.squash - 1f).coerceAtLeast(0f)
         val lift = (-pose.bobY / 7f).coerceIn(0f, 1f)
@@ -111,7 +113,7 @@ internal object HiResSculpt {
         val bob = pose.bobY * if (pose.bobY < 0f) 0.70f else 1f
         when {
             id == "sprout" -> {
-                c.reset(pose.yaw + 0.16f, 0.19f + pose.balanceY * 0.18f, pose.roll, pose.squash,
+                c.reset(pose.yaw + 0.16f, 0.19f + (scene?.pitch ?: 0f) + pose.balanceY * 0.18f, pose.roll, pose.squash,
                     pose.shakeX, pose.bobY, oy = 142f + floorY, scale = 1.65f * (1f - margin))
                 Sprout.draw(c, character, pose)
             }
@@ -184,6 +186,7 @@ internal object HiResSculpt {
         }
         c.contact = pose.ao && id != "sprout"
         c.finish(out, pose.outline)
+        if (scene != null) HabitatArt.draw(out, c, character, scene)
         if (maskScratch != null) c.buf.mask.copyInto(maskScratch)
     }
 }

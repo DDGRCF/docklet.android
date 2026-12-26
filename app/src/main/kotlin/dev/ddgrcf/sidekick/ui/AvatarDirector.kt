@@ -107,6 +107,8 @@ internal class AvatarDirector(val mind: CompanionMind = CompanionMind()) {
     var speciesAccentColor: Color = Color(0xFFFFD84D)
 
     val particles = ArrayList<OverflowParticle>(80)
+    var isNight = false
+        private set
     private var lastTickMs = 0L
     private var lastTrick = ""
     private var lastShakeAction = ""
@@ -764,6 +766,8 @@ internal class AvatarDirector(val mind: CompanionMind = CompanionMind()) {
         val dt = if (lastBasePhase == null) 0.04f else (nowMs - lastTickMs).coerceIn(0L, 120L) / 1000f
         lastTickMs = nowMs
         lastBasePhase = basePhase
+        val minute = hourOfDay * 60 + minuteOfHour
+        isNight = minute < 6 * 60 || minute >= 23 * 60
 
         val iter = particles.iterator()
         while (iter.hasNext()) {
@@ -800,8 +804,12 @@ internal class AvatarDirector(val mind: CompanionMind = CompanionMind()) {
         when {
             working -> resolveWork(basePhase, nowMs)
             basePhase == "idle" && !preview -> {
-                val minute = hourOfDay * 60 + minuteOfHour
-                val action = rest.sample(nowMs, minute < 6 * 60 || minute >= 23 * 60, mind.fatigue(nowMs), traits)
+                val gesture = rest.sample(nowMs, isNight, mind.fatigue(nowMs), traits)
+                val action = when {
+                    (gesture == "coffee" || gesture == "read") &&
+                        (PixelStack.isPureCreature(speciesId) || floats(speciesId)) -> "idle"
+                    else -> gesture
+                }
                 if (action == "idle" || action == "stopped") {
                     switchActiveAction(action, nowMs)
                 } else {

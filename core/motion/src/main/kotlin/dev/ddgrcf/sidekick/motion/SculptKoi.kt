@@ -47,22 +47,36 @@ internal class SculptKoi(private val c: Canvas, ch: PixelCharacter, private val 
     private val shadow = mix(pearl, SculptCanvas.COOL_SH_ARGB, 0.40f)
     private val form = ch.form
     private val t = pose.animSec
-    private val phase = t * 3.8f
+    private val scene = pose.scene
+    private val swim = if (scene?.action == SceneAction.SWIM) scene.intensity else 0f
+    private val dive = if (scene?.action == SceneAction.DIVE) scene.intensity else 0f
+    private val current = (scene?.seconds ?: 0f) * 1.76f
+    private val descent = dive * (0.75f + 0.25f * sin(current))
+    private val turn = swim * sin(current)
+    private val tailTurn = swim * sin(current - 2.5f)
+    private val tailRootTurn = swim * sin(current - 2.1f)
+    private val phase = t * 3.8f + (swim + dive) * 0.38f * sin(current * 2f)
     private val reach = maxOf(pose.reach, pose.depth)
     private val recoil = maxOf(pose.compress, -pose.depth)
     private val push = reach - recoil
     private val effort = pose.motionScale *
-        (pose.resting(1f, 0.18f) - 0.33f * pose.focus + 0.52f * pose.excitement + 0.32f * reach)
+        (pose.resting(1f, 0.18f) - 0.33f * pose.focus + 0.52f * pose.excitement + 0.32f * reach) +
+        (0.48f * swim + 0.33f * dive) * (1f - pose.rest)
     private val nod = 5f * pose.balanceY - 2f * pose.gazeZ + 6f * pose.rest - 6f * pose.airborne + 3f * recoil
     private val spine = Array(axis.size) { i ->
         val s = (axis[i] - axis.first()) / (axis.last() - axis.first())
         val front = (1f - s) * (1f - s)
         val tail = s * s
+        // 荷叶下转向时吻端先偏向水面，波峰逐段传到尾柄。下潜时压低吻端、上抬尾柄。
+        val bend = swim * sin(current - 1.8f * s)
         val sweep = (effort + 0.36f * recoil) * sin(phase - s * 4.2f) + 0.42f * (pose.stride * cos(4f * s) - pose.stepLift * sin(4f * s))
         Vec3(
-            axis[i] - 8f * push * front - tail * (pose.earLag * 7f + sweep * sweep * 3f),
-            6f * pose.motionScale * sin(1.45f * t - s) * pose.resting(1f, 0.3f) + front * nod + tail * (sweep * 7f - pose.balanceX * 5f),
-            front * (pose.depth * 18f + pose.neck * 14f) + tail * (17f * sweep - pose.balanceX * 9f),
+            axis[i] - 8f * push * front - tail * (pose.earLag * 7f + sweep * sweep * 3f) +
+                (front - tail) * (3.6f * descent + 4f * bend * bend),
+            6f * pose.motionScale * sin(1.45f * t - s) * pose.resting(1f, 0.3f) + front * nod + tail * (sweep * 7f - pose.balanceX * 5f) +
+                (0.53f - s) * 33f * descent - front * swim * (5f + 3f * cos(current * 2f)),
+            front * (pose.depth * 18f + pose.neck * 14f) + tail * (17f * sweep - pose.balanceX * 9f) +
+                (front * 19f - tail * 13f) * bend - front * 13f * descent,
         )
     }
 
@@ -84,6 +98,8 @@ internal class SculptKoi(private val c: Canvas, ch: PixelCharacter, private val 
         var next = Array(prev.size) { Vec3() }
         for (i in spine.indices) {
             val p = spine[i]
+            // 水面亮纹掠过鱼背，向深处游动时近侧鳞面逐渐失去高光。
+            val light = if (swim > 0f) swim * (0.5f + 0.5f * cos(phase * 1.35f - i * 0.9f)) else 0f
             for (j in next.indices) {
                 val offset = profile[i][j]
                 next[j].set(p.x + offset.x, p.y + offset.y, p.z + side * offset.z)
@@ -98,13 +114,14 @@ internal class SculptKoi(private val c: Canvas, ch: PixelCharacter, private val 
                 val d = next[j]
                 val e = prev[j]
                 if (a.y == e.y && b.y == d.y) continue
-                val top = mix(color, WHITE_ARGB, if (j == 3) 0.26f else 0.05f)
-                val base = mix(color, shadow, (j - 9) * 0.29f)
+                val sheen = (if (j == 3) 0.26f else 0.05f) + light * (13f - j) * 0.018f
+                val top = mix(color, WHITE_ARGB, sheen * (1f - 0.65f * descent))
+                val base = mix(color, shadow, (j - 9) * 0.29f + 0.19f * descent)
                 val sideColor = mix(top, shadow, (j - 10) * 0.26f)
                 if (i in 5..13 && j in 7..10) {
-                    val sheen = mix(pearl, WHITE_ARGB, if ((i + j) % 2 == 0) 0.86f else 0.32f)
+                    val facet = mix(pearl, WHITE_ARGB, if ((i + j) % 2 == 0) 0.86f else 0.32f)
                     c.scaleFacet(a, b, d, e, 0f, 0f, side * width[i] * 0.04f,
-                        sideColor, mix(base, shadow, 0.23f), sheen, flat = true)
+                        sideColor, mix(base, shadow, 0.23f), facet, flat = true)
                 } else {
                     c.quad(a.x, a.y, a.z, sideColor, b.x, b.y, b.z, sideColor,
                         d.x, d.y, d.z, base, e.x, e.y, e.z, base, flat = true)
@@ -172,7 +189,7 @@ internal class SculptKoi(private val c: Canvas, ch: PixelCharacter, private val 
         val p = spine.last()
         val bend = sin(phase - 4.85f) * 14f * effort - 8f * pose.balanceX
         val flick = sin(phase - 5.68f) * 21f * effort + 6f * pose.stride - 12f * pose.earLag
-        val spread = 1f - 0.34f * reach + 0.14f * recoil - 0.32f * pose.rest
+        val spread = 1f - 0.34f * reach + 0.14f * recoil - 0.32f * pose.rest - 0.16f * descent
         val mid = Vec3()
         val tip = Vec3()
         for (k in 0..6) {
@@ -180,11 +197,11 @@ internal class SculptKoi(private val c: Canvas, ch: PixelCharacter, private val 
             val h = side * u * (43f + 17f * form.softness) * spread
             val length = 27f + u * (22f + 11f * form.reach) + sin(PI.toFloat() * u) * 10f
             val x = p.x + length * sqrt(1f - (flick * flick * 0.00018f).coerceAtMost(0.44f))
-            val y = p.y + h + flick * 0.43f
-            val z = p.z + flick * (0.65f + u * 0.35f)
+            val y = p.y + h + flick * 0.43f - 0.21f * length * descent
+            val z = p.z + flick * (0.65f + u * 0.35f) - 8f * tailTurn
             val mx = p.x + length * 0.48f
-            val my = p.y + h * 0.45f + bend * 0.43f
-            val mz = p.z + bend * (0.6f + u * 0.4f)
+            val my = p.y + h * 0.45f + bend * 0.43f - 0.10f * length * descent
+            val mz = p.z + bend * (0.6f + u * 0.4f) - 4f * tailRootTurn
             if (k > 0) {
                 val edge = if (k == 6) red else mix(pearl, coral, 0.48f)
                 c.tri(p.x, p.y, p.z, red, mid.x, mid.y, mid.z, coral, mx, my, mz, pearl, alpha = 0.94f)
@@ -209,10 +226,10 @@ internal class SculptKoi(private val c: Canvas, ch: PixelCharacter, private val 
         val p = spine[5]
         val z = p.z + side * 19f
         val lift = if (side < 0) pose.pawL else pose.pawR
-        val stroke = sin(phase - side) * 4f * effort + 6f * side * pose.balanceX
-        val x = p.x + 30f - 17f * reach + 3f * stroke / 4f
-        val y = p.y + 36f + 12f * form.strength + stroke - 4f * lift - 11f * pose.rest
-        val tipZ = z + side * (21f + 11f * reach) + pose.depth * 12f
+        val stroke = sin(phase - side) * 4f * effort + 6f * side * pose.balanceX + 7f * side * turn
+        val x = p.x + 30f - 17f * reach + 3f * stroke / 4f + 9f * descent
+        val y = p.y + 36f + 12f * form.strength + stroke - 4f * lift - 11f * pose.rest - 16f * descent
+        val tipZ = z + side * (21f + 11f * reach - 9f * descent) + pose.depth * 12f
         c.anchors.place(c, if (side < 0) "pawL" else "pawR", x, y, tipZ)
         val prev = Vec3()
         for (k in 0..6) {

@@ -121,6 +121,8 @@ data class StackPose(
     internal val motionScale: Float = 1f,
     /** 对闭合轨迹单独积分，切换动作时保留龙身和环绕配件当前位置。 */
     internal val orbitClock: Float = -1f,
+    val scene: SceneFrame? = null,
+    val feeding: Float = 0f,
 )
 
 /** 头像动作、材质和 384×384 绘制入口。 */
@@ -1143,6 +1145,7 @@ object PixelStack {
             squash = finalSquash,
             blink = blink,
             mood = renderMood,
+            feeding = if (effectiveAction == "eat") sin(u * PI.toFloat()).coerceAtLeast(0f) else 0f,
             pawL = pawL,
             pawR = pawR,
             laptop = effectiveAction == "working" || effectiveAction == "summarizing",
@@ -1191,6 +1194,7 @@ object PixelStack {
             gazeZ = mixF(from.gazeZ, to.gazeZ),
             earLag = mixF(from.earLag, to.earLag),
             rest = mixF(from.rest, to.rest),
+            feeding = mixF(from.feeding, to.feeding),
             focus = mixF(from.focus, to.focus),
             excitement = mixF(from.excitement, to.excitement),
             balanceX = mixF(from.balanceX, to.balanceX),
