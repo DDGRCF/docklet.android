@@ -14,10 +14,18 @@ import kotlin.math.sqrt
 internal class SculptJellyfish(private val c: Canvas, ch: PixelCharacter, private val pose: StackPose) {
     private companion object {
         const val SIDES = 24
+        const val SAMPLES = 16
         val radial = FloatArray(SIDES) { cos(it * PI / 12).toFloat() }
         val lateral = FloatArray(SIDES) { sin(it * PI / 12).toFloat() }
         val radii = floatArrayOf(0f, 0.21f, 0.40f, 0.55f, 0.67f, 0.78f, 0.86f, 0.93f, 0.97f, 1f, 0.98f, 0.93f)
         val heights = floatArrayOf(-54f, -53.3f, -51f, -47.6f, -43f, -38f, -32f, -25.5f, -19f, -9f, -3f, 2f)
+        val veinWidth = FloatArray(radii.size) { 0.39f * sin((it - 4) * PI.toFloat() / 7f) }
+        val along = FloatArray(SAMPLES) { it.toFloat() / (SAMPLES - 1) }
+        val oralWidth = FloatArray(SAMPLES) {
+            val u = along[it]
+            (7.5f - 5.1f * u) * (0.9f + 0.4f * sin(u * 16f))
+        }
+        val strandWidth = FloatArray(SAMPLES) { 2.7f - 1.7f * along[it] }
     }
 
     private val blue = ch.paletteArgb[1]
@@ -53,9 +61,18 @@ internal class SculptJellyfish(private val c: Canvas, ch: PixelCharacter, privat
         val prevRing = Array(SIDES) { Vec3() }
         val nextRing = Array(SIDES) { Vec3() }
         val rim = Array(SIDES) { Vec3() }
-        val xs = FloatArray(16)
-        val ys = FloatArray(16)
-        val zs = FloatArray(16)
+        val xs = FloatArray(SAMPLES)
+        val ys = FloatArray(SAMPLES)
+        val zs = FloatArray(SAMPLES)
+        val phase = FloatArray(SAMPLES)
+        val delay = FloatArray(SAMPLES)
+        val trail = FloatArray(SAMPLES)
+        val spread = FloatArray(SAMPLES)
+        val curl = FloatArray(SAMPLES)
+        val bendX = FloatArray(SAMPLES)
+        val bendZ = FloatArray(SAMPLES)
+        val shimmer = FloatArray(radii.size)
+        val frontFaces = BooleanArray(radii.size * SIDES)
     }
 
     private val prevRing = c.jellyfish.prevRing
@@ -76,8 +93,10 @@ internal class SculptJellyfish(private val c: Canvas, ch: PixelCharacter, privat
     }
 
     fun draw() {
+        for (i in 1..radii.lastIndex) c.jellyfish.shimmer[i] = 0.08f * sin(t * 2f - i * 0.6f)
         for (j in rim.indices) surface(rim[j], radii.lastIndex, j)
         shell(front = false)
+        prepareTendrils()
         for (j in rim.indices step 2) tendril(j, oral = false)
         for (j in 0 until SIDES step 6) tendril(j, oral = true)
         star()
@@ -112,16 +131,22 @@ internal class SculptJellyfish(private val c: Canvas, ch: PixelCharacter, privat
                 val b = prev[k]
                 val d = next[k]
                 val e = next[j]
-                val area = (c.pxOf(d.x, d.y, d.z) - c.pxOf(a.x, a.y, a.z)) *
-                    (c.pyOf(e.x, e.y, e.z) - c.pyOf(a.x, a.y, a.z)) -
-                    (c.pyOf(d.x, d.y, d.z) - c.pyOf(a.x, a.y, a.z)) *
-                    (c.pxOf(e.x, e.y, e.z) - c.pxOf(a.x, a.y, a.z))
-                if ((area < 0f) != front) continue
-                val shade = if (j % 2 == 0) 0.2f else 0f
+                // 两遍绘制共用本帧的视角和几何，远侧遍历时同时记录近侧面。
+                val index = i * SIDES + j
+                if (!front) {
+                    val ax = c.pxOf(a.x, a.y, a.z)
+                    val ay = c.pyOf(a.x, a.y, a.z)
+                    val area = (c.pxOf(d.x, d.y, d.z) - ax) * (c.pyOf(e.x, e.y, e.z) - ay) -
+                        (c.pyOf(d.x, d.y, d.z) - ay) * (c.pxOf(e.x, e.y, e.z) - ax)
+                    c.jellyfish.frontFaces[index] = area < 0f
+                }
+                if (c.jellyfish.frontFaces[index] != front) continue
+                val fold = if (j % 2 == 0) 0.24f else 0.04f
+                val shade = fold + c.jellyfish.shimmer[i]
                 val alpha = when {
                     i == radii.lastIndex -> 0.94f
                     !front -> 0.46f
-                    i in 5..9 -> 0.38f
+                    i in 5..9 -> 0.29f
                     else -> 0.70f
                 }
                 c.quad(a.x, a.y, a.z, mix(colors[i - 1], WHITE_ARGB, shade),
@@ -129,13 +154,31 @@ internal class SculptJellyfish(private val c: Canvas, ch: PixelCharacter, privat
                     e.x, e.y, e.z, mix(colors[i], WHITE_ARGB, shade), flat = true, alpha = alpha)
                 if (front && j % 2 == 0 && i >= 3) {
                     val light = mix(colors[i], WHITE_ARGB, 0.46f)
-                    c.line(a.x, a.y, a.z, e.x, e.y, e.z, 0.36f, 0.39f, light, flat = true)
+                    // 放射管分成两股包住胶质伞瓣，末端在伞缘重新汇合。
+                    if (i >= 5 && j % 6 != 0) {
+                        val width = veinWidth[i]
+                        val before = veinWidth[i - 1]
+                        for (side in -1..1 step 2) {
+                            val n = (j + side + SIDES) % SIDES
+                            val v = prev[n]
+                            val w = next[n]
+                            c.line(a.x + before * (v.x - a.x), a.y + before * (v.y - a.y), a.z + before * (v.z - a.z),
+                                e.x + width * (w.x - e.x), e.y + width * (w.y - e.y), e.z + width * (w.z - e.z),
+                                0.49f, 0.42f, mix(colors[i - 1], violet, 0.48f), light, flat = true)
+                        }
+                    }
+                    if (i < 5 || i > 8 || j % 6 != 0) {
+                        c.line(a.x, a.y, a.z, e.x, e.y, e.z, 0.36f, 0.39f, light, flat = true)
+                    }
                     if (i == 4 || i == 9) c.sph(e.x, e.y, e.z, 1.25f, WHITE_ARGB, flat = true)
                 }
                 if (i == radii.lastIndex && front) {
                     val x = (e.x + d.x) * 0.5f
                     val y = (e.y + d.y) * 0.5f + 1.1f
                     val z = (e.z + d.z) * 0.5f
+                    val r = if (j % 2 == 0) 2.16f else 1.63f
+                    c.solidOval(x, y + r * 0.41f, z, 1.62f, r, 1.62f, glow)
+                    c.sph(x, y - 0.28f, z, 0.96f, WHITE_ARGB, flat = true)
                     c.line(e.x, e.y, e.z, x, y, z, 0.75f, 1f, fringe, flat = true)
                     c.line(x, y, z, d.x, d.y, d.z, 1f, 0.75f, fringe, flat = true)
                 }
@@ -146,6 +189,24 @@ internal class SculptJellyfish(private val c: Canvas, ch: PixelCharacter, privat
             val swap = prev
             prev = next
             next = swap
+        }
+    }
+
+    /** 每帧按离伞缘的距离计算一次延迟与水流。各触须的波形、提拉仍单独计算。 */
+    private fun prepareTendrils() {
+        val flow = c.jellyfish
+        for (i in along.indices) {
+            val u = along[i]
+            val a = phase - u * 4.1f
+            val delayed = (pulse(a) - 0.5f) * effort
+            flow.phase[i] = a
+            flow.delay[i] = delayed
+            flow.trail[i] = u * u * (pose.earLag + steering * 0.68f + u * lag * 0.54f)
+            flow.spread[i] = radius * (0.93f - u * (0.20f + 0.37f * delayed + 0.26f * reach - 0.12f * recoil))
+            val bend = current - u * 1.8f
+            flow.curl[i] = plunge * u * u
+            flow.bendX[i] = 15f * u * swim * sin(bend)
+            flow.bendZ[i] = 9f * u * swim * cos(bend)
         }
     }
 
@@ -161,23 +222,22 @@ internal class SculptJellyfish(private val c: Canvas, ch: PixelCharacter, privat
             else -> 63f
         } - 11f * pose.rest + (if (long) 3f else 12f) * form.softness
         val reachX = if (oral) 0f else side * lift * 3.2f
+        val flow = c.jellyfish
         for (i in xs.indices) {
-            val u = i / xs.lastIndex.toFloat()
-            val a = phase - u * 4.1f
-            val delayed = (pulse(a) - 0.5f) * effort
-            // 口腕和触须的末端随水流在转身外侧拖后。
-            val trail = u * u * (pose.earLag + steering * 0.68f + u * lag * 0.54f)
-            val spread = if (oral) 10f else radius * (0.93f - u * (0.20f + 0.37f * delayed + 0.26f * reach - 0.12f * recoil))
+            val u = along[i]
+            val a = flow.phase[i]
+            val delayed = flow.delay[i]
+            val trail = flow.trail[i]
+            val spread = if (oral) 10f else flow.spread[i]
             val wave = sin(a + j * 0.54f) * (if (oral) 9f else 14f) * effort
             val vertical = cos(a + j)
             // 伞先受力，口腕和触须沿长度依次转向，末梢在下潜时向外回卷。
-            val bend = current - u * 1.8f
-            val curl = plunge * u * u
+            val curl = flow.curl[i]
             xs[i] = side * spread + u * (wave + reachX + 8f * pose.stride) - 19f * trail +
-                (root.x - side * radius * 0.93f) * (1f - u) - 15f * u * swim * sin(bend) + side * curl * 16f
+                (root.x - side * radius * 0.93f) * (1f - u) - flow.bendX[i] + side * curl * 16f
             ys[i] = root.y - 3f + u * (length + delayed * 9f - lift * 4.8f) + 4f * u * vertical - 27f * curl
             zs[i] = depth * (1f - u) + lateral[j] * spread + u * (vertical * 8f + 16f * reach) +
-                lateral[j] * curl * 16f - 9f * u * swim * cos(bend)
+                lateral[j] * curl * 16f - flow.bendZ[i]
         }
         val color = if (oral) pink else if (j % 4 == 0) violet else blue
         strand(oral, color, if (long) violet else pink)
@@ -196,7 +256,7 @@ internal class SculptJellyfish(private val c: Canvas, ch: PixelCharacter, privat
         var lastZ = 0f
         var lastColor = root
         for (i in xs.indices) {
-            val u = i.toFloat() / xs.lastIndex
+            val u = along[i]
             val a = maxOf(0, i - 1)
             val b = minOf(xs.lastIndex, i + 1)
             val dx = xs[b] - xs[a]
@@ -205,19 +265,34 @@ internal class SculptJellyfish(private val c: Canvas, ch: PixelCharacter, privat
             val nx = c.m21 * dz - c.m22 * dy
             val ny = c.m22 * dx - c.m20 * dz
             val nz = c.m20 * dy - c.m21 * dx
-            val width = if (oral) (7.5f - 5.1f * u) * (0.9f + 0.4f * sin(u * 16f)) else 2.7f - 1.7f * u
+            val width = if (oral) oralWidth[i] else strandWidth[i]
             val scale = width / sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(0.01f)
             val x = nx * scale
             val y = ny * scale
             val z = nz * scale
             val color = mix(root, tip, u)
-            if (i > 0) c.quad(
-                xs[a] + lastX, ys[a] + lastY, zs[a] + lastZ, lastColor,
-                xs[a] - lastX, ys[a] - lastY, zs[a] - lastZ, lastColor,
-                xs[i] - x, ys[i] - y, zs[i] - z, color,
-                xs[i] + x, ys[i] + y, zs[i] + z, color,
-                alpha = if (oral) 0.75f else 0.85f, outlineTag = false,
-            )
+            if (i > 0) {
+                val ridge = mix(color, if (oral) sky else glow, 0.74f)
+                val shine = mix(lastColor, WHITE_ARGB, 0.67f)
+                val ax = xs[a] + c.m20 * width * 0.43f
+                val ay = ys[a] + c.m21 * width * 0.43f
+                val az = zs[a] + c.m22 * width * 0.43f
+                val bx = xs[i] + c.m20 * width * 0.43f
+                val by = ys[i] + c.m21 * width * 0.43f
+                val bz = zs[i] + c.m22 * width * 0.43f
+                c.quad(xs[a] + lastX, ys[a] + lastY, zs[a] + lastZ, lastColor,
+                    ax, ay, az, shine, bx, by, bz, ridge,
+                    xs[i] + x, ys[i] + y, zs[i] + z, color, alpha = 0.77f, outlineTag = false)
+                c.quad(ax, ay, az, shine,
+                    xs[a] - lastX, ys[a] - lastY, zs[a] - lastZ, lastColor,
+                    xs[i] - x, ys[i] - y, zs[i] - z, color,
+                    bx, by, bz, ridge, alpha = 0.85f, outlineTag = false)
+                if (oral) {
+                    val frill = if (i % 2 == 0) 1.48f else -1.48f
+                    c.tri(ax, ay, az, violet, bx, by, bz, ridge,
+                        xs[i] + x * frill, ys[i] + y * frill, zs[i] + z * frill, pink, alpha = 0.7f)
+                }
+            }
             lastX = x
             lastY = y
             lastZ = z
@@ -236,9 +311,20 @@ internal class SculptJellyfish(private val c: Canvas, ch: PixelCharacter, privat
         val r = 17f + 2f * squeeze - 5f * pose.rest
         for (k in 0..5) {
             val a = k * PI.toFloat() / 3f + t * 0.36f
-            c.featherBlade(x, y, z, x + cos(a) * r, y + sin(a) * r, z + 2f * sin(a), 4.6f,
-                WHITE_ARGB, pink, alpha = 0.96f, outlineTag = false)
+            val ex = x + cos(a) * r
+            val ey = y + sin(a) * r
+            val ez = z + 2f * sin(a)
+            // 六角星不是平片，两侧有一对突起的晶锥。侧视依然可见斜切面和发光脊。
+            for (side in -1..1 step 2) {
+                val angle = a + side * PI.toFloat() / 6f
+                val dx = x + cos(angle) * r * 0.53f
+                val dy = y + sin(angle) * r * 0.53f
+                val edge = if (side < 0) violet else glow
+                c.tri(x, y, z - r * 0.77f, glow, ex, ey, ez, WHITE_ARGB, dx, dy, z, edge)
+                c.tri(x, y, z + r * 0.77f, WHITE_ARGB, ex, ey, ez, pink, dx, dy, z, edge)
+                c.line(ex, ey, ez, dx, dy, z, 0.39f, 0.71f, WHITE_ARGB, sky, flat = true)
+            }
         }
-        c.sph(x, y, z + 1f, 5f, WHITE_ARGB, flat = true, outlineTag = false)
+        c.solidOval(x, y, z, 4.6f, 4.6f, r * 0.88f, WHITE_ARGB, flat = true)
     }
 }

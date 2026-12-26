@@ -13,8 +13,6 @@ import dev.ddgrcf.sidekick.data.HistoryHit
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.CallSplit
 import androidx.compose.foundation.background
@@ -35,17 +33,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -59,10 +54,8 @@ import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.rememberCoroutineScope
@@ -78,7 +71,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -102,8 +94,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -184,6 +174,7 @@ fun BridgeScreen(
     val workspacePicker by vm.workspacePicker.collectAsStateWithLifecycle()
 
     val agentIdentities = rememberAgentIdentities(bridgeId)
+    val projectState = rememberConversationProjects(bridgeId)
     val desktopStation by vm.desktopStation.collectAsStateWithLifecycle()
     val groupStation by vm.groupStation.collectAsStateWithLifecycle()
     var groupsOpen by rememberSaveable(bridgeId) { mutableStateOf(false) }
@@ -191,9 +182,12 @@ fun BridgeScreen(
         LocalAgentIdentities provides agentIdentities,
         LocalAvatarBridgeId provides bridgeId,
     ) {
+    if (online && !groupsOpen && groupStation == bridgeId) {
+        SyncGroupSessions(bridgeId, vm, projectState, agentIdentities)
+    }
     if (groupsOpen && groupStation == bridgeId) {
-        WorkstationGroups(bridgeId, { vm.agentGroup(bridgeId, it) }, attachments = { room ->
-            remember(vm, bridgeId, room) {
+        WorkstationGroups(bridgeId, { vm.agentGroup(bridgeId, it) }, projects = projectState, attachments = { room ->
+            rememberGroupAttachments(bridgeId, room) {
                 WorkstationGroupAttachments(
                     sendItem = { item, receipt, progress -> vm.uploadGroupMedia(bridgeId, room, item, receipt, progress) },
                     fetchItem = { part, progress -> vm.fetchGroupMedia(bridgeId, part, progress) },
@@ -205,6 +199,7 @@ fun BridgeScreen(
         }) { groupsOpen = false }
     }
     BridgeContent(
+        projectState = projectState,
         desktop = if (desktopStation == bridgeId) DesktopActions(
             request = { action, token -> vm.desktopSessions(bridgeId, action, token) },
             page = { entry, before, tail -> vm.desktopPage(bridgeId, entry, before, tail) },
@@ -332,6 +327,7 @@ internal fun BridgeContent(
     bridgeId: String = "",
     desktop: DesktopActions? = null,
     onOpenGroups: (() -> Unit)? = null,
+    projectState: ConversationProjectsState = rememberConversationProjects(bridgeId, isDemo),
 ) {
     var tabIdx by rememberSaveable { mutableIntStateOf(0) }
     var showStartSheet by rememberSaveable(bridgeId) { mutableStateOf(false) }
@@ -378,10 +374,7 @@ internal fun BridgeContent(
     }
     val context = androidx.compose.ui.platform.LocalContext.current
     var today by remember { mutableStateOf(LocalDate.now()) }
-    val storageKey = "projects:$bridgeId"
-    var savedProjects by remember(bridgeId) {
-        mutableStateOf(prefs.getString(storageKey, null)?.let { Json.decodeFromString<List<ConversationProject>>(it) }.orEmpty())
-    }
+    val savedProjects = projectState.value
     val orderKey = "order:$bridgeId"
     var savedOrder by remember(bridgeId) {
         mutableStateOf(prefs.getString(orderKey, null)?.let { Json.decodeFromString<ConversationOrder>(it) } ?: ConversationOrder())
@@ -397,14 +390,13 @@ internal fun BridgeContent(
     var expanded by rememberSaveable(bridgeId) { mutableStateOf(emptySet<String>()) }
     var group by rememberSaveable(bridgeId) { mutableStateOf("") }
     fun saveProjects(next: List<ConversationProject>) {
-        savedProjects = next
+        projectState.save(next)
         if (next.none { it.id == group }) group = ""
         expanded = expanded.intersect(next.map { it.id })
-        if (!isDemo) prefs.edit().putString(storageKey, Json.encodeToString(next)).apply()
     }
     LaunchedEffect(bridgeId, order, projects) {
         if (order != savedOrder) saveOrder(order)
-        if (projects != savedProjects) saveProjects(projects)
+        if (projects != savedProjects && projectState.value == savedProjects) saveProjects(projects)
     }
     val owners = remember(projects) { projects.flatMap { p -> p.members.map { it to p } }.toMap() }
     var recent by rememberSaveable(bridgeId) { mutableStateOf(false) }
@@ -1222,88 +1214,67 @@ internal fun BridgeContent(
     }
 
     sheetSession?.let { s ->
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
+        ActionSheet(
             onDismissRequest = { sheetSession = null },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surface,
+            title = display(s),
+            subtitle = s.cwd,
+            icon = { SessionMenuIcon(s.tool, s.convId.orEmpty(), s.sid) },
+            status = {
+                if (s.live) SessionActivityBadge(sessionActivities[s.sid] ?: s.toFallbackActivity(), compact = true, details = true)
+            },
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    text = (s.title ?: s.sid),
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = s.cwd,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (s.live) SessionActivityBadge(sessionActivities[s.sid] ?: s.toFallbackActivity(), details = true)
-                Spacer(Modifier.height(8.dp))
-                SheetActionRow(
-                    icon = Icons.Rounded.PushPin,
-                    label = if (s.pinKey() in pinned) tr(R.string.docklet_unpin) else tr(R.string.docklet_pin_session),
-                    onClick = {
-                        val wasPinned = s.pinKey() in pinned
-                        togglePin(s.pinKey())
-                        sheetSession = null
-                        showNotice(if (wasPinned) tr(R.string.docklet_unpinned) else tr(R.string.docklet_session_pinned))
-                    },
-                )
-                SheetActionRow(icon = owners[s.memberKey()].symbol.image,
-                    label = owners[s.memberKey()]?.let { tr(R.string.docklet_change_project, it.name) } ?: tr(R.string.docklet_move_to_project),
-                    onClick = { sheetSession = null; projectDialog = ProjectDialog.Move(s.memberKey()) })
-                if (avatars != null && s.bridgeId == bridgeId) {
-                    AvatarEditAction(s.tool, s.convId.orEmpty(), s.sid) {
-                        sheetSession = null
-                        editingAvatar = it
-                    }
+            SheetActionRow(
+                icon = ActionIcons.Pin,
+                label = if (s.pinKey() in pinned) tr(R.string.docklet_unpin) else tr(R.string.docklet_pin_session),
+                onClick = {
+                    val wasPinned = s.pinKey() in pinned
+                    togglePin(s.pinKey())
+                    sheetSession = null
+                    showNotice(if (wasPinned) tr(R.string.docklet_unpinned) else tr(R.string.docklet_session_pinned))
+                },
+            )
+            ProjectMoveAction(owners[s.memberKey()]) {
+                sheetSession = null
+                projectDialog = ProjectDialog.Move(s.memberKey())
+            }
+            if (avatars != null && s.bridgeId == bridgeId) {
+                AvatarEditAction(s.tool, s.convId.orEmpty(), s.sid) {
+                    sheetSession = null
+                    editingAvatar = it
                 }
+            }
+            SheetActionRow(
+                icon = ActionIcons.Copy,
+                label = tr(R.string.docklet_copy_session_id),
+                onClick = {
+                    clipboard.setText(AnnotatedString(s.sid))
+                    sheetSession = null
+                    showNotice(tr(R.string.docklet_session_id_copied))
+                },
+            )
+            if (s.live && !s.sid.isDesktopLink() && (tools.isNotEmpty() || sessions.any { it.live && it.sid != s.sid })) {
                 SheetActionRow(
-                    icon = ActionIcons.Copy,
-                    label = tr(R.string.docklet_copy_session_id),
-                    onClick = {
-                        clipboard.setText(AnnotatedString(s.sid))
-                        sheetSession = null
-                        showNotice(tr(R.string.docklet_session_id_copied))
-                    },
-                )
-                if (s.live && !s.sid.isDesktopLink() && (tools.isNotEmpty() || sessions.any { it.live && it.sid != s.sid })) {
-                    SheetActionRow(
-                        icon = Icons.Rounded.SwapHoriz,
-                        label = tr(R.string.docklet_hand_off_to_another_agent),
-                        onClick = {
-                            sheetSession = null
-                            handoverSource = s
-                        },
-                    )
-                }
-                SheetActionRow(
-                    icon = if (s.sid.isDesktopLink()) Icons.Rounded.LinkOff else Icons.Rounded.DeleteOutline,
-                    label = if (s.sid.isDesktopLink()) tr(R.string.desktop_detach) else if (s.live) tr(R.string.docklet_stop_and_remove_session_2) else tr(R.string.docklet_remove_from_list),
-                    destructive = !s.sid.isDesktopLink(),
+                    icon = Icons.Rounded.SwapHoriz,
+                    label = tr(R.string.docklet_hand_off_to_another_agent),
                     onClick = {
                         sheetSession = null
-                        if (s.live) {
-                            pendingStopSession = s
-                        } else {
-                            onDeleteSession(s)
-                        }
+                        handoverSource = s
                     },
                 )
             }
+            SheetActionRow(
+                icon = if (s.sid.isDesktopLink()) Icons.Rounded.LinkOff else Icons.Rounded.DeleteOutline,
+                label = if (s.sid.isDesktopLink()) tr(R.string.desktop_detach) else if (s.live) tr(R.string.docklet_stop_and_remove_session_2) else tr(R.string.docklet_remove_from_list),
+                destructive = !s.sid.isDesktopLink(),
+                onClick = {
+                    sheetSession = null
+                    if (s.live) {
+                        pendingStopSession = s
+                    } else {
+                        onDeleteSession(s)
+                    }
+                },
+            )
         }
     }
 
@@ -1355,104 +1326,79 @@ internal fun BridgeContent(
             LaunchedEffect(h) { sheetHistory = null }
             return@let
         }
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
+        val live = liveByKey[h.historyKey()]
+        ActionSheet(
             onDismissRequest = { sheetHistory = null },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surface,
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                // 工程入口和标题共用一行，短屏及大字体仍可滚动至末项。
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = title(h),
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = h.cwd,
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    TextButton(onClick = { sheetHistory = null; projectDialog = ProjectDialog.Move(h.memberKey()) }) {
-                        Icon(owners[h.memberKey()].symbol.image, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (h.memberKey() in owners) tr(R.string.docklet_change_project_2) else tr(R.string.docklet_move_to_project))
-                    }
-                }
+            title = title(h),
+            subtitle = h.cwd,
+            icon = { SessionMenuIcon(h.tool, h.convId, live?.sid.orEmpty()) },
+            status = {
                 SessionActivityBadge(
-                    liveByKey[h.historyKey()]?.let { sessionActivities[it.sid] ?: it.toFallbackActivity() },
+                    live?.let { sessionActivities[it.sid] ?: it.toFallbackActivity() },
                     restore = restoreStatus(h),
+                    compact = true,
                     details = true,
                 )
-                if (avatars != null && h.bridgeId == bridgeId) {
-                    AvatarEditAction(h.tool, h.convId, liveByKey[h.historyKey()]?.sid.orEmpty()) {
-                        sheetHistory = null
-                        editingAvatar = it
-                    }
-                }
-                SheetActionRow(
-                    icon = Icons.Rounded.PushPin,
-                    label = if (h.pinKey() in pinned) tr(R.string.docklet_unpin) else tr(R.string.docklet_pin_session),
-                    onClick = {
-                        val wasPinned = h.pinKey() in pinned
-                        togglePin(h.pinKey())
-                        sheetHistory = null
-                        showNotice(if (wasPinned) tr(R.string.docklet_unpinned) else tr(R.string.docklet_session_pinned))
-                    },
-                )
-                SheetActionRow(
-                    icon = if (showArchived) WorkspaceIcons.Unarchive else WorkspaceIcons.Archive,
-                    label = if (showArchived) tr(R.string.docklet_remove_from_archive) else tr(R.string.docklet_archive_history),
-                    onClick = {
-                        val unarchive = showArchived
-                        archived = if (unarchive) archived - h.pinKey() else archived + h.pinKey()
-                        prefs.edit().putStringSet("archived", archived).apply()
-                        sheetHistory = null
-                        showNotice(if (unarchive) tr(R.string.docklet_removed_from_archive) else tr(R.string.docklet_history_archived_2))
-                    },
-                )
-                SheetActionRow(
-                    icon = Icons.Rounded.History,
-                    label = if (h.resumable && h.relation != "subagent") tr(R.string.docklet_continue_conversation) else tr(R.string.docklet_view_history),
-                    onClick = {
-                        sheetHistory = null
-                        openEntry(h)
-                    },
-                )
-                SheetActionRow(
-                    icon = ActionIcons.Copy,
-                    label = tr(R.string.docklet_copy_conversation_id),
-                    onClick = {
-                        clipboard.setText(AnnotatedString(h.convId))
-                        sheetHistory = null
-                        showNotice(tr(R.string.docklet_conversation_id_copied))
-                    },
-                )
-                SheetActionRow(
-                    icon = Icons.Rounded.VisibilityOff,
-                    label = tr(R.string.docklet_remove_from_list),
-                    subtitle = tr(R.string.docklet_keep_original_files_on_computer),
-                    destructive = true,
-                    onClick = {
-                        sheetHistory = null
-                        onDeleteHistory(h)
-                    },
-                )
+            },
+        ) {
+            SheetActionRow(
+                icon = ActionIcons.Pin,
+                label = if (h.pinKey() in pinned) tr(R.string.docklet_unpin) else tr(R.string.docklet_pin_session),
+                onClick = {
+                    val wasPinned = h.pinKey() in pinned
+                    togglePin(h.pinKey())
+                    sheetHistory = null
+                    showNotice(if (wasPinned) tr(R.string.docklet_unpinned) else tr(R.string.docklet_session_pinned))
+                },
+            )
+            ProjectMoveAction(owners[h.memberKey()]) {
+                sheetHistory = null
+                projectDialog = ProjectDialog.Move(h.memberKey())
             }
+            if (avatars != null && h.bridgeId == bridgeId) {
+                AvatarEditAction(h.tool, h.convId, live?.sid.orEmpty()) {
+                    sheetHistory = null
+                    editingAvatar = it
+                }
+            }
+            SheetActionRow(
+                icon = if (showArchived) WorkspaceIcons.Unarchive else WorkspaceIcons.Archive,
+                label = if (showArchived) tr(R.string.docklet_remove_from_archive) else tr(R.string.docklet_archive_history),
+                onClick = {
+                    val unarchive = showArchived
+                    archived = if (unarchive) archived - h.pinKey() else archived + h.pinKey()
+                    prefs.edit().putStringSet("archived", archived).apply()
+                    sheetHistory = null
+                    showNotice(if (unarchive) tr(R.string.docklet_removed_from_archive) else tr(R.string.docklet_history_archived_2))
+                },
+            )
+            SheetActionRow(
+                icon = Icons.Rounded.History,
+                label = if (h.resumable && h.relation != "subagent") tr(R.string.docklet_continue_conversation) else tr(R.string.docklet_view_history),
+                onClick = {
+                    sheetHistory = null
+                    openEntry(h)
+                },
+            )
+            SheetActionRow(
+                icon = ActionIcons.Copy,
+                label = tr(R.string.docklet_copy_conversation_id),
+                onClick = {
+                    clipboard.setText(AnnotatedString(h.convId))
+                    sheetHistory = null
+                    showNotice(tr(R.string.docklet_conversation_id_copied))
+                },
+            )
+            SheetActionRow(
+                icon = Icons.Rounded.VisibilityOff,
+                label = tr(R.string.docklet_remove_from_list),
+                subtitle = tr(R.string.docklet_keep_original_files_on_computer),
+                destructive = true,
+                onClick = {
+                    sheetHistory = null
+                    onDeleteHistory(h)
+                },
+            )
         }
     }
 
@@ -1514,12 +1460,13 @@ internal fun BridgeContent(
                     if (avatars != null && avatar != null && sid.isNotBlank()) {
                         avatar.bind(avatars, AvatarSession(tool, convId.orEmpty(), sid))
                     }
-                    val folder = if (newName == null) savedProjects.find { it.id == projectId }
-                    else savedProjects.find { it.name.equals(newName, ignoreCase = true) }
+                    val stored = projectState.value
+                    val folder = if (newName == null) stored.find { it.id == projectId }
+                    else stored.find { it.name.equals(newName, ignoreCase = true) }
                         ?: ConversationProject(java.util.UUID.randomUUID().toString(), newName, emptySet())
                     if (folder != null && sid.isNotBlank()) {
                         val key = sessionMemberKey(tool, sid, convId)
-                        saveProjects(savedProjects.putProject(folder.copy(members = folder.members + key)))
+                        saveProjects(stored.putProject(folder.copy(members = folder.members + key)))
                     }
                 }
             },
@@ -1547,10 +1494,34 @@ internal fun BridgeContent(
 }
 
 @Composable
+private fun SessionMenuIcon(tool: String, conversation: String, sid: String) {
+    val identities = LocalAgentIdentities.current
+    val key = rememberAvatarSession(identities, tool, conversation, sid)
+    val identity = identities?.getOrNull(key, tool)
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        if (identity == null) {
+            AgentToolIcon(tool)
+        } else {
+            AgentAvatar(identity, size = 36.dp, badgeTool = tool, motionContext = dev.ddgrcf.sidekick.motion.MotionContext.LIST)
+        }
+        if (sid.isDesktopLink()) DesktopBadge(Modifier.align(if (identity == null) Alignment.BottomEnd else Alignment.BottomStart))
+    }
+}
+
+@Composable
+private fun ProjectMoveAction(owner: ConversationProject?, onClick: () -> Unit) {
+    SheetActionRow(
+        icon = owner.symbol.image,
+        label = owner?.let { tr(R.string.docklet_change_project, it.name) } ?: tr(R.string.docklet_move_to_project),
+        onClick = onClick,
+    )
+}
+
+@Composable
 private fun AvatarEditAction(tool: String, convId: String, sid: String, edit: (AvatarSession) -> Unit) {
     val target = AvatarSession(tool, convId, sid)
     if (target.key.isBlank() || tool.equals("shell", ignoreCase = true)) return
-    SheetActionRow(icon = Icons.Rounded.Face, label = tr(R.string.agent_avatar_edit)) { edit(target) }
+    SheetActionRow(icon = ActionIcons.Smile, label = tr(R.string.agent_avatar_edit)) { edit(target) }
 }
 
 private val SessionRowInset = ProjectInset
@@ -1624,7 +1595,7 @@ private fun SessionListRow(
                 ToolIcon(tool = tool, size = SessionIconSize, contentDescription = toolDescription)
             }
         }
-            if (avatarSid.isDesktopLink()) DesktopBadge(Modifier.align(Alignment.BottomEnd))
+            if (avatarSid.isDesktopLink()) DesktopBadge(Modifier.align(if (custom == null) Alignment.BottomEnd else Alignment.BottomStart))
         }
         Spacer(Modifier.width(SessionIconGap))
         Column(
@@ -1808,17 +1779,6 @@ private fun HistoryRowContent(
 internal val quotaTools = setOf("codex", "agy", "antigravity", "claude", "opencode", "devin", "omp", "grok")
 internal val sessionQuotaTools = quotaTools + "pi"
 
-internal fun pickerQuotaText(installed: Boolean, quota: QuotaInfoUi?): String? {
-    if (!installed) return tr(R.string.docklet_not_installed)
-    if (quota != null && quota.hasDetails) {
-        val windows = quota.windows.sortedByDescending { it.usedPercent }.map {
-            tr(R.string.docklet_remaining_4, it.label.ifBlank { tr(R.string.docklet_quota) }, it.remainingPercent)
-        }
-        return (windows + quota.summary.trim()).filter { it.isNotBlank() }.distinct().joinToString(" · ")
-    }
-    return null
-}
-
 /** 创建前只保留内存草稿。房间中的互动与头像在启动成功后一起归到新会话。 */
 private class StartAvatarDraft(val key: String, val identity: AgentIdentity, val visit: Visit) {
     fun bind(store: AgentIdentities, session: AvatarSession) {
@@ -1841,7 +1801,7 @@ private fun StartSessionSheet(
     onRefresh: (() -> Unit)?,
     pickedWorkspaceSeq: Int = 0,
     pickedWorkspaceCwd: String? = null,
-    onOpenWorkspacePicker: (() -> Unit)? = null,
+    onOpenWorkspacePicker: () -> Unit,
     onDismiss: () -> Unit,
     onStart: (String, String, String?, String?, StartAvatarDraft?) -> Unit,
 ) {
@@ -1858,7 +1818,6 @@ private fun StartSessionSheet(
     val showAvatar = canSetAvatar && selectedTool.isNotBlank() && !selectedTool.equals("shell", ignoreCase = true)
     var editingAvatar by remember(station, selectedTool) { mutableStateOf(false) }
     var selectedCwd by remember { mutableStateOf(workspaces.firstOrNull()?.cwd ?: "") }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val view = LocalView.current
 
     LaunchedEffect(pickedWorkspaceSeq, pickedWorkspaceCwd) {
@@ -1876,11 +1835,7 @@ private fun StartSessionSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-    ) {
+    DockletSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1897,246 +1852,88 @@ private fun StartSessionSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false),
-                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (desktop == null) Text(tr(R.string.docklet_new_session_2), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                    else Text(tr(R.string.docklet_project), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                    if (onRefresh != null) RefreshIconButton(
-                        refreshing = checking,
-                        contentDescription = tr(R.string.docklet_refresh_agent_quota),
-                        onClick = onRefresh,
-                    )
-                }
-                Spacer(Modifier.height(14.dp))
-                SessionProjectPicker(projects, selectedProject, draftName != null,
-                    select = { selectedProject = it; draftName = null },
-                    create = { selectedProject = null; draftName = draftName.orEmpty() })
-                if (draftName != null) {
-                    val focus = remember { FocusRequester() }
-                    LaunchedEffect(focus) { focus.requestFocus() }
-                    OutlinedTextField(draftName.orEmpty(), { draftName = it.take(36) },
-                        Modifier.fillMaxWidth().padding(top = 6.dp).focusRequester(focus),
-                        singleLine = true, label = { Text(tr(R.string.docklet_project_name)) }, shape = RoundedCornerShape(14.dp),
-                        isError = duplicate, supportingText = if (duplicate) ({ Text(tr(R.string.docklet_a_project_with_this_name_already)) }) else null)
-                }
-                Row(Modifier.fillMaxWidth().padding(top = 4.dp).defaultMinSize(minHeight = 40.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    SectionHeader(tr(R.string.docklet_select_agent), modifier = Modifier.weight(1f))
-                    if (showAvatar) {
-                        TextButton(
-                            onClick = { SidekickHaptics.tick(view); editingAvatar = true },
-                            modifier = Modifier.testTag("start_agent_avatar"),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        ) {
-                            if (draft == null) Icon(Icons.Rounded.Face, null, Modifier.size(18.dp))
-                            else AgentAvatar(draft.identity, 32.dp,
-                                modifier = Modifier.semantics { contentDescription = draft.identity.name })
-                            Spacer(Modifier.width(6.dp))
-                            Text(tr(if (draft == null) R.string.agent_avatar_set else R.string.agent_avatar_edit))
-                        }
-                    }
-                }
-                HairlineDivider()
-            }
-            itemsIndexed(tools, key = { _, t -> t.name }) { idx, t ->
-                val selected = selectedTool == t.name
-                Surface(
-                    enabled = t.installed,
-                    onClick = {
-                        SidekickHaptics.tick(view)
-                        selectedTool = t.name
-                    },
-                    color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                            .padding(horizontal = 4.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        ToolIcon(tool = t.name, size = 22.dp)
-                        Spacer(Modifier.width(12.dp))
-                        val normTool = t.name.trim().lowercase().let { if (it == "agy") "antigravity" else it }
-                        val snapshot = toolQuotas[normTool]?.takeIf { t.installed }
-                        val quota = visibleQuota(snapshot)
-                        val detail = remember(t.installed, quota) { pickerQuotaText(t.installed, quota) }
-                        Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(ToolVisuals.label(t.name), style = MaterialTheme.typography.titleSmall)
-                                if (quota != null && quota.plan.isNotBlank()) {
-                                    Text(
-                                        quota.planLabel, Modifier.padding(start = 6.dp),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.primary,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                            if (detail == null) {
-                                QuotaPlaceholder(loading = checking && normTool in quotaTools)
-                            } else if (detail.isNotBlank()) {
-                                val used = quota?.bindingWindow?.usedPercent ?: 0
-                                Text(detail, style = MaterialTheme.typography.labelSmall,
-                                    color = if (used >= 60) usageSeverityColor(used) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = if (selected) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                        if (selected) {
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = tr(R.string.docklet_selected),
-                                tint = MaterialTheme.colorScheme.secondary,
-                            )
-                        }
-                    }
-                }
-                if (idx < tools.lastIndex) {
-                    HairlineDivider(Modifier.padding(start = 34.dp))
-                } else {
-                    HairlineDivider()
-                }
-            }
-            item {
-                Spacer(Modifier.height(16.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    SectionHeader(tr(R.string.docklet_select_workspace))
-                    if (onOpenWorkspacePicker != null) {
-                        TextButton(
-                            onClick = onOpenWorkspacePicker,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            modifier = Modifier.defaultMinSize(minHeight = 40.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CreateNewFolder,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(tr(R.string.docklet_browse_directories))
-                        }
-                    }
-                }
-                HairlineDivider()
-            }
-            itemsIndexed(workspaces, key = { _, ws -> ws.cwd }) { idx, ws ->
-                val selected = selectedCwd == ws.cwd
-                val folderName = ws.cwd.trimEnd('/').substringAfterLast('/').ifBlank { ws.cwd }
-                Surface(
-                    onClick = {
-                        SidekickHaptics.tick(view)
-                        selectedCwd = ws.cwd
-                    },
-                    color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 56.dp)
-                            .padding(horizontal = 4.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = FolderIcon,
-                            contentDescription = null,
-                            tint = if (selected) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(22.dp),
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(folderName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                ws.cwd,
-                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        if (selected) {
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = tr(R.string.docklet_selected),
-                                tint = MaterialTheme.colorScheme.secondary,
-                            )
-                        }
-                    }
-                }
-                if (idx < workspaces.lastIndex) {
-                    HairlineDivider(Modifier.padding(start = 34.dp))
-                } else {
-                    HairlineDivider()
-                }
-            }
-            if (onOpenWorkspacePicker != null) {
                 item {
+                    if (desktop == null) {
+                        Text(tr(R.string.docklet_new_session_2), Modifier.padding(bottom = 12.dp),
+                            style = MaterialTheme.typography.titleLarge)
+                    }
                     Surface(
-                        onClick = onOpenWorkspacePicker,
-                        color = if (workspaces.isEmpty()) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surface
-                        },
-                        shape = RoundedCornerShape(10.dp),
-                        border = if (workspaces.isEmpty()) {
-                            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                        } else {
-                            null
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = if (workspaces.isEmpty()) 8.dp else 4.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 56.dp)
-                                .padding(horizontal = 6.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CreateNewFolder,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(22.dp),
+                        Column {
+                            SessionWorkspacePicker(workspaces, selectedCwd, { cwd ->
+                                SidekickHaptics.tick(view)
+                                selectedCwd = cwd
+                            }, onOpenWorkspacePicker)
+                            HairlineDivider(Modifier.padding(start = 40.dp, end = 14.dp))
+                            SessionProjectPicker(projects, selectedProject, draftName != null,
+                                select = { selectedProject = it; draftName = null },
+                                create = { selectedProject = null; draftName = draftName.orEmpty() })
+                        }
+                    }
+                    if (draftName != null) {
+                        val focus = remember { FocusRequester() }
+                        LaunchedEffect(focus) { focus.requestFocus() }
+                        OutlinedTextField(
+                            draftName.orEmpty(), { draftName = it.take(36) },
+                            Modifier.fillMaxWidth().padding(top = 6.dp).focusRequester(focus),
+                            singleLine = true, label = { Text(tr(R.string.docklet_project_name)) },
+                            shape = RoundedCornerShape(14.dp), isError = duplicate,
+                            supportingText = if (duplicate) ({ Text(tr(R.string.docklet_a_project_with_this_name_already)) }) else null,
+                        )
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 6.dp).defaultMinSize(minHeight = 40.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                            Text(tr(R.string.docklet_select_agent), Modifier.weight(1f, fill = false),
+                                style = MaterialTheme.typography.titleSmall)
+                            if (onRefresh != null) RefreshIconButton(
+                                refreshing = checking,
+                                contentDescription = tr(R.string.docklet_refresh_agent_quota),
+                                onClick = onRefresh,
+                                iconModifier = Modifier.size(18.dp),
                             )
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (workspaces.isEmpty()) tr(R.string.docklet_select_or_create_workspace) else tr(R.string.docklet_browse_folders_or_create_a_workspace),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                                Text(
-                                    text = tr(R.string.docklet_select_a_folder_on_the_computer),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                        }
+                        if (showAvatar) {
+                            TextButton(
+                                onClick = { SidekickHaptics.tick(view); editingAvatar = true },
+                                modifier = Modifier.testTag("start_agent_avatar"),
+                                contentPadding = PaddingValues(start = 6.dp, end = 2.dp),
+                            ) {
+                                if (draft == null) Icon(ActionIcons.Smile, null, Modifier.size(18.dp))
+                                else AgentAvatar(draft.identity, 32.dp,
+                                    modifier = Modifier.semantics { contentDescription = draft.identity.name })
+                                Spacer(Modifier.width(6.dp))
+                                Text(tr(if (draft == null) R.string.agent_avatar_set else R.string.agent_avatar_edit),
+                                    fontSize = 13.sp)
                             }
-                            Icon(
-                                imageVector = Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
-                            )
                         }
                     }
                 }
-            }
+                items(tools, key = { it.name }) { tool ->
+                    val provider = tool.name.trim().lowercase().let { if (it == "agy") "antigravity" else it }
+                    StartAgentRow(
+                        tool = tool,
+                        selected = selectedTool == tool.name,
+                        snapshot = toolQuotas[provider],
+                        loading = checking && provider in quotaTools,
+                    ) {
+                        SidekickHaptics.tick(view)
+                        selectedTool = tool.name
+                    }
+                }
             }
             HairlineDivider()
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 OutlinedButton(
@@ -2145,7 +1942,7 @@ private fun StartSessionSheet(
                         onStart("shell", selectedCwd, selectedProject, name, null)
                     },
                     enabled = validProject && selectedCwd.isNotBlank(),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(12.dp),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                     modifier = Modifier
                         .defaultMinSize(minHeight = 48.dp)
@@ -2161,7 +1958,7 @@ private fun StartSessionSheet(
                         onStart(selectedTool, selectedCwd, selectedProject, name, draft)
                     },
                     enabled = validProject && selectedTool.isNotBlank() && selectedCwd.isNotBlank(),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(12.dp),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                     modifier = Modifier
                         .weight(1f)

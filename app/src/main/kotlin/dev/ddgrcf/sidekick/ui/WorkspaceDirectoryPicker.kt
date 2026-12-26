@@ -7,6 +7,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -29,7 +32,6 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -143,68 +145,37 @@ fun WorkspaceDirectoryPickerDialog(
                 .fillMaxSize()
                 .padding(horizontal = 12.dp, vertical = 20.dp)
                 .systemBarsPadding(),
-            shape = RoundedCornerShape(16.dp),
-            tonalElevation = 4.dp,
+            shape = RoundedCornerShape(22.dp),
             color = MaterialTheme.colorScheme.surface,
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 2.dp),
+                        .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Text(
+                        text = tr(R.string.docklet_choose_workspace_directory),
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     IconButton(
-                        onClick = onDismiss,
-                        enabled = !state.busy,
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                    ) {
-                        Icon(Icons.Rounded.Close, contentDescription = tr(R.string.docklet_close_directory_picker))
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = tr(R.string.docklet_choose_workspace_directory),
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = tr(R.string.docklet_browse_computer_directories_or_create_a),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    val actionColors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.secondary)
-                    if (state.homePath.isNotBlank() && cleanCurrent != state.homePath.trimEnd('/')) {
-                        IconButton(
-                            colors = actionColors,
-                            onClick = { onBrowseDir(state.homePath) },
-                            enabled = !state.busy,
-                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                        ) {
-                            Icon(Icons.Rounded.Home, contentDescription = tr(R.string.docklet_return_to_home_directory))
-                        }
-                    }
-                    IconButton(
-                        colors = actionColors,
                         onClick = onToggleHidden,
                         enabled = !state.busy,
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        colors = IconButtonDefaults.iconButtonColors(contentColor = if (state.includeHidden)
+                            MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant),
                     ) {
                         Icon(
                             imageVector = if (state.includeHidden) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
                             contentDescription = if (state.includeHidden) tr(R.string.docklet_hide_hidden_directories) else tr(R.string.docklet_show_hidden_directories),
+                            modifier = Modifier.size(20.dp),
                         )
                     }
-                    IconButton(
-                        colors = actionColors,
-                        onClick = { showNewFolderDialog = true },
-                        enabled = !state.busy && state.currentPath.isNotBlank(),
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                    ) {
-                        Icon(Icons.Rounded.CreateNewFolder, contentDescription = tr(R.string.docklet_new_folder))
+                    IconButton(onClick = onDismiss, enabled = !state.busy) {
+                        Icon(Icons.Rounded.Close, contentDescription = tr(R.string.docklet_close_directory_picker))
                     }
                 }
 
@@ -219,8 +190,8 @@ fun WorkspaceDirectoryPickerDialog(
                     buildHostBreadcrumbs(state.currentPath, state.homePath)
                 }
                 val crumbScroll = rememberScrollState()
-                LaunchedEffect(state.currentPath) {
-                    crumbScroll.animateScrollTo(crumbScroll.maxValue)
+                LaunchedEffect(state.currentPath, crumbScroll.maxValue) {
+                    crumbScroll.scrollTo(crumbScroll.maxValue)
                 }
 
                 if (state.currentPath.isNotBlank() || state.parentPath.isNotBlank()) {
@@ -231,6 +202,12 @@ fun WorkspaceDirectoryPickerDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        if (state.homePath.isNotBlank() && cleanCurrent != state.homePath.trimEnd('/')) {
+                            IconButton(onClick = { onBrowseDir(state.homePath) }, enabled = !state.busy) {
+                                Icon(Icons.Rounded.Home, tr(R.string.docklet_return_to_home_directory),
+                                    Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                            }
+                        }
                         if (state.parentPath.isNotBlank()) {
                             Surface(
                                 onClick = { if (!state.busy) onBrowseDir(state.parentPath) },
@@ -386,17 +363,6 @@ fun WorkspaceDirectoryPickerDialog(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                if (filterQuery.isBlank() && !state.busy && state.currentPath.isNotBlank()) {
-                                    OutlinedButton(onClick = { showNewFolderDialog = true }) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.CreateNewFolder,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(tr(R.string.docklet_create_folder_here))
-                                    }
-                                }
                             }
                         }
 
@@ -430,44 +396,50 @@ fun WorkspaceDirectoryPickerDialog(
                     if (state.currentPath.isNotBlank()) {
                         Text(
                             text = tr(R.string.docklet_current_directory, state.currentPath),
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            overflow = TextOverflow.StartEllipsis,
                         )
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        OutlinedButton(
-                            onClick = { showNewFolderDialog = true },
-                            enabled = !state.busy && state.currentPath.isNotBlank(),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val stacked = maxWidth < 280.dp * LocalDensity.current.fontScale
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            maxItemsInEachRow = if (stacked) 1 else 2,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CreateNewFolder,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(tr(R.string.docklet_new_folder))
-                        }
-                        Button(
-                            onClick = onSelectCurrentDir,
-                            enabled = !state.busy && !state.loading && state.currentPath.isNotBlank(),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = 48.dp),
-                        ) {
-                            Text(
-                                text = if (currentAlreadyWorkspace) tr(R.string.docklet_use_current_workspace) else tr(R.string.docklet_select_current_directory),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            OutlinedButton(
+                                onClick = { showNewFolderDialog = true },
+                                enabled = !state.busy && state.currentPath.isNotBlank(),
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CreateNewFolder,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(tr(if (state.dirs.isEmpty()) R.string.docklet_create_folder_here else R.string.docklet_new_folder))
+                            }
+                            Button(
+                                onClick = onSelectCurrentDir,
+                                enabled = !state.busy && !state.loading && state.currentPath.isNotBlank(),
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp),
+                            ) {
+                                Text(
+                                    text = if (currentAlreadyWorkspace) tr(R.string.docklet_use_current_workspace) else tr(R.string.docklet_select_current_directory),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }

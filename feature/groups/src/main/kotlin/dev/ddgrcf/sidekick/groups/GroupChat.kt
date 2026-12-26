@@ -1,7 +1,5 @@
 package dev.ddgrcf.sidekick.groups
 
-import android.content.ClipData
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -15,29 +13,36 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.AlternateEmail
-import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource as tr
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.ddgrcf.sidekick.proto.v1.AgentGroup
@@ -47,41 +52,108 @@ import dev.ddgrcf.sidekick.proto.v1.AgentGroupResponse
 import dev.ddgrcf.sidekick.proto.v1.AgentGroupSession
 import kotlinx.coroutines.launch
 
+// 与普通会话一样，超长的末条消息也由 LazyColumn 将偏移钳制到实际底部。
+private const val GROUP_END_OFFSET = 1_000_000
+
+// 与草稿一起保存在工作站的导航条目中。Dialog 关闭时，内部列表的布局信息已经可能为空。
+internal class GroupReading(var seq: Long = 0L, var offset: Int = 0, var tail: Long = 0L) {
+    companion object {
+        fun saver(bridge: String, id: String) = listSaver<GroupReading, Any>(
+            save = { listOf(bridge, id, it.seq, it.offset, it.tail) },
+            restore = {
+                if (it[0] == bridge && it[1] == id) GroupReading(it[2] as Long, it[3] as Int, it[4] as Long)
+                else null
+            },
+        )
+    }
+
+    fun track(list: LazyListState, latest: Long) {
+        val index = list.firstVisibleItemIndex
+        val first = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index } ?: return
+        seq = if (list.canScrollForward) first.key as? Long ?: 0L else 0L
+        offset = list.firstVisibleItemScrollOffset
+        tail = latest
+    }
+}
+
+@Composable
+private fun Modifier.dismissGroupInputOnGesture(list: LazyListState): Modifier {
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    fun dismiss() {
+        focus.clearFocus(force = true)
+        keyboard?.hide()
+    }
+    // 只响应列表自身的手势，自动跟随、跳到 @ 和键盘调整视口都不能打断输入。
+    LaunchedEffect(list, focus, keyboard) {
+        list.interactionSource.interactions.collect { if (it is DragInteraction.Start) dismiss() }
+    }
+    return pointerInput(focus, keyboard) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Final)
+                val change = event.changes.singleOrNull()?.takeIf { it.id == down.id } ?: break
+                if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) break
+                if (!change.pressed) {
+                    if (!change.isConsumed && change.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis) {
+                        dismiss()
+                    }
+                    break
+                }
+            }
+        }
+    }
+}
+
 @Composable
 internal fun ColumnScope.GroupChat(
     room: AgentGroup,
     busy: Boolean,
     avatars: GroupAvatars,
-    prose: @Composable (String) -> Unit,
+    messages: GroupMessages,
     action: GroupAction,
+    rows: GroupComposerRows,
     media: GroupAttachments?,
     draft: GroupDraft,
+    reading: GroupReading,
     snapshot: AgentGroupResponse,
+    resolve: suspend (String) -> AgentGroupSession?,
     openSession: (AgentGroupSession) -> Unit,
     configure: (String) -> Unit,
     send: (AgentGroupRequest, () -> Unit) -> Unit,
 ) {
-    val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val active = remember(room) {
         room.activeMembers()
     }
+    val portraits = remember(room, active) { room.livePortraits(active) }
+    val listeners = room.members.filter { it !in active && it !in portraits }
+    val latestQuestion = room.posts.lastOrNull { it.kind == "question" }?.seq
     val typingList = remember(room.members, active) { room.members.filter { it in active } }
-    var followBottom by remember { mutableStateOf(true) }
-    var unseen by remember { mutableStateOf(false) }
-    var seeded by remember { mutableStateOf(false) }
+    val totalItems = maxOf(1, room.posts.size) + if (typingList.isEmpty()) 0 else 1
+    val anchor = remember(reading) { room.posts.indexOfFirst { reading.seq > 0 && it.seq == reading.seq } }
+    val list = remember(reading) {
+        if (anchor >= 0) LazyListState(anchor, reading.offset) else LazyListState(totalItems - 1, GROUP_END_OFFSET)
+    }
+    var followBottom by remember(list) { mutableStateOf(anchor < 0) }
+    var unseen by rememberSaveable(room.id) { mutableStateOf(false) }
     var mentionTarget by remember { mutableStateOf<Pair<Long, String>?>(null) }
     var mentionSeq by remember { mutableLongStateOf(0L) }
-    val totalItems = maxOf(1, room.posts.size) + if (typingList.isEmpty()) 0 else 1
     val tailKey = (room.posts.lastOrNull()?.seq ?: 0L) to typingList.size
+    var previousTail by remember(list) { mutableLongStateOf(if (anchor >= 0) reading.tail else tailKey.first) }
+
+    LaunchedEffect(list, tailKey.first) {
+        snapshotFlow { list.layoutInfo }.collect { reading.track(list, tailKey.first) }
+    }
 
     LaunchedEffect(tailKey) {
-        if (totalItems == 0) return@LaunchedEffect
-        if (!seeded || followBottom) {
-            seeded = true
+        val newPost = tailKey.first > previousTail
+        previousTail = tailKey.first
+        if (followBottom) {
             unseen = false
-            list.scrollToItem(totalItems - 1)
-        } else {
+            list.scrollToItem(totalItems - 1, GROUP_END_OFFSET)
+        } else if (newPost) {
             unseen = true
         }
     }
@@ -89,6 +161,7 @@ internal fun ColumnScope.GroupChat(
     LaunchedEffect(list) {
         var height = 0
         snapshotFlow { list.layoutInfo.viewportSize.height to list.canScrollForward }.collect { (next, canForward) ->
+            if (next <= 0) return@collect
             if (followBottom && next in 1 until height && !list.isScrollInProgress) {
                 list.scrollBy((height - next).toFloat())
             }
@@ -98,22 +171,82 @@ internal fun ColumnScope.GroupChat(
         }
     }
 
-    val settings = configure.takeIf { snapshot.profiles_supported && room.run_id.isBlank() && !busy }
+    val settings = configure.takeIf {
+        snapshot.profiles_supported && (room.run_id.isBlank() || snapshot.role_changes_supported) && !busy
+    }
     val links = room.profiles.mapNotNull { profile ->
         profile.sessionIn(snapshot.sessions)?.let { profile.tool to it }
     }.toMap()
+    val notice = remember { SnackbarHostState() }
+    val unavailable = tr(R.string.group_no_session)
+    val latestRoom by rememberUpdatedState(room)
+    val latestOpen by rememberUpdatedState(openSession)
+    val latestResolve by rememberUpdatedState(resolve)
+    var locating by remember { mutableStateOf(false) }
+    var highlight by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(highlight) {
+        if (highlight != null) {
+            delay(1250)
+            highlight = null
+        }
+    }
+    // 一次只解析一个目标。会话离线或未绑定时只在本群定位，绝不猜测同工具的其他会话。
+    val jump: (String) -> Unit = remember(scope, unavailable) {
+        { tool ->
+            if (!locating && tool in latestRoom.members) {
+                locating = true
+                scope.launch {
+                    try {
+                        val target = try {
+                            latestResolve(tool)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            null
+                        }
+                        ensureActive()
+                        if (tool !in latestRoom.members) return@launch
+                        if (target != null) {
+                            reading.track(list, latestRoom.posts.lastOrNull()?.seq ?: 0L)
+                            latestOpen(target)
+                        } else {
+                            val index = latestRoom.posts.indexOfLast { it.author == tool && it.kind != "error" }
+                            if (index >= 0) {
+                                list.animateScrollToItem(index)
+                                highlight = latestRoom.posts.getOrNull(index)?.takeIf { it.author == tool }?.seq
+                            } else {
+                                scope.launch { notice.currentSnackbarData?.dismiss(); notice.showSnackbar(unavailable) }
+                            }
+                        }
+                    } finally {
+                        locating = false
+                    }
+                }
+            }
+        }
+    }
+    val names = room.members.associateWith { room.memberName(avatars, it) }
+    val primary = MaterialTheme.colorScheme.primary
+    val mentions = remember(names, primary, jump) { GroupMentions(uniqueMentionNames(names), names, primary, jump) }
+    // 同一轮的回复共用提问时的显示名。之后有成员改名，旧链接依旧指向原来的成员。
+    val topics = remember(room.posts, names, primary, jump) {
+        room.posts.filter { it.kind == "question" && it.display_names.isNotEmpty() }.associate { question ->
+            val roster = question.display_names.associate { it.tool to it.name }
+            question.seq to GroupMentions(uniqueMentionNames(roster), roster.filterKeys { it in names }, primary, jump)
+        }
+    }
     Box(Modifier.weight(1f).fillMaxWidth()) {
         LazyColumn(
-            Modifier.fillMaxSize(), state = list,
+            Modifier.fillMaxSize().dismissGroupInputOnGesture(list), state = list,
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(0.dp),
+            verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
             if (room.posts.isEmpty()) item(key = "empty") {
                 Column(Modifier.fillMaxWidth().padding(vertical = 40.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         room.members.forEach { name ->
-                            avatars.Portrait(room.id, name, 64.dp, edit = true)
+                            avatars.Portrait(room, name, 64.dp, edit = true, slot = GroupPortraitSlot.MESSAGE)
                         }
                     }
                     Text(room.members.joinToString(" · ") { room.memberName(avatars, it) }, style = MaterialTheme.typography.titleMedium)
@@ -121,44 +254,47 @@ internal fun ColumnScope.GroupChat(
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            itemsIndexed(room.posts, key = { _, post -> post.seq }) { index, post ->
-                val prev = room.posts.getOrNull(index - 1)
-                val newTopic = index > 0 && (post.kind == "question" || (prev != null && post.topic_seq > 0L && prev.topic_seq != post.topic_seq))
-                Column(Modifier.fillMaxWidth()) {
-                    if (newTopic) {
-                        Spacer(Modifier.height(14.dp))
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), thickness = 0.5.dp)
-                        Spacer(Modifier.height(14.dp))
-                    } else if (index > 0) {
-                        Spacer(Modifier.height(if (post.kind == "review" || post.kind == "summary") 12.dp else 14.dp))
+            items(room.posts, key = { it.seq }) { post ->
+                val tint by androidx.compose.animation.animateColorAsState(
+                    if (highlight == post.seq) primary.copy(alpha = .09f) else androidx.compose.ui.graphics.Color.Transparent,
+                    label = "mentionTarget",
+                )
+                Column(Modifier.fillMaxWidth().background(tint, RoundedCornerShape(12.dp))) {
+                    // 迟到的答复仍属于原问题。仅在它与补充交错时标记来源。
+                    if (post.kind != "question" && post.topic_seq > 0L &&
+                        room.posts.any { it.continues_topic > 0L && it.seq in (post.topic_seq + 1) until post.seq }) {
+                        Text(tr(R.string.group_before_interjection), Modifier.padding(start = 30.dp, bottom = 4.dp),
+                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     GroupMessage(
-                        room = room,
-                        post = post,
-                        media = media,
-                        avatars = avatars,
-                        prose = prose,
-                        session = links[post.author],
-                        configure = settings,
-                        openSession = openSession,
-                        onMention = { tool ->
-                            mentionSeq += 1L
-                            mentionTarget = mentionSeq to tool
-                        },
+                        room, post, avatars, portraits[post.author] == post.seq, media, messages,
+                        topics[if (post.kind == "question") post.seq else post.topic_seq] ?: mentions,
+                        linked = links[post.author] != null, selected = post.author in draft.speakers.value,
+                        configure = settings, jump = jump,
+                        onMention = { tool -> mentionTarget = ++mentionSeq to tool },
                     )
+                    // 还没有发言的旁听伙伴没有回复头像，先在最新问题下方显示。
+                    if (post.seq == latestQuestion && listeners.isNotEmpty()) {
+                        avatars.ListeningPortraits(room, post.seq, listeners)
+                    }
+                    if (room.stage == "idle" && room.run_id.isEmpty() && post.kind == "question" &&
+                        room.posts.lastOrNull()?.seq == post.seq && snapshot.listeners_supported) {
+                        Text(tr(R.string.group_no_replies), Modifier.align(Alignment.End).padding(top = 6.dp),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
             if (typingList.isNotEmpty()) {
                 item(key = "typing_rows") {
-                    if (room.posts.isNotEmpty()) Spacer(Modifier.height(14.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         typingList.forEach { tool ->
-                            TypingRow(room, tool, avatars, links[tool], openSession)
+                            TypingRow(room, tool, avatars, links[tool], jump)
                         }
                     }
                 }
             }
         }
+        SnackbarHost(notice, Modifier.align(Alignment.BottomCenter))
         androidx.compose.animation.AnimatedVisibility(
             visible = unseen,
             enter = fadeIn(tween(150)) + scaleIn(tween(150), initialScale = 0.9f),
@@ -170,7 +306,7 @@ internal fun ColumnScope.GroupChat(
                     scope.launch {
                         unseen = false
                         followBottom = true
-                        if (totalItems > 0) list.animateScrollToItem(totalItems - 1)
+                        messages.scrollToEnd(list, totalItems - 1)
                     }
                 },
                 shape = RoundedCornerShape(50),
@@ -190,174 +326,86 @@ internal fun ColumnScope.GroupChat(
             }
         }
     }
-    if (room.profiles.any { it.session_id.isNotBlank() }) {
+    if (room.stage == "updating" || room.profiles.any { it.session_id.isNotBlank() }) {
         val hint = when {
+            room.stage == "updating" -> R.string.group_updating
             room.stage == "stopped" -> R.string.group_member_linked_stop
-            !media?.draftKeys.isNullOrEmpty() -> R.string.group_member_image_hint
+            !snapshot.auto_sessions_supported && !media?.draftKeys.isNullOrEmpty() -> R.string.group_member_image_hint
             else -> null
         }
         if (hint != null) Text(tr(hint), Modifier.padding(horizontal = 20.dp),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    GroupComposer(room, busy, avatars, action, media, draft, snapshot.profiles_supported, mentionTarget, send)
-    avatars.MemberEditor(room, active)
+    GroupComposer(room, busy, avatars, action, rows, media, draft,
+        snapshot.listeners_supported, snapshot.interjections_supported, mentionTarget, send)
+    avatars.MemberEditor(room, active, links.mapValues { it.value.state })
 }
 
 @Composable
 private fun GroupMessage(
-    room: AgentGroup,
-    post: AgentGroupPost,
-    media: GroupAttachments?,
-    avatars: GroupAvatars,
-    prose: @Composable (String) -> Unit,
-    session: AgentGroupSession?,
-    configure: ((String) -> Unit)?,
-    openSession: (AgentGroupSession) -> Unit,
+    room: AgentGroup, post: AgentGroupPost, avatars: GroupAvatars, livePortrait: Boolean,
+    media: GroupAttachments?, messages: GroupMessages, mentions: GroupMentions,
+    linked: Boolean, selected: Boolean, configure: ((String) -> Unit)?, jump: (String) -> Unit,
     onMention: (String) -> Unit,
 ) {
-    val palette = MaterialTheme.colorScheme
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
     if (post.kind == "question") {
-        Row(Modifier.fillMaxWidth().padding(start = 44.dp), horizontalArrangement = Arrangement.End) {
-            Surface(Modifier.widthIn(max = 400.dp), shape = RoundedCornerShape(18.dp, 6.dp, 18.dp, 18.dp),
-                color = palette.primary.copy(alpha = .12f)) {
-                Column(Modifier.padding(horizontal = 15.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (post.mentions.isNotEmpty()) {
-                        Text(post.mentions.joinToString("  ") { "@" + room.memberName(avatars, it) },
-                            color = palette.primary, style = MaterialTheme.typography.labelMedium)
-                    }
-                    post.attachments.forEach { part ->
-                        key(part.media_id) { if (media != null) media.Message(part) else Text(part.filename) }
-                    }
-                    if (post.text.isNotBlank()) SelectionContainer { Text(post.text, style = MaterialTheme.typography.bodyLarge, color = palette.onSurface) }
-                }
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            post.attachments.forEach { part ->
+                key(part.media_id) { if (media != null) media.Message(part) else Text(part.filename) }
             }
+            val body = remember(post, mentions) { mentions.format(post.text, post.mentions) }
+            if (body.isNotBlank()) messages.Question(body)
         }
         return
     }
-    val followUp = post.kind == "review" || post.kind == "summary"
-    val memberPresent = post.author in room.members
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-        avatars.Portrait(room.id, post.author, 42.dp, edit = memberPresent)
-        val profile = room.profiles.firstOrNull { it.tool == post.author }
-        val name = room.memberName(avatars, post.author)
-        val settingsLabel = tr(R.string.group_member_settings, agentName(post.author))
-        val mode = session?.model?.takeIf { it.isNotEmpty() } ?: profile?.model.orEmpty()
-        val detail = listOfNotNull(profile?.role?.takeIf { it.isNotBlank() }, mode.takeIf { it.isNotEmpty() })
-            .joinToString(" · ")
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    val label = if (!memberPresent || configure == null) Modifier else Modifier
-                        .clickable(onClickLabel = settingsLabel) { configure(post.author) }
-                    Text(name, modifier = label.weight(1f, fill = false),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold, color = palette.primary)
-                    if (session != null) IconButton({ openSession(session) }, Modifier.size(28.dp)) {
-                        Icon(Icons.Rounded.OpenInNew, tr(R.string.group_member_enter), Modifier.size(17.dp), tint = palette.primary)
-                    }
-                    if (followUp) {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = palette.primaryContainer.copy(alpha = 0.72f),
-                            contentColor = palette.onPrimaryContainer,
-                        ) {
-                            Text(
-                                tr(R.string.group_followup),
-                                Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                            )
-                        }
-                    }
-                }
-                if (post.kind != "error" && post.text.isNotBlank()) {
-                    Box(
-                        Modifier.size(26.dp).clip(CircleShape)
-                            .clickable(onClickLabel = tr(R.string.group_copy)) {
-                                scope.launch {
-                                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("group", post.text)))
-                                }
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Rounded.ContentCopy, tr(R.string.group_copy), Modifier.size(13.dp),
-                            tint = palette.onSurfaceVariant.copy(alpha = 0.65f))
-                    }
-                }
-                if (memberPresent) {
-                    Box(
-                        Modifier.size(26.dp).clip(CircleShape)
-                            .clickable(onClickLabel = tr(R.string.group_reply_member, name)) {
-                                onMention(post.author)
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Rounded.AlternateEmail, tr(R.string.group_reply_member, name),
-                            Modifier.size(14.dp), tint = palette.onSurfaceVariant.copy(alpha = 0.65f))
-                    }
-                }
-            }
-            if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.labelSmall,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, color = palette.onSurfaceVariant)
-            Surface(
-                shape = RoundedCornerShape(5.dp, 16.dp, 16.dp, 16.dp),
-                color = if (post.kind == "error") palette.errorContainer else palette.surface,
-                border = BorderStroke(0.5.dp, if (followUp) palette.primary.copy(alpha = .28f) else palette.outlineVariant),
-            ) {
-                Box(Modifier.padding(horizontal = 13.dp, vertical = 10.dp)) {
-                    if (post.kind == "error") Text(memberError(post.text), color = palette.onErrorContainer)
-                    else prose(post.text)
-                }
-            }
+    val tool = post.author
+    val present = tool in room.members
+    val name = room.memberName(avatars, tool)
+    val enter = tr(R.string.group_member_enter)
+    val settings = tr(if (room.run_id.isBlank()) R.string.group_member_settings else R.string.group_role_for, name)
+    val label = when {
+        !present -> Modifier
+        linked -> Modifier.semantics { contentDescription = enter }.combinedClickable(
+            onClickLabel = enter, onClick = { jump(tool) },
+            onLongClickLabel = settings, onLongClick = configure?.let { edit -> { edit(tool) } },
+        )
+        configure != null -> Modifier.clickable(onClickLabel = settings) { configure(tool) }
+        else -> Modifier
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        messages.Author(name, label) { avatars.ReplyPortrait(room, tool, livePortrait) }
+        if (post.kind == "error") {
+            Text(memberError(post.text), color = MaterialTheme.colorScheme.error)
+        } else if (post.text.isNotBlank()) {
+            messages.Body(post.text, remember(mentions) { mentions::body })
+            messages.Actions(post.text, name, selected, if (present) ({ onMention(tool) }) else null)
         }
     }
 }
 
 @Composable
 private fun TypingRow(room: AgentGroup, tool: String, avatars: GroupAvatars, session: AgentGroupSession?,
-    openSession: (AgentGroupSession) -> Unit) {
-    val groupId = room.id
-    val stage = room.stage
+    jump: (String) -> Unit) {
     val label = tr(R.string.group_member_enter)
-    val action = if (session == null) Modifier else Modifier.clickable(onClickLabel = label) { openSession(session) }
-    val palette = MaterialTheme.colorScheme
+    val action = if (session == null) Modifier else Modifier.clickable(onClickLabel = label) { jump(tool) }
     Row(
         Modifier.fillMaxWidth().then(action).padding(vertical = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(9.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        avatars.Portrait(groupId, tool, 34.dp, edit = false)
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = palette.surfaceContainerLow,
-            border = BorderStroke(0.5.dp, palette.outlineVariant),
-        ) {
-            Row(
-                Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    room.memberName(avatars, tool) + " · " + when {
-                        session != null && session.state != "idle" -> sessionState(session.state)
-                        stage == "review" -> tr(R.string.group_reviewing)
-                        else -> tr(R.string.group_thinking)
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = palette.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (session != null) Icon(Icons.Rounded.OpenInNew, label, Modifier.size(16.dp))
-                TypingDots(palette.primary)
-            }
-        }
+        avatars.ReplyPortrait(room, tool, live = true,
+            state = session?.state?.takeIf { it == "approval" || it == "input" } ?: "working")
+        Text(
+            room.memberName(avatars, tool) + " · " + when {
+                session != null && session.state in setOf("approval", "input", "working") -> sessionState(session.state)
+                room.stage == "review" -> tr(R.string.group_reviewing)
+                else -> tr(R.string.group_thinking)
+            },
+            modifier = Modifier.weight(1f, fill = false),
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        TypingDots(MaterialTheme.colorScheme.primary)
     }
 }
 

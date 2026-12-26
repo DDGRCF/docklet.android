@@ -223,6 +223,12 @@ class ConversationProjectUiTest {
 
     /** 单条移动保留预选的会话，历史也可加入同一工程。 */
     @Test fun moveFromSessionAndHistory() {
+        fun openMove() {
+            val pin = ui.onNodeWithText("置顶会话").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val move = ui.onNodeWithText("移入工程").assertIsDisplayed()
+            check(move.fetchSemanticsNode().boundsInRoot.top >= pin.bottom)
+            move.performClick()
+        }
         val live = SessionEntity("move", "s", "codex", "/", "Live", "c", true, 1, 1)
         val past = HistoryEntity("move", "other", "codex", "/", "Past", null, 1L, null)
         ui.setContent {
@@ -233,7 +239,7 @@ class ConversationProjectUiTest {
             }
         }
         ui.onNodeWithText("Live").performTouchInput { longClick() }
-        ui.onNodeWithText("移入工程").performClick()
+        openMove()
         ui.onNodeWithText("新建工程").performClick()
         ui.onNodeWithText("查找会话或历史").assertDoesNotExist()
         ui.onNodeWithText("工程名称").performTextInput("Shared")
@@ -241,7 +247,7 @@ class ConversationProjectUiTest {
         ui.onNodeWithText("Live").assertDoesNotExist()
         ui.onNodeWithText("全部历史 (1)").performClick()
         ui.onNodeWithText("Past").performTouchInput { longClick() }
-        ui.onNodeWithText("移入工程").performClick()
+        openMove()
         ui.onAllNodesWithText("Shared").onLast().performClick()
         ui.onNodeWithText("会话 (1)").performClick()
         ui.onNodeWithContentDescription("1 个当前会话 · 共 2 个对话", useUnmergedTree = true).assertIsDisplayed()

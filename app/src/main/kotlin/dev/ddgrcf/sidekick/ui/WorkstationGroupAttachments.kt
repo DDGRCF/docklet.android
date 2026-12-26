@@ -10,6 +10,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -25,12 +27,40 @@ import dev.ddgrcf.sidekick.vm.PendingAttachment
 import kotlinx.coroutines.*
 import java.io.File
 
+/** 进入成员会话再返回时只恢复手机上的待选文件引用，上传进度、回执和原件都不进导航状态。 */
+@Composable
+internal fun rememberGroupAttachments(
+    bridge: String,
+    room: String,
+    create: () -> WorkstationGroupAttachments,
+): WorkstationGroupAttachments {
+    val saver = listSaver<WorkstationGroupAttachments, Any>(
+        save = { media ->
+            val refs = media.pending.flatMap { file ->
+                listOf(file.id, file.uri, file.name, file.mimeType, file.sizeBytes, file.kind.name, file.durationMs)
+            }
+            if (refs.filterIsInstance<String>().sumOf { it.length } <= 16 * 1024)
+                listOf(bridge, room) + refs else emptyList()
+        },
+        restore = { state ->
+            if (state[0] != bridge || state[1] != room) null else create().apply {
+                addPicked(state.drop(2).chunked(7).map { fields ->
+                    PendingAttachment(fields[0] as String, fields[1] as String, fields[2] as String,
+                        fields[3] as String, fields[4] as Long, MediaKind.valueOf(fields[5] as String), fields[6] as Long)
+                })
+            }
+        },
+    )
+    return rememberSaveable(bridge, room, saver = saver, init = create)
+}
+
 /** 每次进入一个群创建一份。只在发送时上传，未发送的草稿留在手机本地。 */
 internal class WorkstationGroupAttachments(
     private val sendItem: suspend (PendingAttachment, GroupUploadReceipt, (Int) -> Unit) -> String,
     private val fetchItem: suspend (MediaPart, (Long, Long) -> Unit) -> File,
 ) : GroupAttachments {
     private val items = mutableStateListOf<PendingAttachment>()
+    internal val pending: List<PendingAttachment> get() = items
     private val receipts = mutableMapOf<String, GroupUploadReceipt>()
     override val draftKeys get() = items.map { it.id }
     override var selecting by mutableStateOf(false)

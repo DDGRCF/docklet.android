@@ -31,6 +31,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsSelected
@@ -3933,12 +3934,20 @@ class AppUiTest {
             }
         }
         composeRule.waitForIdle()
-        // Both rows reserve the full send target, even when the active model has a long name.
+        // 空输入框一获得焦点就展开，清空后保持展开，失焦才收回。
         composeRule.onNodeWithTag("composer_config_pill").assertDoesNotExist()
+        composeRule.onNode(hasSetTextAction()).performClick().assertIsFocused()
+        composeRule.onNodeWithTag("composer_config_pill").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("发送").assertIsDisplayed().assertWidthIsEqualTo(48.dp)
         composeRule.onNode(hasSetTextAction()).performTextInput("hello")
         composeRule.onNodeWithTag("composer_config_pill").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("发送").assertIsDisplayed().assertWidthIsEqualTo(48.dp)
+        composeRule.onNode(hasSetTextAction()).performTextClearance()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("composer_config_pill").assertIsDisplayed()
+        composeRule.onNode(hasSetTextAction()).performTextInput("继续")
+        composeRule.onNodeWithContentDescription("发送").performClick()
+        composeRule.onNodeWithTag("composer_config_pill").assertDoesNotExist()
     }
 
     @Test
@@ -5560,7 +5569,7 @@ class AppUiTest {
             }
         }
         composeRule.waitForIdle()
-        // Focus/type to expand composer action row revealing composer_config_pill.
+        // 输入内容后展开操作栏。
         composeRule.onNode(hasSetTextAction()).performTextInput("hi")
         composeRule.waitForIdle()
 
@@ -6004,8 +6013,7 @@ class AppUiTest {
         composeRule.onNodeWithText("创建并选为工作区").assertIsEnabled().performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("fresh-repo").assertIsDisplayed()
-        composeRule.onNodeWithText("/home/r/Scripts/sandbox/fresh-repo").assertIsDisplayed()
+        composeRule.onNodeWithText("/home/r/Scripts/sandbox/fresh-repo").assertIsDisplayed().assertHasClickAction()
         composeRule.onNodeWithText("启动会话").assertIsEnabled().performClick()
         assertEquals("codex" to "/home/r/Scripts/sandbox/fresh-repo", started)
     }

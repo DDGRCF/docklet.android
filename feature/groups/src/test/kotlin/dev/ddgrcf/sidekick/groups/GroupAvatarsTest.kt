@@ -6,6 +6,18 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class GroupAvatarsTest {
+    @Test fun latestMessageIsLiveOnlyWhenTheSameMemberHasNoTypingRow() {
+        val room = AgentGroup(members = listOf("pi", "codex"), posts = listOf(
+            AgentGroupPost(author = "pi", seq = 1),
+            AgentGroupPost(author = "codex", seq = 2),
+            AgentGroupPost(author = "pi", seq = 3),
+            AgentGroupPost(author = "claude", seq = 4),
+            AgentGroupPost(author = "human", seq = 5),
+        ))
+        assertEquals(mapOf("pi" to 3L, "codex" to 2L), room.livePortraits(emptySet()))
+        assertEquals(mapOf("pi" to 3L), room.livePortraits(setOf("codex")))
+    }
+
     @Test fun onlyInvitedMembersWhoHaveNotRepliedAreTyping() {
         val room = AgentGroup(run_id = "test", stage = "answer", members = listOf("pi", "codex", "claude"),
             posts = listOf(

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,7 +22,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.LinkOff
@@ -37,7 +35,6 @@ import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -47,7 +44,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -283,7 +279,7 @@ fun HomeContent(
                             item {
                                 Spacer(Modifier.height(16.dp))
                                 EmptyStateView(
-                                    icon = Icons.Rounded.Computer,
+                                    icon = ProjectIcons.Desktop,
                                     title = tr(R.string.docklet_no_paired_computers),
                                     subtitle = tr(R.string.docklet_run_sidekick_bridge_enroll_on_your),
                                     actionLabel = tr(R.string.docklet_scan_to_add_a_computer),
@@ -352,7 +348,7 @@ fun HomeContent(
                                     if (pairedBridges.isEmpty()) {
                                         Spacer(Modifier.height(8.dp))
                                         EmptyStateView(
-                                            icon = Icons.Rounded.Computer,
+                                            icon = ProjectIcons.Desktop,
                                             title = tr(R.string.docklet_no_paired_computers),
                                             subtitle = quantity(R.plurals.docklet_signed_in_workstations_on_your_account, unpairedBridges.size),
                                             actionLabel = tr(R.string.docklet_scan_to_add_a_computer),
@@ -419,93 +415,73 @@ fun HomeContent(
             else -> tr(R.string.docklet_offline)
         }
         val subtitleText = if (fp.isNotBlank()) tr(R.string.docklet_fingerprint, fp, statusLabel) else "${dev.id} · $statusLabel"
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
+        ActionSheet(
             onDismissRequest = { sheetTarget = null },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surface,
+            title = dev.name,
+            subtitle = subtitleText,
+            icon = {
+                Icon(if (paired) ProjectIcons.Desktop else Icons.Rounded.QrCodeScanner,
+                    null, Modifier.size(21.dp), tint = MaterialTheme.colorScheme.primary)
+            },
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    text = dev.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = subtitleText,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(8.dp))
-                if (paired && dev.online) {
-                    SheetActionRow(
-                        icon = Icons.Rounded.Computer,
-                        label = tr(R.string.docklet_open_workstation),
-                        onClick = {
-                            sheetTarget = null
-                            onOpenBridge(dev)
-                        },
-                    )
-                } else if (!paired) {
-                    SheetActionRow(
-                        icon = Icons.Rounded.QrCodeScanner,
-                        label = tr(R.string.docklet_scan_to_pair),
-                        onClick = {
-                            sheetTarget = null
-                            onOpenPair()
-                        },
-                    )
-                }
+            if (paired && dev.online) {
                 SheetActionRow(
-                    icon = ActionIcons.Copy,
-                    label = tr(R.string.docklet_copy_device_id),
+                    icon = ProjectIcons.Desktop,
+                    label = tr(R.string.docklet_open_workstation),
                     onClick = {
-                        clipboard.setText(AnnotatedString(dev.id))
                         sheetTarget = null
-                        scope.launch { snackbarHostState.showSnackbar(tr(R.string.docklet_device_id_copied)) }
+                        onOpenBridge(dev)
                     },
                 )
-                if (fp.isNotBlank()) {
-                    SheetActionRow(
-                        icon = Icons.Rounded.Fingerprint,
-                        label = tr(R.string.docklet_copy_public_key_fingerprint),
-                        onClick = {
-                            clipboard.setText(AnnotatedString(fp))
-                            sheetTarget = null
-                            scope.launch { snackbarHostState.showSnackbar(tr(R.string.docklet_public_key_fingerprint_copied)) }
-                        },
-                    )
-                }
-                if (paired && onUnpairBridge != null && !isDemo) {
-                    SheetActionRow(
-                        icon = Icons.Rounded.LinkOff,
-                        label = tr(R.string.docklet_unpair_this_device),
-                        onClick = {
-                            sheetTarget = null
-                            pendingUnpairTarget = dev
-                        },
-                    )
-                }
+            } else if (!paired) {
                 SheetActionRow(
-                    icon = Icons.Rounded.DeleteOutline,
-                    label = tr(R.string.docklet_delete_workstation_2),
-                    destructive = true,
+                    icon = Icons.Rounded.QrCodeScanner,
+                    label = tr(R.string.docklet_scan_to_pair),
                     onClick = {
                         sheetTarget = null
-                        pendingDeleteTarget = dev to paired
+                        onOpenPair()
                     },
                 )
             }
+            SheetActionRow(
+                icon = ActionIcons.Copy,
+                label = tr(R.string.docklet_copy_device_id),
+                onClick = {
+                    clipboard.setText(AnnotatedString(dev.id))
+                    sheetTarget = null
+                    scope.launch { snackbarHostState.showSnackbar(tr(R.string.docklet_device_id_copied)) }
+                },
+            )
+            if (fp.isNotBlank()) {
+                SheetActionRow(
+                    icon = Icons.Rounded.Fingerprint,
+                    label = tr(R.string.docklet_copy_public_key_fingerprint),
+                    onClick = {
+                        clipboard.setText(AnnotatedString(fp))
+                        sheetTarget = null
+                        scope.launch { snackbarHostState.showSnackbar(tr(R.string.docklet_public_key_fingerprint_copied)) }
+                    },
+                )
+            }
+            if (paired && onUnpairBridge != null && !isDemo) {
+                SheetActionRow(
+                    icon = Icons.Rounded.LinkOff,
+                    label = tr(R.string.docklet_unpair_this_device),
+                    onClick = {
+                        sheetTarget = null
+                        pendingUnpairTarget = dev
+                    },
+                )
+            }
+            SheetActionRow(
+                icon = Icons.Rounded.DeleteOutline,
+                label = tr(R.string.docklet_delete_workstation_2),
+                destructive = true,
+                onClick = {
+                    sheetTarget = null
+                    pendingDeleteTarget = dev to paired
+                },
+            )
         }
     }
 
@@ -606,7 +582,7 @@ private fun BridgeDeviceRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = if (paired) Icons.Rounded.Computer else Icons.Rounded.QrCodeScanner,
+                imageVector = if (paired) ProjectIcons.Desktop else Icons.Rounded.QrCodeScanner,
                 contentDescription = null,
                 tint = when {
                     !paired -> MaterialTheme.colorScheme.secondary

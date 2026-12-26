@@ -1,9 +1,11 @@
 package dev.ddgrcf.sidekick.motion
 
+import dev.ddgrcf.sidekick.motion.FigurineDynamics.*
 import kotlin.math.*
 
 /** 两根等长骨段。先限制末端伸展，再把关节放到弯曲平面上。 */
 internal class Limb {
+    val mesh = LimbMesh()
     var x = 0f; private set
     var y = 0f; private set
     var z = 0f; private set
@@ -76,7 +78,7 @@ internal fun SculptCanvas.Canvas.dollAntenna(p: StackPose, side: Int, headY: Flo
 }
 
 /** 先定脚底高度，髋随躯干下沉。支撑腿够不到时缩短步幅，屈膝不提脚。 */
-internal fun SculptCanvas.Canvas.dollLeg(p: StackPose, side: Int, bob: Float, boot: Int, robot: Boolean) {
+internal fun SculptCanvas.Canvas.dollLeg(p: StackPose, side: Int, bob: Float, boot: Int, model: FigurineDynamics) {
     val step = side * p.stride
     val hx = side * 14f
     val hy = 37f + bob
@@ -87,16 +89,22 @@ internal fun SculptCanvas.Canvas.dollLeg(p: StackPose, side: Int, bob: Float, bo
     limb.solve(22f, 0f, height, forward.coerceIn(-limit, limit), 0)
     val kneeY = hy + limb.midY
     val x = hx + limb.x; val y = hy + limb.y; val z = limb.z
-    line(hx, hy, 0f, hx + limb.midX, kneeY, limb.midZ, 6.1f, 5.7f, boot)
-    line(hx + limb.midX, kneeY, limb.midZ, x, y, z, 5.7f, 5.2f, boot)
-    ellip(x, y, z, 10.3f, 6.9f, 10.4f, boot)
-    if (robot) sph(x, y + 1f, z + 8f, 2.5f, SculptCanvas.MINT_ARGB, flat = true)
+    if (model == ROBOT) polished {
+        line(hx, hy, 0f, hx + limb.midX, kneeY, limb.midZ, 6.1f, 5.7f, boot)
+        line(hx + limb.midX, kneeY, limb.midZ, x, y, z, 5.7f, 5.2f, boot)
+        bevel.draw(this, x, y + 3.8f, z, 10.2f, 2.9f, 10.7f, boot, bevel = 1.74f)
+        bevel.draw(this, x, y, z + 1f, 9.8f, 5.4f, 10f, SculptCanvas.mix(boot, SculptCanvas.SKY_ARGB, 0.36f), bevel = 3f)
+        line(x - 5f, y + 1f, z + 11f, x + 5f, y + 1f, z + 11f,
+            0.86f, 0.86f, SculptCanvas.MINT_ARGB, flat = true)
+    } else hindFoot(model, side, hx, hy, x, y, z, boot)
     anchors.place(this, if (side < 0) "kneeL" else "kneeR", hx + limb.midX, kneeY, limb.midZ)
     anchors.place(this, if (side < 0) "footL" else "footR", x, y, z)
 }
 
-internal fun SculptCanvas.Canvas.dollArm(ch: PixelCharacter, p: StackPose, side: Int, bob: Float, sleeve: Int) {
-    val robot = ch.id == "robot"
+internal fun SculptCanvas.Canvas.dollArm(
+    ch: PixelCharacter, model: FigurineDynamics, p: StackPose, side: Int, bob: Float, sleeve: Int,
+) {
+    val robot = model == ROBOT
     val sx = side * 24f; val sy = 18f + bob
     val lift = if (side < 0) p.pawL else p.pawR
     val reach = p.reach.coerceIn(0f, 1f)
@@ -106,50 +114,53 @@ internal fun SculptCanvas.Canvas.dollArm(ch: PixelCharacter, p: StackPose, side:
     var out = 6f + 5f * raised - 7f * reach
     var down = 15f - lift * 5f
     var forward = 12f - side * p.stride * 9f + 6f * raised + reach * 11f
-    when (ch.id) {
-        "cat" -> {
+    when (model) {
+        CAT -> {
             // 交替踩奶时，落下的爪子向前按，提起的爪子收在胸前。
             val press = ((p.pawL - p.pawR) * side * 0.5f).coerceIn(-1f, 1f) * minOf(1f, p.pawL, p.pawR)
             out -= raised * 7f
             forward += press * 6f
             down += press * 2.5f
         }
-        "dog" -> {
+        DOG -> {
             out += reach * 5f
             down -= raised * (2f + ch.style.sociability * 3f)
         }
-        "tiger" -> {
+        TIGER -> {
             out += reach * 7f
             down += 5f * reach
             forward += reach * 6f
         }
-        "lion" -> {
+        LION -> {
             out += raised * 6f
             down += reach * 7f
             forward -= 5f * raised
         }
-        "bunny" -> out -= 9f * max(raised, p.airborne) + p.compress * 5f
-        "robot" -> forward += 5f * reach
+        BUNNY -> out -= 9f * max(raised, p.airborne) + p.compress * 5f
+        ROBOT -> forward += 5f * reach
+        else -> Unit
     }
     out += (-16f - out) * close
     forward += (22f - forward) * close
-    limb.solve(29f, side * out, down, forward, side)
+    limb.solve(if (robot) 29f else 26f, side * out, down, forward, side)
     val ex = sx + limb.midX; val ey = sy + limb.midY; val ez = 4f + limb.midZ
     val x = sx + limb.x; val y = sy + limb.y; val z = 4f + limb.z
-    val radius = if (robot) 4.6f else 7.3f
-    line(sx, sy, 4f, ex, ey, ez, radius + 0.7f, radius, sleeve)
-    sph(ex, ey, ez, radius + 0.7f, sleeve)
-    line(ex, ey, ez, x, y, z, radius, radius, sleeve)
-    if (robot) {
+    if (robot) polished {
+        val seam = SculptCanvas.mix(sleeve, SculptCanvas.MINT_ARGB, 0.35f)
+        line(sx, sy, 4f, ex, ey, ez, 5.8f, 3.72f, sleeve)
+        solidOval(ex, ey, ez, 6.1f, 6.1f, 5.24f, seam)
         sph(ex, ey, ez + 4f, 2.7f, SculptCanvas.MINT_ARGB, flat = true)
-        sph(x, y, z, 7.6f, sleeve)
-        sph(x, y + 1f, z + 6.4f, 3.2f, SculptCanvas.MINT_ARGB, flat = true)
-    } else {
-        sph(x, y, z, 8.6f, ch.pawArgb)
-        sph(x, y + 1f, z + 6.4f, 3.2f, SculptCanvas.PINK_PAD_ARGB, flat = true)
-        if (ch.id != "bunny") for (i in -1..1) {
-            sph(x + i * 3.5f, y - 3f + abs(i), z + 7.3f, 1.55f, SculptCanvas.PINK_PAD_ARGB, flat = true)
+        line(ex, ey, ez, x, y, z, 3.6f, 4.3f, sleeve)
+        line(ex + side * 2f, ey, ez + 3f, x + side * 3f, y, z + 3f, 1.12f, 1.1f, ch.paletteArgb[2])
+        bevel.draw(this, x, y, z, 7.3f, 7.64f, 6.9f, sleeve, bevel = 4.2f)
+        relief(Relief.COIL, x, y, z + 6.56f, 4.2f, 4.2f, 1.7f, ch.paletteArgb[2], SculptCanvas.MINT_ARGB)
+    } else satin {
+        val coat = when (model) {
+            BUNNY -> SculptCanvas.mix(SculptCanvas.WHITE_ARGB, ch.paletteArgb[2], 0.16f)
+            FOX -> ch.paletteArgb[1]
+            else -> sleeve
         }
+        forePaw(model, side, raised, sx, sy, ex, ey, ez, x, y, z, coat, ch.pawArgb, ch.paletteArgb[8])
     }
     anchors.place(this, if (side < 0) "elbowL" else "elbowR", ex, ey, ez)
     anchors.place(this, if (side < 0) "pawL" else "pawR", x, y, z)

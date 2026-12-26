@@ -29,6 +29,7 @@ internal val DocumentIcon = outline("Document",
     "M14 2H7Q4 2 4 5V19Q4 22 7 22H17Q20 22 20 19V8L14 2Z M14 2V8H20 M8 12H16 M8 16H13")
 
 internal object ProjectIcons {
+    val Layers = outline("Layers", "M12 3L22 8L12 13L2 8Z M2 12L12 17L22 12 M2 16L12 21L22 16")
     val Code = outline("Code", "M7 7L2 12L7 17 M17 7L22 12L17 17 M14 4L10 20")
     val Database = outline("Database",
         "M4 6C4 1.5 20 1.5 20 6C20 10.5 4 10.5 4 6Z M4 6V18C4 22.5 20 22.5 20 18V6 M4 12C4 16.5 20 16.5 20 12")
@@ -67,6 +68,9 @@ internal object WorkspaceIcons {
 }
 
 internal object ActionIcons {
+    val Pin = outline("Pin", "M7 3H17 M9 3V10L5 14V15H19V14L15 10V3 M12 15V22")
+    val Smile = outline("Smile",
+        "M12 3A9 9 0 1 0 12 21A9 9 0 1 0 12 3Z M9 11H9.1 M15 11H15.1 M9 15Q12 18 15 15")
     val Search = outline("Search",
         "M2.7 9.5A6.8 6.8 0 1 0 16.3 9.5A6.8 6.8 0 1 0 2.7 9.5Z M14.3 14.3L19.3 19.3",
         size = 22, strokeWidth = 1.8f)

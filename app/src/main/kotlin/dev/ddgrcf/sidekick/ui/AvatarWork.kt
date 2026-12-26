@@ -111,7 +111,7 @@ internal class AvatarTurn {
         val start = started ?: return null
         started = null
         if (phase == "idle" && (answered || (seq != null && ctrl.work.habit != null))) {
-            ctrl.director.onTurnFinished(now - start, now)
+            ctrl.director.onTurnFinished(now - start, now, autoReact = ctrl.decision == null)
             ctrl.touchWake()
             return ctrl.work.habit
         }

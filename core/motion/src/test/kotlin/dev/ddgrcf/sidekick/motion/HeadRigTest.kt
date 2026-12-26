@@ -61,7 +61,7 @@ class HeadRigTest {
             }
             assertContentEquals(original, preview.render(actor, initial, home))
         }
-        preview.render(PixelStack.character(36), initial, home)
+        preview.render(PixelStack.character(18), initial, home)
         assertFalse(preview.beginDrag(0.4f, 0.2f))
     }
 
@@ -96,12 +96,11 @@ class HeadRigTest {
     @Test fun contactShadingPreservesCoverage() {
         val lit = IntArray(PixelStack.RESOLUTION * PixelStack.RESOLUTION)
         val raw = IntArray(lit.size)
-        for (id in 0..36) {
-            val actor = PixelStack.character(id)
+        for (actor in PixelStack.characters) {
             PixelStack.render(actor, StackPose(), lit)
             PixelStack.render(actor, StackPose(ao = false), raw)
             assertTrue(raw.indices.all { (raw[it] == 0) == (lit[it] == 0) })
-            assertEquals(id == 36, raw.contentEquals(lit), actor.id)
+            assertFalse(raw.contentEquals(lit), actor.id)
         }
     }
 }

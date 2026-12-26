@@ -50,12 +50,18 @@ internal enum class DragonFlight(
 
 /** 每个画布复用一份空间。所有关节由当前姿态重建，列表线程上交错绘制不同角色不会串帧。 */
 internal class DragonSpine {
+    companion object {
+        const val SIDES = 18
+        val radial = FloatArray(SIDES) { cos(it * PI * 2 / SIDES).toFloat() }
+        val lateral = FloatArray(SIDES) { sin(it * PI * 2 / SIDES).toFloat() }
+    }
+
     private val capacity = DragonFlight.entries.maxOf { it.joints }
     val points = Array(capacity) { Vec3() }
     private val guide = Array(capacity) { Vec3() }
     val look = Vec3()
-    val ringA = Array(12) { Vec3() }
-    val ringB = Array(12) { Vec3() }
+    val ringA = Array(SIDES) { Vec3() }
+    val ringB = Array(SIDES) { Vec3() }
     var turnIn = 0f
         private set
 

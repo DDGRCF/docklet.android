@@ -1,0 +1,399 @@
+package dev.ddgrcf.sidekick
+
+import android.content.Context
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import dev.ddgrcf.sidekick.proto.v1.*
+import dev.ddgrcf.sidekick.vm.MediaKind
+import dev.ddgrcf.sidekick.vm.PendingAttachment
+import dev.ddgrcf.sidekick.ui.*
+import dev.ddgrcf.sidekick.ui.theme.SidekickTheme
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "zh-rCN-w360dp-h720dp")
+class GroupConversationUiTest {
+    @get:Rule val ui = createComposeRule()
+    private val context get() = ApplicationProvider.getApplicationContext<Context>()
+    private val pi = AgentGroupSession(tool = "pi", session_id = "s-pi", conversation_id = "p1", model = "demo-pi")
+    private val codex = AgentGroupSession(tool = "codex", session_id = "s-c", conversation_id = "c1", model = "demo-c")
+    private var linked = pi
+    private var sessions = listOf(codex, pi)
+    private val opened = mutableListOf<AgentGroupSession>()
+    private val sent = mutableListOf<AgentGroupRequest>()
+    private var revision = 2L
+    private lateinit var draftMedia: WorkstationGroupAttachments
+    private val station = "group-navigation"
+    private var posts = listOf(
+        AgentGroupPost(seq=1, author="human",kind="question",text="请@小派看看登录页。",mentions=listOf("pi")),
+        AgentGroupPost(seq=2, author="pi",kind="answer",text="已修好登录按钮，请 @Codex 复查。"),
+        AgentGroupPost(seq=3, author="codex",kind="review",text="验证通过，@小派 可以继续。"),
+    )
+
+    private fun show(dark: Boolean = false, listeners: Boolean = true, navigate: Boolean = false, active: String = "", canInterject: Boolean = true, canChangeRoles: Boolean = true) {
+        ui.setContent {
+            SidekickTheme(darkTheme = dark) {
+                val away = remember { mutableStateOf(false) }
+                val pages = rememberSaveableStateHolder()
+                if (away.value) {
+                    Button(onClick = { away.value = false }) { Text("返回工作群") }
+                } else pages.SaveableStateProvider("station") {
+                    WorkstationGroups(bridge = station, attachments = { room ->
+                        rememberGroupAttachments(station, room) {
+                            WorkstationGroupAttachments(sendItem = { _, _, _ -> error("unexpected") },
+                                fetchItem = { _, _ -> error("unexpected") })
+                        }.also { draftMedia = it }
+                    }, openSession = {
+                        opened += it
+                        away.value = navigate
+                    }, request = { command ->
+                        val room = AgentGroup(id="test-room", name="版本验收", members=listOf("codex", "pi"),
+                            stage=if (active.isBlank()) "idle" else "answer", run_id=active,
+                            speakers=if (active.isBlank()) emptyList() else listOf("pi"), revision=revision, profiles=listOf(
+                                AgentGroupMember(tool="codex", session_id=codex.session_id, conversation_id=codex.conversation_id, role="监督员"),
+                                AgentGroupMember(tool="pi", session_id=linked.session_id, conversation_id=linked.conversation_id, name="小派")
+                            ), posts=posts)
+                        val response = AgentGroupResponse(available=room.members, sessions=sessions, auto_sessions_supported=true,
+                            attachments_supported=true,profiles_supported=true,listeners_supported=listeners,interjections_supported=canInterject, role_changes_supported=canChangeRoles)
+                        when (command.action) {
+                            "list" -> response.copy(groups=listOf(room))
+                            "get" -> response.copy(group=room)
+                            "send", "stop", "roles" -> { sent += command; response.copy(group=room) }
+                            else -> error("unexpected action")
+                        }
+                    }) {}
+                }
+            }
+        }
+        ui.onNodeWithText("版本验收").performClick()
+        ui.mainClock.advanceTimeBy(480)
+    }
+
+    private fun annotated(node: SemanticsNodeInteraction): AnnotatedString =
+        node.fetchSemanticsNode().config[SemanticsProperties.Text].single()
+
+    private fun clickMention(text: String, name: String) {
+        val node = ui.onNodeWithText(text, useUnmergedTree=true)
+        val label = annotated(node)
+        val mark = label.getLinkAnnotations(0, label.length).single { label.text.substring(it.start,it.end) == name }
+        assertTrue(mark.item is LinkAnnotation.Clickable)
+        val layout = mutableListOf<TextLayoutResult>()
+        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layout)) }
+        val target = layout.single().getBoundingBox(mark.start+1).center
+        node.performTouchInput { click(target) }
+        ui.waitForIdle()
+    }
+
+    @Test fun reassignTwoRolesMidTurnWithoutSendingTheDraftOrStoppingWork() {
+        show(active = "running-question")
+        ui.onNode(hasSetTextAction()).performTextInput("还没发的草稿")
+        ui.onNodeWithContentDescription("分配角色").performClick()
+        ui.mainClock.advanceTimeBy(500)
+        ui.onNodeWithText("保存分工").assertIsNotEnabled()
+        ui.onNodeWithContentDescription("给Codex分配角色").performClick()
+        ui.onNodeWithText("审批者").performClick()
+        ui.onNodeWithContentDescription("给小派分配角色").performClick()
+        ui.onNodeWithText("产品经理").performClick()
+        ui.mainClock.advanceTimeBy(500)
+        ui.captureGroupPreview("roles-running")
+        ui.onNodeWithText("保存分工").performClick()
+        ui.mainClock.advanceTimeBy(500)
+        ui.onNodeWithText("还没发的草稿").assertExists()
+        val command = sent.single()
+        assertEquals("roles", command.action)
+        assertEquals("running-question", command.continue_run_id)
+        assertEquals(listOf(AgentGroupRoleChange(tool = "codex", previous_role = "监督员", role = "审批者"),
+            AgentGroupRoleChange(tool = "pi", role = "产品经理")), command.role_changes)
+        assertTrue(command.profiles.isEmpty())
+    }
+
+    @Test fun customRoleAndCancelStayLocalAndClearOnlyChangesOneMember() {
+        show(active = "running-question")
+        ui.onNodeWithText("分工").performClick()
+        ui.onNodeWithContentDescription("给小派分配角色").performClick()
+        ui.onNodeWithText("自定义职责").performClick()
+        ui.onNode(hasSetTextAction()).performTextInput("只核对账单")
+        ui.onNodeWithText("取消").performClick()
+        ui.mainClock.advanceTimeBy(500)
+        assertTrue(sent.isEmpty())
+        ui.onNodeWithText("分工").performClick()
+        ui.onNodeWithText("只核对账单").assertDoesNotExist()
+        ui.onNodeWithContentDescription("给Codex分配角色").performClick()
+        ui.onNodeWithText("清除角色").performClick()
+        ui.onNodeWithText("保存分工").performClick()
+        ui.runOnIdle {
+            assertEquals(listOf(AgentGroupRoleChange(tool = "codex", previous_role = "监督员")), sent.single().role_changes)
+        }
+    }
+
+    @Test @Config(qualifiers = "zh-rCN-w320dp-h568dp")
+    fun longPressDuringWorkOpensRolesWithoutNavigatingOrSending() {
+        show(dark = true, active = "running-question")
+        ui.onNodeWithText("Codex").performTouchInput { longClick() }
+        ui.mainClock.advanceTimeBy(500)
+        ui.onNodeWithText("分配角色").assertIsDisplayed()
+        ui.onNodeWithContentDescription("给Codex分配角色").performClick()
+        ui.onNodeWithText("产品经理").performClick()
+        ui.mainClock.advanceTimeBy(500)
+        ui.onNodeWithText("保存分工").assertIsDisplayed().assertIsEnabled()
+        ui.captureGroupPreview("roles-dark")
+        ui.onNodeWithText("保存分工").performClick()
+        ui.runOnIdle {
+            assertTrue(opened.isEmpty())
+            assertEquals("产品经理", sent.single().role_changes.single().role)
+        }
+    }
+
+    @Test fun oldBridgeKeepsRoleEditsOutOfRunningDiscussions() {
+        show(active = "running-question", canChangeRoles = false)
+        ui.onNodeWithContentDescription("分配角色").assertDoesNotExist()
+        ui.onNodeWithTag("composer_stop_button").assertIsDisplayed()
+    }
+
+    @Test fun sendAndStopRemainDistinctWhileAnAgentIsWorking() {
+        show(active = "running-question")
+        ui.onNodeWithTag("composer_stop_button").assertExists()
+        ui.onNodeWithTag("composer_steer_button").assertDoesNotExist()
+        ui.onNode(hasSetTextAction()).performClick().performTextInput("改成75元，@小派 继续")
+        ui.mainClock.advanceTimeBy(480)
+        ui.onNodeWithTag("composer_steer_button").assertIsDisplayed()
+        ui.onNodeWithTag("composer_stop_button").assertIsDisplayed()
+        ui.onNodeWithText("小派 · 空闲").assertDoesNotExist()
+        ui.captureGroupPreview("interject")
+        ui.onNodeWithTag("composer_steer_button").performClick()
+        assertEquals("send", sent.single().action)
+        assertEquals("running-question", sent.single().continue_run_id)
+        assertNotEquals(sent.single().continue_run_id, sent.single().request_id)
+        assertEquals(listOf("pi"), sent.single().mentions)
+        assertTrue(sent.single().allow_listeners)
+        ui.onNodeWithTag("composer_stop_button").performClick()
+        assertEquals("stop", sent.last().action)
+        assertEquals("running-question", sent.last().request_id)
+    }
+
+    @Test fun oldBridgeDoesNotSendMidTurnOrLoseDraftAfterStop() {
+        show(active = "running-question", canInterject = false)
+        ui.onNode(hasSetTextAction()).performClick().performTextInput("条件改了")
+        ui.mainClock.advanceTimeBy(480)
+        ui.onNodeWithTag("composer_steer_button").assertDoesNotExist()
+        ui.onNodeWithTag("composer_stop_button").performClick()
+        assertEquals("stop", sent.single().action)
+        ui.onNodeWithText("条件改了").assertExists()
+    }
+
+    @Test fun oldResultAfterAmendmentIsLabelledOnlyOnce() {
+        posts = listOf(posts.first(), AgentGroupPost(seq=2, author="human", kind="question", topic_seq=2,
+            text="改成75元", continues_topic=1), posts[1].copy(seq=3, topic_seq=1), posts[2].copy(seq=4, topic_seq=2))
+        show()
+        ui.onAllNodesWithText("补充前的答复").assertCountEquals(1)
+    }
+
+    @Test fun repliesUseSessionSizesAndNoRepeatedMetadata() {
+        show()
+        ui.onNodeWithTag("group_profile_pi").assertWidthIsEqualTo(22.dp)
+        ui.onNodeWithText("demo-pi").assertDoesNotExist()
+        ui.onNodeWithText("监督员", substring=true).assertDoesNotExist()
+        ui.onNodeWithText("接话").assertDoesNotExist()
+        ui.onAllNodesWithText("分享").assertCountEquals(2)
+        ui.onAllNodesWithText("复制").assertCountEquals(2)
+        val body = ui.onNodeWithText(posts[1].text).fetchSemanticsNode().boundsInRoot
+        val author = ui.onNodeWithTag("group_profile_pi").fetchSemanticsNode().boundsInRoot
+        assertEquals(author.left, body.left, 1f)
+        ui.captureGroupPreview("conversation")
+    }
+
+    @Test fun userAndAgentMentionsReadTheLatestBindingAndOpenAtTheEnd() {
+        show()
+        linked = pi.copy(session_id="s-new", conversation_id="p2")
+        sessions = listOf(pi, codex, linked)
+        revision++
+        val saved = context.chatReadingPositions()
+        val oldKey = checkNotNull(chatReadingKey(station, "p1"))
+        val newKey = checkNotNull(chatReadingKey(station, "p2"))
+        saved.edit().putString(oldKey,"user-9:0").putString(newKey,"user-4:20").apply()
+        clickMention(posts.first().text, "@小派")
+        assertEquals(linked, opened.single())
+        assertNull(saved.getString(newKey, null))
+        assertEquals("user-9:0", saved.getString(oldKey, null))
+        clickMention(posts[1].text, "@Codex")
+        assertEquals(codex, opened.last())
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test fun chosenTargetIsTappableAndKeepsItsOriginalBody() {
+        posts = listOf(posts.first().copy(text="核对这份结果。"), posts[1])
+        show(dark=true)
+        ui.captureGroupPreview("mention-dark")
+        clickMention("@小派 核对这份结果。", "@小派")
+        assertEquals(listOf(pi), opened)
+    }
+
+    @Test fun noUnrelatedSessionIsOpenedWhenAMemberIsReboundOrOffline() {
+        show()
+        sessions = listOf(codex, pi.copy(conversation_id="wrong"), pi.copy(session_id="wrong"))
+        clickMention(posts.first().text, "@小派")
+        assertTrue(opened.isEmpty())
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test fun agentCodeMailAndLinksAreNotMemberActions() {
+        posts = listOf(posts[1].copy(text = "联系 test@pi.dev，`@Pi` 和 [@Pi](https://example.org) 保持原样。请 @Codex 复核。"))
+        show()
+        val text = annotated(ui.onNodeWithText("联系 test@pi.dev", substring=true, useUnmergedTree=true))
+        val links = text.getLinkAnnotations(0,text.length)
+        assertEquals(1, links.count { it.item is LinkAnnotation.Clickable })
+        assertEquals(1, links.count { it.item is LinkAnnotation.Url })
+    }
+
+    @Test fun newBridgeTreatsMentionAsPriorityAndKeepsDiscussionSwitch() {
+        show()
+        val field = ui.onNode(hasSetTextAction())
+        field.performClick().performTextInput("请＠小派继续")
+        ui.onNodeWithText("允许接话").assertIsDisplayed()
+        ui.onNodeWithText("次调用", substring=true).assertDoesNotExist()
+        ui.captureGroupPreview("mention-writing")
+        ui.onNodeWithContentDescription("发送到群聊").performClick()
+        assertEquals("请＠小派继续", sent.single().text)
+        assertEquals(listOf("pi"), sent.single().mentions)
+        assertEquals("小派", sent.single().display_names.single { it.tool == "pi" }.name)
+        assertTrue(sent.single().allow_listeners)
+        assertFalse(sent.single().brief)
+    }
+
+    @Test fun tappingTheAuthorOpensTheSameMemberAsTheMention() {
+        show()
+        ui.onNodeWithText("小派").performClick()
+        assertEquals(listOf(pi), opened)
+        ui.onNodeWithContentDescription("@ 小派").performClick()
+        ui.onNodeWithTag("group_target_pi").assertExists()
+        assertEquals(listOf(pi), opened)
+    }
+
+    @Test fun aHistoricalNameDoesNotMoveWhenReusedByAnotherMember() {
+        val original = listOf(AgentGroupName(tool = "codex", name = "小派"), AgentGroupName(tool = "pi", name = "旧名"))
+        posts = listOf(posts[0].copy(mentions = listOf("codex"), display_names = original),
+            posts[2].copy(topic_seq = 1))
+        show()
+        clickMention(posts[0].text, "@小派")
+        clickMention(posts[1].text, "@小派")
+        assertEquals(listOf(codex, codex), opened)
+    }
+
+    @Test fun unlistedNamesInOpenDiscussionGoToModelsUnchanged() {
+        show()
+        val text = "这次请@上次帮我修登录的那位来看看"
+        ui.onNode(hasSetTextAction()).performClick().performTextInput(text)
+        ui.onNodeWithContentDescription("发送到群聊").performClick()
+        assertEquals(text, sent.single().text)
+        assertTrue(sent.single().mentions.isEmpty())
+        assertTrue(sent.single().allow_listeners)
+    }
+
+    @Test fun turningDiscussionOffStillRestrictsTheRequestToTheExplicitTarget() {
+        show()
+        ui.onNode(hasSetTextAction()).performClick().performTextInput("请@小派看一下")
+        ui.onNodeWithText("允许接话").performClick()
+        ui.onNodeWithText("次调用", substring=true).assertDoesNotExist()
+        ui.onNodeWithContentDescription("发送到群聊").performClick()
+        assertEquals(listOf("pi"), sent.single().mentions)
+        assertFalse(sent.single().allow_listeners)
+        assertTrue(sent.single().brief)
+    }
+
+    @Test fun aSettledQuestionWithoutAnyPublicReplyIsDistinguishableFromWaiting() {
+        posts = listOf(posts.first())
+        show()
+        ui.onNodeWithText("本轮无人回复").assertIsDisplayed()
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test fun draggingHistoryDismissesFocusButProgrammaticScrollingKeepsTheDraftActive() {
+        posts = (1L..30L).map { posts.first().copy(seq = it, text = "验收记录 $it", mentions = emptyList()) }
+        show()
+        ui.onNodeWithText("验收记录 30").assertIsDisplayed()
+        val field = ui.onNode(hasSetTextAction())
+        field.performClick().performTextInput("草稿保留")
+        ui.mainClock.advanceTimeBy(480)
+        val history = ui.onNode(hasScrollToIndexAction())
+        history.performScrollToIndex(12)
+        field.assertIsFocused()
+        history.performTouchInput { swipeDown() }
+        ui.mainClock.advanceTimeBy(800)
+        field.assertIsNotFocused().assertTextContains("草稿保留")
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test fun returningFromMemberKeepsTheSameVisibleMessageWhenHistoryShifts() {
+        posts = (1L..30L).map { posts.first().copy(seq = it, text = "记录 $it 请@小派核对。") }
+        show(navigate = true)
+        ui.onNode(hasSetTextAction()).performTextInput("回来继续")
+        ui.mainClock.advanceTimeBy(480)
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(7)
+        val anchor = posts[7].text
+        val before = ui.onNodeWithText(anchor).fetchSemanticsNode().boundsInRoot.top
+        clickMention(anchor, "@小派")
+        ui.onNodeWithText("返回工作群").assertExists()
+        posts = posts.drop(3) + posts.last().copy(seq = 31, text = "最新验收记录")
+        revision++
+        ui.onNodeWithText("返回工作群").performClick()
+        ui.mainClock.advanceTimeBy(480)
+        val after = ui.onNodeWithText(anchor).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+        assertEquals(before, after, 1f)
+        ui.onNode(hasSetTextAction()).assertTextContains("回来继续")
+        ui.onNodeWithText("新消息").assertIsDisplayed().performClick()
+        ui.mainClock.advanceTimeBy(1200)
+        // 最后一条沿用结构化点名，原文没有手写名字，群消息会在开头补上收件人。
+        ui.onNodeWithText("@小派 最新验收记录").assertIsDisplayed()
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test fun returningFromWorkKeepsTheDraftAndDoesNotBroadenRecipients() {
+        show(navigate = true)
+        ui.onNodeWithContentDescription("@ 小派").performClick()
+        ui.onNode(hasSetTextAction()).performTextInput("把刚才的修改测一次")
+        ui.onNodeWithText("允许接话").performClick()
+        ui.onNodeWithText("次调用", substring=true).assertDoesNotExist()
+        val file = PendingAttachment("sample", "content://synthetic/test", "模拟.txt", "text/plain", 12L, MediaKind.FILE)
+        ui.runOnIdle { assertNull(draftMedia.addPicked(listOf(file))) }
+        ui.onNode(hasText("小派") and hasContentDescription("进入原会话")).performClick()
+        ui.onNodeWithText("返回工作群").assertExists()
+        assertEquals(listOf(pi), opened)
+        revision += 1
+        posts += AgentGroupPost(seq=4, author="codex", kind="answer", text="刚补了验收记录。")
+        ui.onNodeWithText("返回工作群").performClick()
+        ui.mainClock.advanceTimeBy(480)
+        ui.onNodeWithText("刚补了验收记录。").assertExists()
+        ui.runOnIdle {
+            assertEquals(listOf(file), draftMedia.pending.toList())
+            draftMedia.remove(file)
+        }
+        ui.onNode(hasSetTextAction()).assertTextContains("把刚才的修改测一次")
+        ui.onNodeWithTag("group_target_pi").assertExists()
+        ui.onNodeWithText("次调用", substring=true).assertDoesNotExist()
+        ui.onNodeWithContentDescription("发送到群聊").performClick()
+        val request = sent.single()
+        assertEquals("把刚才的修改测一次", request.text)
+        assertEquals(listOf("pi"), request.mentions)
+        assertEquals(revision, request.revision)
+        assertFalse(request.allow_listeners)
+    }
+}

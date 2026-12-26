@@ -1,12 +1,14 @@
 package dev.ddgrcf.sidekick.ui
 
 import android.content.Context
+import android.content.SharedPreferences
 import java.time.LocalDate
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableIntStateOf
 import dev.ddgrcf.sidekick.motion.PixelStack
 import dev.ddgrcf.sidekick.motion.behavior.Visit
 import dev.ddgrcf.sidekick.motion.growth.Growth
+import dev.ddgrcf.sidekick.proto.v1.AgentGroupMember
 import dev.ddgrcf.sidekick.proto.v1.Session
 
 /** 单个会话的本机像素头像设置。未设置时该会话保持原来的工具图标与名称。 */
@@ -31,7 +33,7 @@ internal class AgentIdentities(
     private val bridge: String,
     private val today: () -> Long = { LocalDate.now().toEpochDay() },
 ) {
-    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val prefs = preferences(context)
     // 老版没有领养时间。以首次使用新版的日期为起点，避免用会话创建时间猜测。
     private val legacyDay = if (prefs.contains(LEGACY_DAY)) prefs.getLong(LEGACY_DAY, 0L) else today().also {
         prefs.edit().putLong(LEGACY_DAY, it).apply()
@@ -57,6 +59,22 @@ internal class AgentIdentities(
         val old = session.conversation
         if (old.isBlank() || old.startsWith("avatar2:") || session.key.isBlank()) return
         move(old, session.key)
+    }
+
+    /** 只有自动新建的会话可以接收本机已选的席位头像。手动邀请始终沿用原会话。 */
+    fun bindGroup(group: String, member: AgentGroupMember) {
+        val session = AvatarSession(member.tool, member.conversation_id, member.session_id)
+        if (session.conversation.isBlank() || member.session_id.isBlank()) return
+        adoptLegacy(session)
+        val pending = AvatarSession.member(group, member.tool)
+        if (getOrNull(pending, member.tool) == null) return
+        if (member.automatic && getOrNull(session.key, member.tool) == null) {
+            move(pending, session.key)
+            AgentAvatarHub.promote(bridge, pending, session.key)
+        } else {
+            clear(pending)
+            AgentAvatarHub.forget(bridge, pending)
+        }
     }
 
     fun promote(session: AvatarSession) {
@@ -102,6 +120,7 @@ internal class AgentIdentities(
 
     fun save(sessionKey: String, item: AgentIdentity, visit: Visit? = null) {
         if (bridge.isBlank() || sessionKey.isBlank()) return
+        if (item.portrait !in PixelStack.characters.indices) return
         write(sessionKey, item, "", visit)
     }
 
@@ -111,13 +130,11 @@ internal class AgentIdentities(
         val born = prefs.getLong("$source/born", if (prefs.contains("$source/avatar")) legacyDay else today())
         val editor = prefs.edit()
             .putLong("$k/born", born)
-            .putInt("$k/avatar", item.portrait.coerceIn(0, PixelStack.characters.lastIndex))
+            .putInt("$k/avatar", item.portrait)
             .putString("$k/name", item.name.trim())
             .putString("$k/bio", item.bio.trim())
         val growth = item.growth ?: getOrNull(target, item.tool)?.motionGrowth
-        if (growth != null || PixelStack.character(item.portrait).id == "sprout") {
-            editor.putString("$k/growth", (growth ?: Growth(k.hashCode())).encode())
-        }
+        if (growth != null) editor.putString("$k/growth", growth.encode())
         // 仅显式迁移时传入来源键，普通编辑不会触及其他记录。
         if (aliasKey.isNotBlank() && aliasKey != target) {
             val ak = key(aliasKey)
@@ -143,6 +160,33 @@ internal class AgentIdentities(
         private const val LEGACY_DAY = "evolution-start-day"
         const val PREFS_NAME = "conversation-avatars"
 
+        // 通知可能先于界面启动。首次打开时一次写回所有工作站的退役编号，保留其余字段。
+        private const val CATALOG_MIGRATED = "avatar-catalog-v2"
+
+        private fun isPortraitKey(path: String): Boolean {
+            if (!path.endsWith("/avatar")) return false
+            val size = path.substringBefore(':').toIntOrNull() ?: return false
+            if (size !in 1..path.length) return false
+            // 工作站和会话 ID 都可能含冒号，按存储格式核对完整键。
+            val bridge = path.substringAfter(':').take(size)
+            val session = path.removePrefix("$size:$bridge:conv:").substringAfter(':').removeSuffix("/avatar")
+            return session.isNotBlank() && path == "${key(bridge, session)}/avatar"
+        }
+
+        @Synchronized
+        private fun preferences(context: Context): SharedPreferences {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            if (prefs.getBoolean(CATALOG_MIGRATED, false)) return prefs
+            val editor = prefs.edit()
+            for ((key, value) in prefs.all) {
+                if (value == 36 && isPortraitKey(key)) {
+                    editor.putInt(key, 18) // 方块机甲
+                }
+            }
+            editor.putBoolean(CATALOG_MIGRATED, true).apply()
+            return prefs
+        }
+
         // 列表和详情持有不同实例，共享失效信号。数据始终按完整会话键读取。
         private val revision = mutableIntStateOf(0)
 
@@ -150,7 +194,7 @@ internal class AgentIdentities(
             "${bridge.length}:$bridge:conv:${sessionKey.length}:$sessionKey"
 
         private fun readFromPrefs(
-            prefs: android.content.SharedPreferences,
+            prefs: SharedPreferences,
             bridge: String,
             sessionKey: String,
             tool: String,
@@ -188,7 +232,7 @@ internal class AgentIdentities(
             sid: String,
             tool: String = "",
         ): AgentIdentity? {
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val prefs = preferences(context)
             val session = AvatarSession(tool, convId, sid)
             return readFromPrefs(prefs, bridgeId, session.key, tool, LocalDate.now().toEpochDay())
         }

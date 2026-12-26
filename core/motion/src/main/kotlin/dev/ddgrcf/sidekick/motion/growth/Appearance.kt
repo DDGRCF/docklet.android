@@ -2,12 +2,10 @@ package dev.ddgrcf.sidekick.motion.growth
 
 import dev.ddgrcf.sidekick.motion.PixelCharacter
 import dev.ddgrcf.sidekick.motion.SculptCanvas
-import dev.ddgrcf.sidekick.motion.Sprout
 import kotlin.math.sqrt
 
 /** 在原物种的材质和体形范围内生成个体，保留面罩、瞳孔和识别色的对比。 */
 internal fun PixelCharacter.grown(g: Growth): PixelCharacter {
-    if (id == "sprout") return Sprout.personalize(this, g)
     if (g.steps == 0) return copy(growth = g)
     val colors = paletteArgb.copyOf()
     // 混合型伙伴保留物种原色，只有高占比的方向显著改变主材质。

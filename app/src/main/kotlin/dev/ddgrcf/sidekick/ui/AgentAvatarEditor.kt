@@ -71,7 +71,6 @@ internal fun AgentAvatarEditor(
             g.experience(Activity.entries[code.digitToInt()])
         }
     }
-    val isSprout = PixelStack.character(slot).id == "sprout"
     var showCare by rememberSaveable { mutableStateOf(false) }
     var editProfile by rememberSaveable { mutableStateOf(false) }
     var room by remember { mutableStateOf(false) }
@@ -149,7 +148,7 @@ internal fun AgentAvatarEditor(
                 AvatarShortcut(Icons.Rounded.Home, tr(R.string.avatar_room)) { room = true }
             }
             if (showCare) {
-                GrowthControls(growth, isSprout, preview, { preview = it }) { activity, action ->
+                GrowthControls(growth, preview, { preview = it }) { activity, action ->
                     preview = -1
                     care += activity.ordinal.toString()
                     previewFx.director.mind.learn(activity, SystemClock.uptimeMillis())

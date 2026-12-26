@@ -56,14 +56,14 @@ class DepthTravel {
 }
 
 /** 以路程驱动关节。退步时悬空脚往后摆，回程相位倒放，两脚在整步处落地。 */
-internal fun StackPose.withRetreat(id: String, input: StackInteraction): StackPose {
+internal fun StackPose.withRetreat(body: CompanionBody, input: StackInteraction): StackPose {
     if (input.depth >= 0f || input.clingPaws != 0 || airborne > 0f || travelPhase >= 0f) return this
     val steps = (-input.depth / DepthTravel.STEP).coerceAtMost(2f)
     val phase = steps * PI.toFloat()
     val lift = sin(phase)
     val shift = (1f - cos(phase)) * 0.5f
     val distance = steps * 0.5f
-    return when (Locomotion.of(id)) {
+    return when (body.mode) {
         Locomotion.FLIGHT -> copy(
             pitch = pitch + 0.12f * distance,
             neck = neck - 0.12f * distance,
@@ -76,7 +76,7 @@ internal fun StackPose.withRetreat(id: String, input: StackInteraction): StackPo
             roll = roll + 0.10f * lift,
         )
         Locomotion.GROUND -> {
-            if (id.startsWith("head_") ||
+            if (body.footwork == Footwork.NONE ||
                 rest > 0.5f || abs(stride) + abs(stepLift) > 0.01f) return this
             copy(stride = -0.66f * shift, stepLift = 0.76f * lift,
                 roll = roll + 0.06f * lift)

@@ -61,11 +61,9 @@
     <string name="agent_avatar_spirit_deer">Spirit Deer</string>
     <string name="agent_avatar_nine_tail_fox">Nine-tail Fox</string>
     <string name="agent_avatar_star_jellyfish">Star Jellyfish</string>
-    <string name="agent_avatar_sprout">Sprout</string>
-    <string name="sprout_progress">Growth %1$d · Study for leaves, train for strength, bond for flowers</string>
-    <string name="sprout_study">Study</string>
-    <string name="sprout_train">Train</string>
-    <string name="sprout_bond">Bond</string>
+    <string name="avatar_growth_study">Study</string>
+    <string name="avatar_growth_train">Train</string>
+    <string name="avatar_growth_bond">Bond</string>
     <string name="growth_young">Young</string>
     <string name="growth_growing">Growing</string>
     <string name="growth_mature">Mature</string>

@@ -34,7 +34,9 @@ internal class PhoenixRig(private val c: Canvas, ch: PixelCharacter, private val
     private val ember = ch.paletteArgb[8]
     private val gold = ch.paletteArgb[9]
     private val cream = mix(gold, WHITE_ARGB, 0.68f)
-    private val wine = shade(ember, 0.65f)
+    private val wine = mix(ember, 0xFF4E0F38.toInt(), 0.46f)
+    private val midnight = 0xFF321C49.toInt()
+    private val peacock = 0xFF086F80.toInt()
     private val plumeRows = c.phoenix.plume
     private val rows = c.phoenix.rows
     private val colors = c.phoenix.colors
@@ -123,26 +125,35 @@ internal class PhoenixRig(private val c: Canvas, ch: PixelCharacter, private val
                 wz = (tx * tx + ty * ty) * st * k
             }
             val row = (i % 2) * 3
-            val l = plumeRows[row].set(x + wx, yp + wy, z + wz)
+            // 外翈沿风向收窄，羽尖两侧的缺口错开。背面与正面共用该轮廓。
+            val cut = quill && i in 6..10
+            val near = if (cut && i % 3 == 0) 0.69f else 1f
+            val far = if (cut && i % 3 == 1) 0.63f else 0.92f
+            val l = plumeRows[row].set(x + wx * near, yp + wy * near, z + wz * near)
             val m = plumeRows[row + 1].set(x, yp, z + w * 0.27f)
-            val r = plumeRows[row + 2].set(x - wx, yp - wy, z - wz)
-            val light = mix(root, tip, u * u)
-            val dark = shade(light, 0.64f + 0.27f * u)
+            val r = plumeRows[row + 2].set(x - wx * far, yp - wy * far, z - wz * far)
+            val light = when {
+                !quill -> mix(root, tip, u * u)
+                u < 0.55f -> mix(wine, root, u / 0.55f)
+                else -> mix(root, tip, (u - 0.55f) / 0.45f)
+            }
+            val dark = mix(wine, light, 0.31f + 0.47f * u)
             strip(left, spine, m, l, shadow, color, light, dark)
             strip(spine, right, r, m, color, shadow, dark, light)
-            if (quill && i in 4 until n) {
-                if (i % 2 == 0) {
-                    val barb = mix(light, cream, 0.48f)
-                    for (side in -1..1 step 2) {
-                        val vane = if (side < 0) l else r
-                        c.tri(spine.x, spine.y, spine.z + 0.24f, barb,
-                            spine.x * 0.64f + m.x * 0.36f, spine.y * 0.64f + m.y * 0.36f,
-                            spine.z * 0.64f + m.z * 0.36f + 0.24f, light,
-                            vane.x, vane.y, vane.z + 0.18f, dark, flat = true)
-                    }
+            if (quill && i in 3 until n) {
+                // 羽枝沿曲面从羽轴向后扫，细支与绒支之间保留暗沟。
+                for (side in -1..1 step 2) {
+                    val vane = if (side < 0) l else r
+                    val start = if (side < 0) 0.14f else 0.35f
+                    val barb = mix(light, cream, if (i % 3 == 0) 0.54f else 0.26f)
+                    c.tri(spine.x, spine.y, spine.z, barb,
+                        spine.x + (m.x - spine.x) * start, spine.y + (m.y - spine.y) * start,
+                        spine.z + (m.z - spine.z) * start, light, vane.x, vane.y, vane.z,
+                        if (i % 2 == 0) light else dark, flat = true, zBias = 0.12f)
                 }
-                c.line(spine.x, spine.y, spine.z, m.x, m.y, m.z, 0.86f - 0.5f * (i - 1) / n, 0.86f - 0.5f * u,
-                    mix(light, cream, 0.52f), flat = true)
+                val glint = mix(light, cream, 0.58f)
+                c.line(spine.x, spine.y, spine.z, m.x, m.y, m.z,
+                    0.77f - 0.48f * (i - 1) / n, 0.77f - 0.48f * u, glint, flat = true)
             }
             left = l
             spine = m
@@ -184,6 +195,8 @@ internal class PhoenixRig(private val c: Canvas, ch: PixelCharacter, private val
             val end = rows[4].place(b, s * (u * 5f - rest * 11f), 12f + 9f * sin(3.14f * u), -7f)
             plume(prev, end, 10.5f - u, s * 5.6f, ember, orange, true)
             plume(rows[4].place(prev, 0f, -1f, 4f), rows[5].place(b, 3f * s, 4f, 7f), 8.6f, s * 3.2f, ember, gold)
+            plume(rows[4].place(prev, -s * 3f, 1f, -4f), rows[5].place(b, 8f * s, 6f, -6f), 8.3f, s * 2f,
+                wine, if (i % 2 == 0) gold else orange)
             prev = a
             edge = b
         }
@@ -196,6 +209,9 @@ internal class PhoenixRig(private val c: Canvas, ch: PixelCharacter, private val
             plume(a, end, 10.8f - u * 3.1f, arc, if (i % 2 == 0) ember else red,
                 if (i >= 4) cream else gold, true, wing.twist * u)
             plume(rows[2].place(a, 0f, 0f, 3f), rows[3].along(a, end, 0.52f), 7f, arc * 0.74f, red, gold)
+            val covert = rows[3].along(a, end, 0.41f + 0.08f * u)
+            covert.z -= 4f
+            plume(rows[2].place(a, -s * 2f, -2f, -3.6f), covert, 7.2f - u, arc * 0.53f, wine, orange)
         }
         // 前缘的小覆羽包住肩、肘、腕，肩部与胸羽叠接。
         for (i in 0..5) {
@@ -242,15 +258,20 @@ internal class PhoenixRig(private val c: Canvas, ch: PixelCharacter, private val
             val right = rows[row + 2].place(a, w, 0f, -w * 0.24f)
             strip(l, m, a, left, wine, orange, orange, wine)
             strip(m, r, right, a, gold, red, red, gold)
+            if (i in 3..8) {
+                stroke(m, a, 0.56f, 0.48f, gold, cream)
+                stroke(m, left, 0.44f, 0.19f, orange, red)
+                stroke(m, right, 0.45f, 0.2f, cream, red)
+            }
             l = left
             m = a
             r = right
         }
-        // 羽眼使用 rows[0..13]，两端点保持独立。
-        val end = axis(1f, rows[14])
-        val root = axis(0.74f, rows[15])
+        // 羽眼使用 rows[0..21]，两端点保持独立。
+        val end = axis(1f, rows[22])
+        val root = axis(0.74f, rows[23])
         val drift = side * 5f + sin(rhythm - 5.8f) * 7f
-        val tip = rows[16].place(end, drift, 25f - rank * 2f, -6f)
+        val tip = rows[24].place(end, drift, 25f - rank * 2f, -6f)
         eyeFeather(root, tip, side * 2f)
         if (form.radiance > 0f) c.glowSph(tip.x, tip.y, tip.z, 10f * form.radiance, gold)
     }
@@ -262,40 +283,48 @@ internal class PhoenixRig(private val c: Canvas, ch: PixelCharacter, private val
         val len = sqrt(dx * dx + dy * dy).coerceAtLeast(1f)
         val nx = -dy / len
         val ny = dx / len
-        for (i in 0..6) {
+        // 同一曲面向外依次走过靛色瞳、翠羽、墨线、金圈和绯红的羽缘。
+        for (i in 0..10) {
             rows[i].set(a.x, a.y, a.z)
             colors[i] = red
         }
-        for (i in 1..10) {
-            val u = i / 10f
+        for (i in 1..14) {
+            val u = i / 14f
             val bow = u * (1f - u) * 4f
-            val mid = rows[17].place(a, dx * u + nx * bow * bend, dy * u + ny * bow * bend, (b.z - a.z) * u)
-            val row = (i % 2) * 7
-            val previous = 7 - row
-            val width = (12f - 6f * u) * bow
-            val rim = width * (1f - abs(u - 0.46f) * 2f).coerceIn(0f, 0.78f)
-            val eye = width * (0.52f - abs(u - 0.46f) * 1.85f).coerceAtLeast(0f)
-            for (j in -3..3) {
+            val mid = rows[25].place(a, dx * u + nx * bow * bend, dy * u + ny * bow * bend, (b.z - a.z) * u)
+            val row = (i % 2) * 11
+            val previous = 11 - row
+            val width = (13.8f - 7.2f * u) * bow * (if (i == 9 || i == 11) 0.85f else 1f)
+            val ring = width * (0.86f - abs(u - 0.46f) * 1.68f).coerceAtLeast(0f)
+            val iris = ring * (0.78f - abs(u - 0.46f) * 1.51f).coerceAtLeast(0f)
+            val pupil = iris * (0.58f - abs(u - 0.46f) * 2.77f).coerceAtLeast(0f)
+            for (j in -5..5) {
                 val d = when (abs(j)) {
-                    3 -> width
-                    2 -> rim
-                    1 -> eye
+                    5 -> width
+                    4 -> ring
+                    3 -> ring * 0.86f
+                    2 -> iris
+                    1 -> pupil
                     else -> 0f
                 }
                 val tint = when (abs(j)) {
-                    3 -> mix(ember, red, u)
-                    2 -> mix(orange, cream, u)
-                    1 -> if (eye > 0f) 0xFF076B71.toInt() else gold
-                    else -> if (eye > 0f) MINT_ARGB else orange
+                    5 -> mix(wine, red, u)
+                    4 -> mix(gold, cream, u)
+                    3 -> peacock
+                    2 -> if (iris > 0f) MINT_ARGB else gold
+                    1 -> if (pupil > 0f) peacock else if (iris > 0f) MINT_ARGB else orange
+                    else -> if (pupil > 0f) midnight else cream
                 }
                 val sign = if (j < 0) -1f else 1f
-                val k = j + 3
+                val k = j + 5
                 val lo = row + k
                 val hi = previous + k
-                val p = rows[lo].place(mid, nx * d * sign, ny * d * sign, (width - d) * 0.24f)
+                val p = rows[lo].place(mid, nx * d * sign, ny * d * sign, (width - d) * 0.31f)
                 colors[lo] = tint
                 if (k > 0) strip(rows[hi - 1], rows[hi], p, rows[lo - 1],
                     colors[hi - 1], colors[hi], tint, colors[lo - 1])
+                if (j == 0 && i == 6) c.sph(p.x - 0.9f, p.y, p.z + 0.33f,
+                    0.84f, cream, flat = true, outlineTag = false)
             }
         }
     }
@@ -308,7 +337,7 @@ internal class PhoenixRig(private val c: Canvas, ch: PixelCharacter, private val
             colors[i] = orange
         }
         var previous = 0
-        fun ring(center: Vec3, width: Float, depth: Float, back: Int, front: Int) {
+        fun ring(center: Vec3, width: Float, depth: Float, back: Int, front: Int, feathers: Float = 0f) {
             val row = n - previous
             for (i in 0 until n) {
                 val z = cosRing[i]
@@ -319,6 +348,22 @@ internal class PhoenixRig(private val c: Canvas, ch: PixelCharacter, private val
             for (i in 0 until n) {
                 strip(rows[previous + last], rows[previous + i], rows[row + i], rows[row + last],
                     colors[previous + last], colors[previous + i], colors[row + i], colors[row + last])
+                // 毛领底端依附下一个截面，俯冲时不会脱离脖颈。后颈羽长，喉部覆羽短。
+                if (feathers > 0f) {
+                    val a = rows[previous + i]
+                    val b = rows[row + i]
+                    val nx = sinRing[i]
+                    val nz = cosRing[i]
+                    val length = feathers * (1.14f - 0.23f * nz + 0.11f * (i % 2))
+                    val dx = (b.x - a.x) * length
+                    val dy = (b.y - a.y) * length
+                    val dz = (b.z - a.z) * length
+                    val warm = 0.5f + 0.5f * nz
+                    c.furLock(a.x, a.y, a.z,
+                        a.x + dx + 1.6f * nx, a.y + dy, a.z + dz + 1.66f * nz,
+                        nx, 0f, nz, 3f + 0.91f * warm, mix(wine, orange, warm),
+                        mix(red, cream, warm * warm), i)
+                }
                 last = i
             }
             previous = row
@@ -329,10 +374,10 @@ internal class PhoenixRig(private val c: Canvas, ch: PixelCharacter, private val
         ring(head.offset(0f, -6f, 0f), 14.5f, 13.6f, ember, red)
         ring(head, 16f, 14.4f, ember, red)
         ring(head.offset(0f, 5f, 0f), 14.5f, 13.6f, ember, red)
-        ring(throat, 11.6f, 11.6f, wine, orange)
-        ring(throat + (shoulder - throat) * 0.36f + Vec3(-5.5f, 0f, 0f), 9f, 10f, ember, gold)
-        ring(throat + (shoulder - throat) * 0.74f + Vec3(-3f, 0f, 0f), 12.3f, 13.6f, ember, orange)
-        ring(shoulder, 17f, 16.6f, ember, orange)
+        ring(throat, 11.6f, 11.6f, wine, orange, 1.48f)
+        ring(throat + (shoulder - throat) * 0.36f + Vec3(-5.5f, 0f, 0f), 9f, 10f, ember, gold, 1.21f)
+        ring(throat + (shoulder - throat) * 0.74f + Vec3(-3f, 0f, 0f), 12.3f, 13.6f, ember, orange, 1.04f)
+        ring(shoulder, 17f, 16.6f, ember, orange, 1.11f)
         ring(Vec3(0f, y + 4f, 2f), 19f, 18f, wine, red)
         ring(Vec3(0f, y + 14f, -2f), 16f, 16f, wine, red)
         ring(Vec3(0f, y + 23f, -7f), 11f, 10f, wine, ember)
@@ -360,7 +405,11 @@ internal class PhoenixRig(private val c: Canvas, ch: PixelCharacter, private val
             val foot = ankle.offset(s * 2f, 5f + rest * 3f, 5f)
             stroke(a, ankle, 3.2f, 1.7f, ember, GOLD_ARGB)
             stroke(ankle, foot, 1.9f, 1.4f, GOLD_ARGB)
-            stroke(foot, foot.offset(-s * 3f, 4f, 3f), 1.6f, 0.55f, GOLD_ARGB, wine)
+            for (digit in -1..1) {
+                val claw = rows[0].place(foot, digit * (2.92f - 1.1f * tuck), 2.1f, 3.9f - abs(digit))
+                stroke(foot, claw, 1.26f, 0.87f, GOLD_ARGB, orange)
+                stroke(claw, rows[1].place(claw, digit * 0.51f, 2.11f, -0.5f), 0.87f, 0.14f, wine, midnight)
+            }
             c.anchors.place(c, if (s < 0f) "footL" else "footR", foot.x, foot.y, foot.z)
         }
         plume(Vec3(0f, y - 15f, 23f), Vec3(0f, y + 15f, 17f), 7.4f, 0f, cream, orange)
@@ -385,23 +434,39 @@ internal class PhoenixRig(private val c: Canvas, ch: PixelCharacter, private val
         for (i in 0..2) {
             val flex = sin(t * 4.2f - i * 0.82f) * 3.8f + motion.lift * 3f + pose.earLag * 7f
             val a = local(-1f, -7f + i, 0f)
-            val spread = (i - 1) * (13f + form.reach * 3f)
+            val spread = (i - 1) * (18f + form.reach * 3f)
             val tip = local(-30f - i * 8f - form.reach * 15f,
-                -36f - 9f * form.crest + abs(i - 1) * 9f + flex + rest * 10f, spread - 7f * motion.steering)
+                -40f - 7f * form.crest + abs(i - 1) * 11f + flex + rest * 10f, spread - 7f * motion.steering)
             if (form.radiance > 0f) c.glowSph(tip.x, tip.y, tip.z, 8f * form.radiance, gold)
             plume(a, tip, 6.5f - i * 0.6f, 6f - i, if (i == 1) red else orange,
                 if (i == 0) cream else gold, true)
         }
         // 上下喙在同一颌关节开合，钩尖固定在上喙。
         val open = if (pose.surprisedMouth || pose.mood == "sing") 5f else pose.excitement * 2f
-        stroke(local(11f, 3f, 0f), local(24f, 5f + open, 0f), 4.8f, 1.6f, ember, orange)
-        stroke(local(11f, 0f, 0f), local(25f, 1.5f, 0f), 5.3f, 3f, gold, GOLD_ARGB)
-        stroke(local(25f, 1.5f, 0f), local(29f, 7f, 0f), 3f, 0.7f, GOLD_ARGB, orange)
+        val beakRoot = local(11f, -3f, 0f)
+        val beakTop = local(21f, -2.3f, 0f)
+        val hook = local(28f, 7f, 0f)
+        val lower = local(24f, 4.5f + open, 0f)
+        stroke(local(11f, 4.5f, 0f), lower, 3.6f, 1.2f, wine, orange)
         for (side in -1..1 step 2) {
             val s = side.toFloat()
             fun cheek(x: Float, y: Float, z: Float) = local(x, y, z * s)
-            plume(cheek(9f, -6f, 10f), cheek(-19f, -13f, 10f), 5f, 2.8f, gold, orange)
-            plume(cheek(7f, 4.5f, 12f), cheek(-18f, 8f, 11f), 4f, -2.5f, gold, ember)
+            val hinge = cheek(11f, 3.5f, 6.7f)
+            val edge = cheek(23f, 2.8f, 3.2f)
+            c.polished {
+                strip(beakRoot, hinge, edge, beakTop, gold, orange, GOLD_ARGB, cream)
+                tri(beakTop.x, beakTop.y, beakTop.z, cream, edge.x, edge.y, edge.z, GOLD_ARGB,
+                    hook.x, hook.y, hook.z, wine)
+            }
+            stroke(hinge, edge, 0.76f, 0.44f, wine, ember)
+            stroke(cheek(15f, 0f, 4.6f), cheek(17f, 0f, 4.1f), 0.74f, 0.43f, wine)
+            for (i in 0..2) {
+                val top = cheek(8f, 1f + i * 2f, 11f)
+                val end = cheek(-13f - 3f * i, -9f + i * 8f, 25f - 4f * i)
+                plume(top, end, 3.9f - 0.53f * i, -2.6f * s, wine, if (i == 2) gold else orange)
+            }
+            plume(cheek(10f, -6f, 8f), cheek(-14f, -15f, 22f), 4.2f, 2.6f * s, gold, orange)
+            plume(cheek(9f, 3.5f, 11f), cheek(-18f, 7f, 14f), 3f, -2.5f, gold, ember)
             // 瞳孔、虹膜和眼眶共用头骨曲面。转到侧面时远眼渐窄，背面由头骨自己遮挡。
             fun eye(u: Float, v: Float, height: Float = 0f, out: Vec3 = Vec3()): Vec3 {
                 val f = 11.5f + 0.66f * u
@@ -432,14 +497,18 @@ internal class PhoenixRig(private val c: Canvas, ch: PixelCharacter, private val
                 stroke(eye(-4.8f, -1.2f), e, 0.8f, 1.4f, PUPIL_DARK_ARGB)
                 stroke(e, eye(4.8f, -1.2f), 1.4f, 0.8f, PUPIL_DARK_ARGB)
             } else {
-                val height = 5.1f - pose.focus * 0.82f
+                val height = 4.92f - pose.focus * 0.82f
                 val gx = 0.5f - s * pose.gazeX.coerceIn(-1.4f, 1.4f) * 0.74f
                 val gy = -pose.gazeZ.coerceIn(-1.4f, 1.4f) * 0.42f
-                oval(0f, 0f, 6.6f, height, 0f, PUPIL_DARK_ARGB)
+                stroke(eye(-8.9f, -4.1f), eye(-1f, -1.6f), 0.36f, 2.8f, midnight)
+                oval(0f, 0f, 7.2f, height, 0f, PUPIL_DARK_ARGB)
                 val hue = if (pose.loveEyes) SculptCanvas.HEART_ARGB else GOLD_ARGB
-                oval(gx, gy, 4.4f, height * 0.79f, 0.28f, hue)
-                oval(gx, gy, 3.1f, height * 0.6f, 0.54f, PUPIL_DARK_ARGB)
+                oval(gx, gy, 5.1f, height * 0.86f, 0.28f, orange)
+                oval(gx, gy + 0.8f, 4.45f, height * 0.70f, 0.46f, hue)
+                oval(gx, gy, 3.25f, height * 0.59f, 0.67f, PUPIL_DARK_ARGB)
                 oval(gx + 0.9f * s, gy - 1.15f, 1.38f, 1.38f, 0.77f, WHITE_ARGB)
+                oval(gx - 1.87f * s, gy + 1.26f, 0.69f, 0.76f, 0.82f, cream)
+                stroke(eye(-6f, -6.4f), eye(5.9f, -4.25f), 1.65f, 0.77f, cream, gold)
                 if (pose.angryEyes) stroke(eye(-5f, -4.8f), eye(5f, -1.6f), 1f, 1.4f, wine)
             }
             if (pose.cryEyes) {
@@ -447,6 +516,8 @@ internal class PhoenixRig(private val c: Canvas, ch: PixelCharacter, private val
                 c.sph(tear.x, tear.y, tear.z, 2.4f, SculptCanvas.SKY_ARGB)
             }
         }
+        stroke(beakRoot, beakTop, 1.6f, 1.25f, orange, cream)
+        stroke(beakTop, hook, 1.32f, 0.24f, cream, ember)
         c.breath(pose, mouth.x, mouth.y, mouth.z, front.x, front.y, front.z)
     }
 }

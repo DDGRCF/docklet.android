@@ -3,18 +3,38 @@ package dev.ddgrcf.sidekick.groups
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.Dp
 import dev.ddgrcf.sidekick.proto.v1.AgentGroup
+import dev.ddgrcf.sidekick.proto.v1.AgentGroupSession
+
+/** 区分历史快照、群封面和当前发言，宿主按位置选择动作和绘制频率。 */
+enum class GroupPortraitSlot { STILL, COVER, MESSAGE }
 
 /** 头像和伙伴状态由宿主在本机维护。群组协议只使用原始工具 ID。 */
-interface GroupAvatars {
-    @Composable fun MemberEditor(room: AgentGroup, active: Set<String>)
-    @Composable fun Portrait(group: String, tool: String, size: Dp, edit: Boolean = false)
-    fun name(group: String, tool: String): String
-    fun typing(group: String, tools: List<String>, delta: Int, text: String, cursor: Int)
-    fun sent(group: String, tools: List<String>, text: String)
+interface GroupFaces {
+    @Composable fun MemberEditor(room: AgentGroup, active: Set<String>, states: Map<String, String> = emptyMap())
+    @Composable fun Portrait(
+        room: AgentGroup, tool: String, size: Dp, edit: Boolean = false,
+        slot: GroupPortraitSlot = GroupPortraitSlot.STILL, state: String = "idle",
+    )
+    @Composable fun SessionPortrait(session: AgentGroupSession, size: Dp)
+    fun name(room: AgentGroup, tool: String): String
+}
+
+/** 建群和管理时的本机草稿，仅在工作站确认成员设置后提交。 */
+interface GroupAvatarDraft : GroupFaces {
+    fun commit(room: AgentGroup)
+}
+
+interface GroupAvatars : GroupFaces {
+    @Composable fun ReplyPortrait(room: AgentGroup, tool: String, live: Boolean, state: String = "idle")
+    @Composable fun ListeningPortraits(room: AgentGroup, topic: Long, tools: List<String>)
+    fun draft(): GroupAvatarDraft
+    fun typing(room: AgentGroup, tools: List<String>, delta: Int, text: String, cursor: Int)
+    fun submitting(room: AgentGroup, tools: List<String>, requestId: String)
+    fun sent(room: AgentGroup, tools: List<String>, text: String)
     fun forget(group: String, tools: List<String>)
 }
 
-/** 只标记实际在回答的成员。最先回复的人可以看完其他发言再接话。 */
+/** 只标记实际在回答的成员。新版由服务端给出当前发言者，旧版从消息推断。 */
 fun AgentGroup.activeMembers(): Set<String> {
     if (run_id.isBlank()) return emptySet()
     if (speakers.isNotEmpty()) return speakers.filterTo(linkedSetOf()) { it in members }
@@ -32,3 +52,8 @@ fun AgentGroup.activeMembers(): Set<String> {
         turn.any { it.author == tool && (it.kind == stage || (stage != "summary" && it.kind == "error")) }
     }.toSet()
 }
+
+/** 每人只保留一个活动位置。正在发言时，角色移到消息末尾的输入状态行。 */
+internal fun AgentGroup.livePortraits(active: Set<String>) = posts.asSequence()
+    .filter { it.author in members && it.author !in active }
+    .associate { it.author to it.seq }

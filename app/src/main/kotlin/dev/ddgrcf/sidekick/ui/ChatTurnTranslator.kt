@@ -6,6 +6,9 @@ import dev.ddgrcf.sidekick.i18n.tr
 import dev.ddgrcf.sidekick.core.store.MessageEntity
 import dev.ddgrcf.sidekick.data.ToolActivityKind
 import dev.ddgrcf.sidekick.data.UiPart
+import dev.ddgrcf.sidekick.data.GroupTaskInput
+import dev.ddgrcf.sidekick.data.groupTaskInput
+import dev.ddgrcf.sidekick.data.publicReply
 import dev.ddgrcf.sidekick.data.classifyToolKind
 import dev.ddgrcf.sidekick.data.extractStringArg
 import dev.ddgrcf.sidekick.data.extractToolTarget
@@ -103,6 +106,7 @@ sealed interface ChatTurn {
         val textParts: List<UiPart.Text>,
         val mediaParts: List<UiPart.Media>,
         override val lastSeq: Long = seq,
+        val groupInput: GroupTaskInput? = null,
     ) : ChatTurn
 
     data class Assistant(
@@ -161,7 +165,9 @@ private val harnessBlockRegex = Regex(
 
 private val userRequestRegex = Regex("""<USER_REQUEST>\s*([\s\S]*?)\s*</USER_REQUEST>""", setOf(RegexOption.IGNORE_CASE))
 
-fun cleanUserPromptText(raw: String): String {
+fun cleanUserPromptText(raw: String): String = groupTaskInput(raw)?.body ?: cleanOrdinaryPrompt(raw)
+
+private fun cleanOrdinaryPrompt(raw: String): String {
     var s = raw.trim()
     if (s.isEmpty()) return ""
     val match = userRequestRegex.find(s)
@@ -183,8 +189,27 @@ fun groupMessagesIntoChatTurns(
     decodeParts: (String) -> List<UiPart>,
 ): List<ChatTurn> = finalizeTurns(rawTurns(messages, decodeParts))
 
-private fun finalizeTurns(turns: List<ChatTurn>) =
-    settleStaleCompactionEvents(stitchToolResultsAcrossTurns(turns))
+private fun finalizeTurns(turns: List<ChatTurn>): List<ChatTurn> {
+    val merged = settleStaleCompactionEvents(stitchToolResultsAcrossTurns(turns))
+    // 在拼接增量缓存后再判断，避免跨页的普通 NO_REPLY 被当成接话控制标记。
+    if (merged.none { it is ChatTurn.User && it.groupInput != null }) return merged
+    return merged.mapIndexedNotNull { index, turn ->
+        if (turn !is ChatTurn.Assistant) return@mapIndexedNotNull turn
+        val input = (merged.getOrNull(index - 1) as? ChatTurn.User)?.groupInput ?: return@mapIndexedNotNull turn
+        val last = turn.textBlocks.lastOrNull() ?: return@mapIndexedNotNull turn
+        val visible = input.publicReply(last)
+        if (visible == last) return@mapIndexedNotNull turn
+        val at = turn.timeline.indexOfLast { it is TurnWorkStep.Prose && it.text == last }
+        if (at < 0) return@mapIndexedNotNull turn
+        val steps = turn.timeline.toMutableList()
+        val text = turn.textBlocks.dropLast(1).toMutableList()
+        if (visible.isEmpty()) steps.removeAt(at) else {
+            steps[at] = TurnWorkStep.Prose(visible)
+            text.add(visible)
+        }
+        if (steps.isEmpty()) null else turn.copy(textBlocks = text, timeline = steps)
+    }
+}
 
 // Owned by one collector. Only cache at boundaries where flushAssistant has reset
 // all pending state. Late results and compaction still reconcile across the boundary.
@@ -410,10 +435,12 @@ private fun rawTurns(
         if (role == "ROLE_USER") {
             awaitingNativeCompaction = false
             hiddenCompactionId = null
-            val cleanedTexts = parts.filterIsInstance<UiPart.Text>()
-                .mapNotNull { tp ->
-                    val cleaned = cleanUserPromptText(tp.text)
-                    if (cleaned.isNotEmpty()) UiPart.Text(cleaned) else null
+            val groupInput = if (parts.all { it is UiPart.Text || it is UiPart.Media })
+                parts.filterIsInstance<UiPart.Text>().singleOrNull()?.let { groupTaskInput(it.text) }
+            else null
+            val cleanedTexts = if (groupInput != null) listOf(UiPart.Text(groupInput.body))
+                else parts.filterIsInstance<UiPart.Text>().mapNotNull { tp ->
+                    cleanOrdinaryPrompt(tp.text).takeIf { it.isNotEmpty() }?.let { UiPart.Text(it) }
                 }
             val media = parts.filterIsInstance<UiPart.Media>()
             if (cleanedTexts.isEmpty() && media.isEmpty()) {
@@ -428,6 +455,7 @@ private fun rawTurns(
                 key = "user-${msg.seq}",
                 seq = msg.seq,
                 textParts = cleanedTexts,
+                groupInput = groupInput,
                 mediaParts = media,
             )
             onBoundary(index + 1, turns.size)

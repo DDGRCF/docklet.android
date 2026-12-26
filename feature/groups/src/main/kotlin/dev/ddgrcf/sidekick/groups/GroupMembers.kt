@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -13,18 +14,45 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource as tr
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.ddgrcf.sidekick.proto.v1.AgentGroup
 import dev.ddgrcf.sidekick.proto.v1.AgentGroupMember
+import dev.ddgrcf.sidekick.proto.v1.AgentGroupName
 import dev.ddgrcf.sidekick.proto.v1.AgentGroupSession
 
-internal fun AgentGroup.memberName(avatars: GroupAvatars, tool: String) =
-    profiles.firstOrNull { it.tool == tool }?.name?.takeIf(String::isNotBlank) ?: avatars.name(id, tool)
+internal fun AgentGroup.memberName(avatars: GroupFaces, tool: String) =
+    profiles.firstOrNull { it.tool == tool }?.name?.takeIf(String::isNotBlank) ?: avatars.name(this, tool)
 
-internal fun AgentGroupMember.sessionIn(sessions: List<AgentGroupSession>) = sessions.firstOrNull {
-    it.tool == tool && it.session_id == session_id && it.conversation_id == conversation_id
+/** 只传这个群实际显示的名字。头像、简介、原会话标题和其他本机联系人都不进名单。 */
+internal fun AgentGroup.displayNames(avatars: GroupFaces): List<AgentGroupName> = members.mapNotNull { tool ->
+    val name = memberName(avatars, tool).trim()
+    if (name.isEmpty() || name.equals(tool, true) || name.toByteArray().size > 96 || name.any { it.isISOControl() }) null
+    else AgentGroupName(tool = tool, name = name)
 }
+
+/** 仅供界面的显式 @ 链接和选人使用。重名不猜，普通语句的称呼和分工交给模型。 */
+internal fun uniqueMentionNames(names: Map<String, String>): Map<String, String> = buildMap {
+    for ((tool, name) in names) {
+        if (name.isBlank() || name.lowercase() in names || names.values.count { it.equals(name, true) } != 1) continue
+        put(name, tool)
+    }
+}
+
+internal fun AgentGroup.mentionAliases(avatars: GroupFaces) =
+    uniqueMentionNames(members.associateWith { memberName(avatars, it) })
+
+internal fun AgentGroupMember.matches(session: AgentGroupSession) =
+    session_id.isNotBlank() && conversation_id.isNotBlank() && !conversation_id.startsWith("_pending_") &&
+        session.tool == tool && session.session_id == session_id && session.conversation_id == conversation_id
+
+internal fun AgentGroupMember.sessionIn(sessions: List<AgentGroupSession>) = sessions.firstOrNull { matches(it) }
+
+internal fun AgentGroupMember.link(session: AgentGroupSession) =
+    copy(session_id = session.session_id, conversation_id = session.conversation_id, automatic = false, model = "")
+
+internal fun AgentGroupMember.unlink() = copy(session_id = "", conversation_id = "", automatic = false)
 
 @Composable
 internal fun sessionState(state: String) = tr(when (state) {
@@ -36,11 +64,17 @@ internal fun sessionState(state: String) = tr(when (state) {
 
 @Composable
 internal fun memberError(error: String) = tr(when (error) {
+    "member_unavailable" -> R.string.group_member_unavailable
+    "profile_rejected" -> R.string.group_profile_rejected
+    "session_start" -> R.string.group_start_error
+    "session_workspace" -> R.string.group_workspace_error
+    "session_model" -> R.string.group_model_error
     "session_missing" -> R.string.group_member_missing
     "session_busy" -> R.string.group_member_busy
     "session_changed" -> R.string.group_member_changed
     "session_timeout" -> R.string.group_member_timeout
     "session_input", "session_incomplete" -> R.string.group_member_failed
+    "history_invalid", "history_repeated", "history_limit" -> R.string.group_history_error
     "input_limit" -> R.string.group_member_input_limit
     "timeout" -> R.string.group_timeout
     else -> R.string.group_error
@@ -52,17 +86,18 @@ private val alias = Regex("""[\p{L}\p{N}_-]*""")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MemberSettings(
-    group: String,
+    room: AgentGroup,
     original: AgentGroupMember,
     profiles: List<AgentGroupMember>,
     sessions: List<AgentGroupSession>,
-    avatars: GroupAvatars,
+    avatars: GroupFaces,
     openSession: (AgentGroupSession) -> Unit,
     dismiss: () -> Unit,
     apply: (AgentGroupMember) -> Unit,
 ) {
     val tool = original.tool
     var profile by remember(original) { mutableStateOf(original) }
+    val preview = room.copy(profiles = room.profiles.filterNot { it.tool == tool } + profile)
     val linked = profile.session_id.isNotEmpty()
     val candidates = sessions.filter { it.tool == tool }
     val session = profile.sessionIn(candidates)
@@ -71,7 +106,7 @@ internal fun MemberSettings(
     val validName = alias.matches(name) && name.toByteArray().size <= 48 &&
         (name.isBlank() || (profiles.none { it.tool != tool && it.name.equals(name, true) } &&
             (name.equals(tool, true) || name.lowercase() !in listOf("human", "pi", "codex", "claude"))))
-    val validRole = profile.role.trim().toByteArray().size <= 512 && profile.role.none { it.isISOControl() }
+    val validRole = validGroupRole(profile.role)
     val validModel = linked || profile.model.isBlank() || modelId.matches(profile.model.trim())
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(12.dp)
@@ -82,7 +117,7 @@ internal fun MemberSettings(
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    avatars.Portrait(group, tool, 48.dp)
+                    avatars.Portrait(preview, tool, 48.dp)
                     Column {
                         Text(agentName(tool), style = MaterialTheme.typography.titleLarge)
                         Text(tr(R.string.group_member_title), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
@@ -90,12 +125,11 @@ internal fun MemberSettings(
                 }
                 OutlinedTextField(profile.name, { profile = profile.copy(name = it) }, Modifier.fillMaxWidth(),
                     singleLine = true, shape = shape, label = { Text(tr(R.string.group_member_name)) },
-                    placeholder = { Text(avatars.name(group, tool)) }, isError = !validName)
+                    placeholder = { Text(avatars.name(preview, tool)) }, isError = !validName)
                 if (!validName) Text(tr(R.string.group_member_alias_error), color = colors.error, style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(profile.role, { profile = profile.copy(role = it) }, Modifier.fillMaxWidth(),
-                    singleLine = true, shape = shape, label = { Text(tr(R.string.group_member_role)) }, isError = !validRole)
-                Text(if (validRole) tr(R.string.group_member_assign_hint, agentName(tool)) else tr(R.string.group_member_role_error),
-                    style = MaterialTheme.typography.bodySmall, color = if (validRole) colors.onSurfaceVariant else colors.error)
+                RoleField(profile.role) { profile = profile.copy(role = it) }
+                if (validRole) Text(tr(R.string.group_member_assign_hint, agentName(tool)),
+                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 if (!linked) {
                     OutlinedTextField(profile.model, { profile = profile.copy(model = it) }, Modifier.fillMaxWidth(),
                         singleLine = true, shape = shape, label = { Text(tr(R.string.group_member_model)) },
@@ -117,10 +151,10 @@ internal fun MemberSettings(
                 if (linked) {
                     if (session == null) Text(tr(R.string.group_member_missing), color = colors.error)
                     else {
-                        SessionChoice(session, tr(R.string.group_member_enter)) { openSession(session) }
+                        SessionChoice(session, avatars, tr(R.string.group_member_enter)) { openSession(session) }
                         Text(tr(R.string.group_member_bound_hint), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     }
-                    TextButton({ profile = profile.copy(session_id = "", conversation_id = "") }) {
+                    TextButton({ profile = profile.unlink().copy(model = original.model) }) {
                         Text(tr(R.string.group_member_unlink))
                     }
                 } else if (candidates.isEmpty()) {
@@ -128,8 +162,8 @@ internal fun MemberSettings(
                 } else {
                     Text(tr(R.string.group_member_link_hint), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     candidates.forEach { item ->
-                        SessionChoice(item, tr(R.string.group_member_link_to, item.title.ifEmpty { agentName(tool) })) {
-                            profile = profile.copy(session_id = item.session_id, conversation_id = item.conversation_id)
+                        SessionChoice(item, avatars, tr(R.string.group_member_link_to, item.title.ifEmpty { agentName(tool) })) {
+                            profile = profile.link(item)
                         }
                     }
                 }
@@ -138,7 +172,7 @@ internal fun MemberSettings(
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(dismiss, shape = shape, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr(R.string.group_dismiss)) }
-                Button({ apply(profile.copy(name = name, role = profile.role.trim(), model = if (linked) "" else profile.model.trim())) },
+                Button({ apply(profile.copy(name = name, role = profile.role.trim(), model = if (linked && !profile.automatic) "" else profile.model.trim())) },
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = shape, enabled = validName && validRole && validModel) {
                     Text(tr(R.string.group_member_apply))
                 }
@@ -148,19 +182,34 @@ internal fun MemberSettings(
 }
 
 @Composable
-private fun SessionChoice(session: AgentGroupSession, action: String, select: () -> Unit) {
-    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Row(Modifier.fillMaxWidth().clickable(onClickLabel = action, onClick = select).padding(14.dp),
+internal fun SessionChoice(
+    session: AgentGroupSession,
+    avatars: GroupFaces,
+    action: String? = null,
+    selected: Boolean? = null,
+    select: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val interaction = if (selected == null) Modifier.clickable(onClickLabel = action, onClick = select)
+        else Modifier.toggleable(value = selected, role = Role.Checkbox) { select() }
+    Surface(shape = RoundedCornerShape(12.dp),
+        color = if (selected == true) colors.primary.copy(alpha = 0.11f) else colors.surfaceContainerLow) {
+        Row(Modifier.fillMaxWidth().then(interaction).padding(horizontal = 12.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Forum, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            avatars.SessionPortrait(session, 40.dp)
             Column(Modifier.weight(1f)) {
                 Text(session.title.ifBlank { agentName(session.tool) }, style = MaterialTheme.typography.titleSmall,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOf(sessionState(session.state), session.model).filter { it.isNotBlank() }.joinToString(" · "),
+                Text(listOf(agentName(session.tool), sessionState(session.state), session.model)
+                    .filter { it.isNotBlank() }.joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (session.cwd.isNotBlank()) Text(session.cwd, style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.StartEllipsis)
             }
-            Icon(Icons.Rounded.ChevronRight, action, Modifier.size(20.dp))
+            if (selected == null) Icon(Icons.Rounded.ChevronRight, action, Modifier.size(20.dp))
+            else Icon(if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                null, modifier = Modifier.size(22.dp), tint = if (selected) colors.primary else colors.outline)
         }
     }
 }

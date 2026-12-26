@@ -139,7 +139,7 @@ class ModelPreview {
         const val SIZE = PixelStack.RESOLUTION
         fun hasJoints(id: String) = when (id) {
             "head_bot", "head_tv", "head_kitty", "head_shiba", "robot", "lion", "cat",
-            "dog", "bunny", "fox", "tiger", "spirit_deer", "nine_tail_fox", "cube_tv", "sprout" -> true
+            "dog", "bunny", "fox", "tiger", "spirit_deer", "nine_tail_fox", "cube_tv" -> true
             else -> false
         }
     }

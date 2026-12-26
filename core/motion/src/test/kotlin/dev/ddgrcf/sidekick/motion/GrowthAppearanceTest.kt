@@ -4,8 +4,8 @@ import dev.ddgrcf.sidekick.motion.growth.Activity
 import dev.ddgrcf.sidekick.motion.growth.Growth
 import kotlin.test.*
 
-class SproutTest {
-    private val slot = PixelStack.characters.indexOfFirst { it.id == "sprout" }
+class GrowthAppearanceTest {
+    private val slot = PixelStack.characters.indexOfFirst { it.id == "cat" }
 
     @Test fun habitsAreBoundedAndReversible() {
         var g = Growth(85)
@@ -29,6 +29,7 @@ class SproutTest {
             var g = base
             repeat(35) { g = g.experience(action) }
             val grown = frame(g)
+            if (action == Activity.TRAIN) assertFalse(grown.contentEquals(frame(g.copy(seed = 300))))
             assertTrue(before.indices.count { (before[it] == 0) != (grown[it] == 0) } > 60, action.name)
             for (angle in 0..15) {
                 val rotated = frame(g, angle * 0.3926991f)
@@ -37,6 +38,5 @@ class SproutTest {
             }
         }
         assertContentEquals(before, frame(base))
-        assertFalse(before.contentEquals(frame(Growth(300))))
     }
 }

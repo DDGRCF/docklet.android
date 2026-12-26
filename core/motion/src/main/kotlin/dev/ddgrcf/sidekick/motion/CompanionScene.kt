@@ -26,14 +26,7 @@ data class SceneRelease(val action: SceneAction, val seconds: Float, val intensi
 
 data class SceneProfile(val actions: List<SceneAction>)
 
-fun sceneProfile(id: String): SceneProfile = when (id) {
-    "spirit_deer" -> SceneProfile(listOf(SceneAction.GRAZE, SceneAction.LOOKOUT, SceneAction.FORAGE))
-    "azure_dragon", "frost_dragon", "phoenix" -> SceneProfile(listOf(SceneAction.GLIDE, SceneAction.BANK))
-    "ember_dragon", "storm_dragon" -> SceneProfile(listOf(SceneAction.BANK, SceneAction.GLIDE))
-    "koi_fish" -> SceneProfile(listOf(SceneAction.SWIM, SceneAction.DIVE))
-    "star_jellyfish" -> SceneProfile(listOf(SceneAction.DIVE, SceneAction.SWIM))
-    else -> characterProfile(id)
-}
+fun sceneProfile(id: String): SceneProfile = CompanionBody.requireBody(id).profile
 
 /** 不可变的一帧。动作时间在切换时归零，身体时钟连续前进，朝向和俯仰单位为弧度。 */
 data class SceneFrame(
@@ -54,11 +47,11 @@ data class SceneFrame(
 )
 
 /** 每位伙伴一份记忆。短暂交互不重放上一个片段，离开太久只选择下一段。 */
-class CompanionScene(private val id: String, seed: Int = Random.nextInt()) {
-    private val facing = CompanionFacing(seed, Locomotion.of(id))
+class CompanionScene(id: String, seed: Int = Random.nextInt()) {
+    private val body = CompanionBody.requireBody(id)
+    private val facing = CompanionFacing(seed, body.mode)
     private val turn = facing.motion
-    private val front = frontYaw(id)
-    private val profile = sceneProfile(id)
+    private val profile = body.profile
     private var previous: CompanionState? = null
     private var outgoing: SceneRelease? = null
     private var releasedAt = 0L
@@ -109,11 +102,14 @@ class CompanionScene(private val id: String, seed: Int = Random.nextInt()) {
         val easeOut = smooth((duration - age) / 1000f)
         val weight = if (action == SceneAction.NONE) 0f else easeIn * easeOut
         val seconds = age * 0.001f
-        val aim = sceneCamera(id, action, weight, seconds)
+        val aim = body.viewAngle(action)
+        val pan = if (action == SceneAction.REST) 0f else 0.055f * sin(seconds * 1.35f)
+        val hoofed = body.footwork == Footwork.HOOVES
+        val range = if (hoofed) 0.10f else 0.31f
         val k = if (resume) 1f else 1f - kotlin.math.exp(-gap / 320f)
-        yaw += (aim.first - yaw) * k
-        val elevation = if (id == "spirit_deer") -0.14f * abs(cos(turn.angle)) else 0f
-        pitch += (aim.second + elevation - pitch) * k
+        yaw += ((aim.yaw + pan) * range * weight - yaw) * k
+        val elevation = if (hoofed) -0.14f * abs(cos(turn.angle)) else 0f
+        pitch += (aim.pitch * weight + elevation - pitch) * k
         // 连续到达的审批、提问和工作信号不重置收势时间。
         val elapsed = now - releasedAt
         if (elapsed >= 320) outgoing = null
@@ -121,7 +117,7 @@ class CompanionScene(private val id: String, seed: Int = Random.nextInt()) {
         return SceneFrame(
             action, weight, seconds, input.state,
             clock = ((now + actor.temperament.offsetMs) % 86_400_000L) * 0.001f,
-            yaw = front + turn.angle + yaw, pitch = pitch, facing = turn.angle,
+            yaw = body.frontYaw + turn.angle + yaw, pitch = pitch, facing = turn.angle,
             turning = turn.turning, release = release,
             turnTravel = turn.turnTravel, turnLag = turn.turnLag, turnBank = turn.turnBank,
         ).also { previousFrame = it }
@@ -134,28 +130,22 @@ class CompanionScene(private val id: String, seed: Int = Random.nextInt()) {
 }
 
 /** 动作只补充小幅偏转与俯仰，身体朝向独立选择。 */
-private fun sceneCamera(id: String, action: SceneAction, weight: Float, seconds: Float): Pair<Float, Float> {
-    val bank = action == SceneAction.BANK || action == SceneAction.DIVE
-    val aim = when (id) {
-        "spirit_deer" -> if (action == SceneAction.LOOKOUT) -0.60f to -0.04f else -0.14f to -0.02f
-        "azure_dragon" -> if (bank) -0.49f to 0.16f else 0.31f to -0.14f
-        "ember_dragon" -> if (bank) -0.40f to 0.21f else 0.16f to -0.12f
-        "frost_dragon" -> if (bank) 0.47f to -0.17f else 0.07f to 0.14f
-        "storm_dragon" -> if (bank) -0.54f to -0.17f else 0.33f to 0.21f
-        "phoenix" -> if (bank) 0.59f to -0.14f else -0.14f to 0.10f
-        "koi_fish" -> if (bank) -0.44f to 0.12f else 0.38f to -0.33f
-        "star_jellyfish" -> if (bank) -0.30f to 0.07f else 0.45f to -0.38f
-        else -> when (action) {
-            SceneAction.REST -> -0.12f to -0.08f
-            SceneAction.SNIFF, SceneAction.FORAGE, SceneAction.READ, SceneAction.TINKER -> -0.30f to -0.13f
-            SceneAction.LOOKOUT, SceneAction.SCAN, SceneAction.BANK -> 0.38f to 0.08f
-            SceneAction.ORBIT, SceneAction.PLAY, SceneAction.STRETCH -> 0.26f to -0.09f
-            else -> -0.22f to 0.08f
-        }
+private val restView = ViewAngle(-0.12f, -0.08f)
+private val nearView = ViewAngle(-0.30f, -0.13f)
+private val farView = ViewAngle(0.38f, 0.08f)
+private val highView = ViewAngle(0.26f, -0.09f)
+private val relaxedView = ViewAngle(-0.22f, 0.08f)
+
+private fun CompanionBody.viewAngle(action: SceneAction): ViewAngle {
+    val model = rig
+    if (model is BodyRig.Anatomy) model.views[action]?.let { return it }
+    return when (action) {
+        SceneAction.REST -> restView
+        SceneAction.SNIFF, SceneAction.FORAGE, SceneAction.READ, SceneAction.TINKER -> nearView
+        SceneAction.LOOKOUT, SceneAction.SCAN, SceneAction.BANK -> farView
+        SceneAction.ORBIT, SceneAction.PLAY, SceneAction.STRETCH -> highView
+        else -> relaxedView
     }
-    val range = if (id == "spirit_deer") 0.10f else 0.31f
-    val pan = if (action == SceneAction.REST) 0f else 0.055f * sin(seconds * 1.35f)
-    return ((aim.first + pan) * range * weight) to (aim.second * weight)
 }
 
 /** 收势只提供给关节。外部仍然读到这一帧的真实会话状态。 */
@@ -164,7 +154,6 @@ internal fun SceneFrame.joints(): SceneFrame = release?.let {
 } ?: this
 
 fun StackPose.inScene(id: String, frame: SceneFrame): StackPose {
-    val pose = if (frame.release != null || (frame.state == CompanionState.FREE && frame.intensity > 0f))
-        characterScene(id, frame.joints()) else this
-    return pose.withTurnSupport(id, frame)
+    val body = CompanionBody.requireBody(id)
+    return body.compose(this, frame)
 }

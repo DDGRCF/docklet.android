@@ -42,16 +42,20 @@ internal object SculptCanvas {
     private const val LZ = 0.74f
 
     fun mix(a: Int, b: Int, t: Float): Int {
-        val c = t.coerceIn(0f, 1f)
+        return mixBounded(a, b, t.coerceIn(0f, 1f))
+    }
+
+    private fun mixBounded(a: Int, b: Int, c: Float): Int {
         val ar = (a ushr 16) and 0xFF
         val ag = (a ushr 8) and 0xFF
         val ab = a and 0xFF
         val br = (b ushr 16) and 0xFF
         val bg = (b ushr 8) and 0xFF
         val bb = b and 0xFF
-        val r = (ar + (br - ar) * c).toInt().coerceIn(0, 255)
-        val g = (ag + (bg - ag) * c).toInt().coerceIn(0, 255)
-        val bl = (ab + (bb - ab) * c).toInt().coerceIn(0, 255)
+        // c 已经限制在两端之间，通道插值也必然落在 0..255。
+        val r = (ar + (br - ar) * c).toInt()
+        val g = (ag + (bg - ag) * c).toInt()
+        val bl = (ab + (bb - ab) * c).toInt()
         return (0xFF shl 24) or (r shl 16) or (g shl 8) or bl
     }
 
@@ -169,6 +173,30 @@ internal object SculptCanvas {
         }
     }
 
+    // 光照色均为不透明 ARGB。透明零值标记缎面反射取回片元自身底色。
+    private const val SOURCE_COLOR = 0
+
+    /** 复用一个三角面的漫反射、反光带、高光和轮廓光。每像素只插值和混色。 */
+    private class FaceLight {
+        private val targets = IntArray(4)
+        private val weights = FloatArray(4)
+        var size = 0
+
+        fun tint(color: Int, weight: Float) {
+            targets[size] = color
+            weights[size++] = weight.coerceIn(0f, 1f)
+        }
+
+        fun apply(base: Int): Int {
+            var color = base
+            for (i in 0 until size) {
+                val target = targets[i]
+                color = mixBounded(color, if (target == SOURCE_COLOR) base else target, weights[i])
+            }
+            return color
+        }
+    }
+
     /** 软栅格线程本地缓冲（零 GC）。 */
     class Buffer(val side: Int = PixelStack.RESOLUTION) {
         private val count = side * side
@@ -194,10 +222,12 @@ internal object SculptCanvas {
         intArrayOf(3, 2, 6, 7), // 底 (+Y)
     )
 
-    class Canvas(val buf: Buffer) : dev.ddgrcf.sidekick.stack.QuadTarget {
+    class Canvas(val buf: Buffer) {
         val anchors = AvatarAnchors()
         private val sideLength = buf.side
         val bevel = BeveledBox()
+        val reliefPainter = ReliefPainter(this)
+        var finishType = SurfaceFinish.MATTE
         val headRig = HeadRig()
         val dragon = DragonSpine()
         val phoenix = PhoenixBuffer()
@@ -219,13 +249,6 @@ internal object SculptCanvas {
             top = min(top, y0)
             right = max(right, x1)
             bottom = max(bottom, y1)
-        }
-
-        override fun face(
-            ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float,
-            cx: Float, cy: Float, cz: Float, dx: Float, dy: Float, dz: Float, color: Int,
-        ) {
-            quad(ax, ay, az, color, bx, by, bz, color, cx, cy, cz, color, dx, dy, dz, color)
         }
 
         // 3×3 完整 3D 旋转矩阵（yaw → pitch → roll）
@@ -257,13 +280,14 @@ internal object SculptCanvas {
             right = 0
             bottom = 0
             contact = false
+            finishType = SurfaceFinish.MATTE
             part = 0
             parts?.fill(0)
             buf.depth.fill(-99999f)
             buf.mask.fill(false)
             buf.out.fill(0)
             // raw 只在 mask 为真时读取，每个写入遮罩的图元都会同时覆盖对应底色。
-            buf.lit.fill(0)
+            // lit 同样只在 mask 有效时读取，所有实体写入都会更新它。
 
             val cy = cos(yaw + view.yaw); val sy0 = sin(yaw + view.yaw)
             val cp = cos(pitch + view.pitch); val sp = sin(pitch + view.pitch)
@@ -292,34 +316,64 @@ internal object SculptCanvas {
         private fun pzOf(x: Float, y: Float, z: Float) = (m20 * x + m21 * y + m22 * z) * sz
 
         private fun celColor(base: Int, nx: Float, ny: Float, nz: Float, flat: Boolean, rimStrength: Float = 0.28f): Int {
+            var color = base
+            lighting(nx, ny, nz, flat, rimStrength) { target, weight ->
+                color = mix(color, if (target == SOURCE_COLOR) base else target, weight)
+            }
+            return color
+        }
+
+        // 同一着色规则用于逐像素法线和整面法线，保持每一步混色的整数截断顺序。
+        private inline fun lighting(
+            nx: Float, ny: Float, nz: Float, flat: Boolean, rimStrength: Float,
+            tint: (Int, Float) -> Unit,
+        ) {
             if (flat) {
                 lastLit = 1
-                return base
+                return
             }
             val ndl = nx * LX + ny * LY + nz * LZ
             // 漫反射保留色阶，亮面向奶油色收敛，避免白毛与金属亮部一起溢出。
             lastLit = when { ndl > 0.60f -> 2; ndl < 0.06f -> 0; else -> 1 }
-            var c = when {
-                ndl > 0.88f -> mix(base, WARM_HI_ARGB, 0.26f)
-                ndl > 0.68f -> mix(base, WARM_HI_ARGB, 0.13f)
-                ndl > 0.49f -> base
-                ndl > 0.26f -> mix(base, COOL_SH_ARGB, 0.09f)
-                ndl > 0.03f -> mix(base, COOL_SH_ARGB, 0.19f)
-                ndl > -0.20f -> mix(base, COOL_SH_ARGB, 0.31f)
-                else -> mix(base, COOL_SH_ARGB, 0.45f)
+            when {
+                ndl > 0.88f -> tint(WARM_HI_ARGB, 0.26f)
+                ndl > 0.68f -> tint(WARM_HI_ARGB, 0.13f)
+                ndl > 0.49f -> Unit
+                ndl > 0.26f -> tint(COOL_SH_ARGB, 0.09f)
+                ndl > 0.03f -> tint(COOL_SH_ARGB, 0.19f)
+                ndl > -0.20f -> tint(COOL_SH_ARGB, 0.31f)
+                else -> tint(COOL_SH_ARGB, 0.45f)
             }
-            // 视线为 +Z。半角向量在迎光面产生小高光，背光边缘留冷色反光。
-            if (rimStrength > 0f) {
+            // 光泽由局部零件指定，同一颜色也能区分毛面、烤漆与金属。
+            if (finishType == SurfaceFinish.POLISHED) {
+                val spec = ndl + nz
+                val reflection = 2f * ny * nz
+                val band = (1f - abs(reflection + 0.31f) * 5.2f).coerceAtLeast(0f)
+                when {
+                    reflection > 0.30f -> tint(0xFF22244A.toInt(), 0.23f)
+                    band > 0f -> tint(0xFFD3F5FF.toInt(), band * 0.41f)
+                }
+                if (spec > 1.805f) tint(WHITE_ARGB, (spec - 1.805f) * 12f)
+                if (nz < 0.34f) tint(0xFFB4F5FF.toInt(), (0.34f - nz) * 1.48f)
+            } else if (finishType == SurfaceFinish.SATIN) {
+                val glow = (0.78f - nz).coerceAtLeast(0f)
+                if (glow > 0f) {
+                    val sheen = if (ndl > 0f) WARM_HI_ARGB else 0xFFB6CDFE.toInt()
+                    tint(sheen, glow * glow * (0.29f + rimStrength))
+                }
+                if (ndl > 0.58f) tint(SOURCE_COLOR, (ndl - 0.58f) * 0.74f)
+            } else if (rimStrength > 0f) {
                 val spec = ndl + nz
                 if (spec > 1.79f) {
-                    c = mix(c, WHITE_ARGB, (spec - 1.79f) * 13f * rimStrength)
+                    tint(WHITE_ARGB, (spec - 1.79f) * 13f * rimStrength)
                 } else if (nz < 0.48f) {
-                    c = mix(c, if (ndl < 0.04f) 0xFF9ACDF7.toInt() else RIM_WARM_ARGB,
+                    tint(if (ndl < 0.04f) 0xFF9ACDF7.toInt() else RIM_WARM_ARGB,
                         (0.48f - nz) * 2.5f * rimStrength)
                 }
             }
-            return c
         }
+
+        private val faceLight = FaceLight()
 
         fun sph(
             x: Float, y: Float, z: Float, r: Float,
@@ -363,6 +417,85 @@ internal object SculptCanvas {
                     raw[i] = base
                     out[i] = celColor(base, nx, ny, nz, flat, rimStrength)
                     lit[i] = lastLit
+                }
+            }
+        }
+
+        /**
+         * 实体椭球。投影矩阵的三个行向量分别表示单位球对屏幕 X、Y、深度的贡献。
+         * 先求投影椭圆，再逐像素解前交点。遮挡、拾取、光照都使用同一曲面。
+         */
+        fun solidOval(
+            x: Float, y: Float, z: Float, rx: Float, ry: Float, rz: Float, color: Int,
+            basis: Basis3? = null, flat: Boolean = false,
+        ) {
+            if (rx <= 0f || ry <= 0f || rz <= 0f) return
+            val cx = basis?.wx(x, y, z) ?: x
+            val cy = basis?.wy(x, y, z) ?: y
+            val cz = basis?.wz(x, y, z) ?: z
+            val scale = basis?.sc ?: 1f
+            val a = rx * scale
+            val b = ry * scale
+            val c = rz * scale
+            val ux = a * (basis?.let { m00 * it.fx + m01 * it.fy + m02 * it.fz } ?: m00)
+            val uy = a * (basis?.let { m10 * it.fx + m11 * it.fy + m12 * it.fz } ?: m10)
+            val uz = a * (basis?.let { m20 * it.fx + m21 * it.fy + m22 * it.fz } ?: m20)
+            val vx = b * (basis?.let { m00 * it.dx + m01 * it.dy + m02 * it.dz } ?: m01)
+            val vy = b * (basis?.let { m10 * it.dx + m11 * it.dy + m12 * it.dz } ?: m11)
+            val vz = b * (basis?.let { m20 * it.dx + m21 * it.dy + m22 * it.dz } ?: m21)
+            val wx = c * (basis?.let { m00 * it.rx + m01 * it.ry + m02 * it.rz } ?: m02)
+            val wy = c * (basis?.let { m10 * it.rx + m11 * it.ry + m12 * it.rz } ?: m12)
+            val wz = c * (basis?.let { m20 * it.rx + m21 * it.ry + m22 * it.rz } ?: m22)
+            val xx = ux * ux + vx * vx + wx * wx
+            val yy = uy * uy + vy * vy + wy * wy
+            val xy = ux * uy + vx * vy + wx * wy
+            val xz = ux * uz + vx * vz + wx * wz
+            val yz = uy * uz + vy * vz + wy * wz
+            val zz = uz * uz + vz * vz + wz * wz
+            val det = xx * yy - xy * xy
+            if (det < 1e-8f) return
+            val ia = yy / det
+            val ib = -xy / det
+            val ic = xx / det
+            val tx = ia * xz + ib * yz
+            val ty = ib * xz + ic * yz
+            val span = sqrt(max(0f, zz - tx * xz - ty * yz))
+            val mx = pxOf(cx, cy, cz)
+            val my = pyOf(cx, cy, cz)
+            val mz = pzOf(cx, cy, cz)
+            val width = sx * sqrt(xx)
+            val height = sy * sqrt(yy)
+            val x0 = max(2, ceil(mx - width).toInt())
+            val x1 = min(sideLength - 3, floor(mx + width).toInt())
+            val y0 = max(2, ceil(my - height).toInt())
+            val y1 = min(sideLength - 3, floor(my + height).toInt())
+            if (x0 > x1 || y0 > y1) return
+            includeBounds(x0, y0, x1, y1)
+            val dx = 1f / sx
+            val dy = 1f / sy
+            val depth = buf.depth
+            for (py in y0..y1) {
+                val v = (py - my) * dy
+                val row = py * sideLength
+                for (px in x0..x1) {
+                    val u = (px - mx) * dx
+                    val hu = ia * u + ib * v
+                    val hv = ib * u + ic * v
+                    val q = 1f - u * hu - v * hv
+                    if (q < 0f) continue
+                    val root = sqrt(q)
+                    val pz = mz + sz * (tx * u + ty * v + span * root)
+                    val i = row + px
+                    if (pz <= depth[i]) continue
+                    val nx = span * hu - tx * root
+                    val ny = span * hv - ty * root
+                    val norm = 1f / sqrt(nx * nx + ny * ny + q)
+                    depth[i] = pz
+                    parts?.set(i, part)
+                    buf.mask[i] = true
+                    buf.raw[i] = color
+                    buf.out[i] = celColor(color, nx * norm, ny * norm, root * norm, flat)
+                    buf.lit[i] = lastLit
                 }
             }
         }
@@ -567,8 +700,30 @@ internal object SculptCanvas {
             val bx = pxOf(x1, y1, z1); val by = pyOf(x1, y1, z1); val bz = pzOf(x1, y1, z1) + zBias * depthScale
             val cx = pxOf(x2, y2, z2); val cy = pyOf(x2, y2, z2); val cz = pzOf(x2, y2, z2) + zBias * depthScale
 
+            rasterize(ax, ay, az, c0, bx, by, bz, c1, cx, cy, cz, c2, flat, alpha, outlineTag)
+        }
+
+        private fun rasterize(
+            ax: Float, ay: Float, az: Float, c0: Int,
+            bx: Float, by: Float, bz: Float, c1: Int,
+            cx: Float, cy: Float, cz: Float, c2: Int,
+            flat: Boolean, alpha: Float, outlineTag: Boolean,
+        ) {
             val area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay)
             if (abs(area) < 0.25f) return
+
+            // 重心坐标容差允许最多两个权重为 -0.002。小三角面按跨度向外
+            // 预留两倍容差和舍入余量，大跨度仍保留完整的向外取整范围。
+            val x0 = min(ax, min(bx, cx)); val x1 = max(ax, max(bx, cx))
+            val y0 = min(ay, min(by, cy)); val y1 = max(ay, max(by, cy))
+            val padX = 0.005f * (x1 - x0) + 0.002f
+            val padY = 0.005f * (y1 - y0) + 0.002f
+            val minX = max(2, max(floor(x0).toInt(), ceil(x0 - padX).toInt()))
+            val maxX = min(sideLength - 3, min(ceil(x1).toInt(), floor(x1 + padX).toInt()))
+            val minY = max(2, max(floor(y0).toInt(), ceil(y0 - padY).toInt()))
+            val maxY = min(sideLength - 3, min(ceil(y1).toInt(), floor(y1 + padY).toInt()))
+            if (minX > maxX || minY > maxY) return
+            includeBounds(minX, minY, maxX, maxY)
 
             // 双面屏幕空间法线（面向镜头 Z>0）
             val ux = bx - ax; val uy = by - ay; val uz = bz - az
@@ -584,37 +739,46 @@ internal object SculptCanvas {
                 if (nz < 0f) { nx = -nx; ny = -ny; nz = -nz }
             }
 
-            val minX = max(2, floor(min(ax, min(bx, cx))).toInt())
-            val maxX = min(sideLength - 3, ceil(max(ax, max(bx, cx))).toInt())
-            val minY = max(2, floor(min(ay, min(by, cy))).toInt())
-            val maxY = min(sideLength - 3, ceil(max(ay, max(by, cy))).toInt())
-            if (minX > maxX || minY > maxY) return
-            includeBounds(minX, minY, maxX, maxY)
-
             val invA = 1f / area
-            // 单色平面的法线和材质恒定，只计算一次光照。
-            val solid = c0 == c1 && c1 == c2 && alpha >= 0.99f
-            val solidColor = if (solid) celColor(c0, nx, ny, nz, flat, 0.22f) else 0
+            val opaque = alpha >= 0.99f
+            val solid = c0 == c1 && c1 == c2 && opaque
+            val light = faceLight
+            light.size = 0
+            lighting(nx, ny, nz, flat, if (opaque) 0.22f else 0.30f) { color, weight -> light.tint(color, weight) }
+            val solidColor = if (solid) light.apply(c0) else 0
+            val faceLit = lastLit
             val ids = parts
             val r0 = (c0 ushr 16) and 0xFF; val g0 = (c0 ushr 8) and 0xFF; val b0 = c0 and 0xFF
             val r1 = (c1 ushr 16) and 0xFF; val g1 = (c1 ushr 8) and 0xFF; val b1 = c1 and 0xFF
             val r2 = (c2 ushr 16) and 0xFF; val g2 = (c2 ushr 8) and 0xFF; val b2 = c2 and 0xFF
             val d = buf.depth; val m = buf.mask; val raw = buf.raw; val lit = buf.lit; val out = buf.out
 
+            // 重心权重沿扫描线单调变化。某一项已经低于边界且还在减小，
+            // 后面就没有覆盖点。第三项由两项相减得到，继续逐点判定以保留舍入行为。
+            val rightOfAC = vy * invA <= 0f
+            val rightOfAB = uy * invA >= 0f
             for (py in minY..maxY) {
                 val fy = py.toFloat()
                 val row = py * sideLength
+                val offset1 = vx * (fy - ay)
+                val offset2 = ux * (fy - ay)
                 for (px in minX..maxX) {
                     val fx = px.toFloat()
-                    val w1 = ((fx - ax) * (cy - ay) - (cx - ax) * (fy - ay)) * invA
-                    if (w1 < -0.002f) continue
-                    val w2 = ((bx - ax) * (fy - ay) - (fx - ax) * (by - ay)) * invA
-                    if (w2 < -0.002f) continue
+                    val w1 = ((fx - ax) * vy - offset1) * invA
+                    if (w1 < -0.002f) {
+                        if (rightOfAC) break
+                        continue
+                    }
+                    val w2 = (offset2 - (fx - ax) * uy) * invA
+                    if (w2 < -0.002f) {
+                        if (rightOfAB) break
+                        continue
+                    }
                     val w0 = 1f - w1 - w2
                     if (w0 < -0.002f) continue
                     val pz = w0 * az + w1 * bz + w2 * cz
                     val i = row + px
-                    if (alpha >= 0.99f) {
+                    if (opaque) {
                         if (pz <= d[i]) continue
                         d[i] = pz
                         m[i] = outlineTag
@@ -622,24 +786,25 @@ internal object SculptCanvas {
                         if (solid) {
                             raw[i] = c0
                             out[i] = solidColor
-                            lit[i] = lastLit
+                            lit[i] = faceLit
                             continue
                         }
-                        val cr = (r0 * w0 + r1 * w1 + r2 * w2).toInt().coerceIn(0, 255)
-                        val cg = (g0 * w0 + g1 * w1 + g2 * w2).toInt().coerceIn(0, 255)
-                        val cb = (b0 * w0 + b1 * w1 + b2 * w2).toInt().coerceIn(0, 255)
-                        val base = (0xFF shl 24) or (cr shl 16) or (cg shl 8) or cb
-                        raw[i] = base
-                        out[i] = celColor(base, nx, ny, nz, flat, rimStrength = 0.22f)
-                        lit[i] = lastLit
+                    } else if (pz < d[i] - 3.5f) continue
+                    val r = (r0 * w0 + r1 * w1 + r2 * w2).toInt()
+                    val g = (g0 * w0 + g1 * w1 + g2 * w2).toInt()
+                    val b = (b0 * w0 + b1 * w1 + b2 * w2).toInt()
+                    // 边缘容差允许轻微外插，只有超出通道范围才需要截断。
+                    val base = if ((r or g or b) ushr 8 == 0) {
+                        (0xFF shl 24) or (r shl 16) or (g shl 8) or b
                     } else {
-                        // 半透明层：仅在不被更近实心物体遮挡时混合
-                        if (pz < d[i] - 3.5f) continue
-                        val cr = (r0 * w0 + r1 * w1 + r2 * w2).toInt().coerceIn(0, 255)
-                        val cg = (g0 * w0 + g1 * w1 + g2 * w2).toInt().coerceIn(0, 255)
-                        val cb = (b0 * w0 + b1 * w1 + b2 * w2).toInt().coerceIn(0, 255)
-                        val base = (0xFF shl 24) or (cr shl 16) or (cg shl 8) or cb
-                        val shaded = celColor(base, nx, ny, nz, flat, rimStrength = 0.30f)
+                        (0xFF shl 24) or (r.coerceIn(0, 255) shl 16) or (g.coerceIn(0, 255) shl 8) or b.coerceIn(0, 255)
+                    }
+                    val shaded = light.apply(base)
+                    if (opaque) {
+                        raw[i] = base
+                        out[i] = shaded
+                        lit[i] = faceLit
+                    } else {
                         if (out[i] == 0) {
                             out[i] = ((alpha * 255f).toInt().coerceIn(0, 255) shl 24) or (shaded and 0x00FFFFFF)
                             raw[i] = base
@@ -660,8 +825,14 @@ internal object SculptCanvas {
             flat: Boolean = false, alpha: Float = 1f, outlineTag: Boolean = true,
             zBias: Float = 0f,
         ) {
-            tri(x0, y0, z0, c0, x1, y1, z1, c1, x2, y2, z2, c2, flat, alpha, outlineTag, zBias)
-            tri(x0, y0, z0, c0, x2, y2, z2, c2, x3, y3, z3, c3, flat, alpha, outlineTag, zBias)
+            // 对角线上的两个顶点只投影一次，两面保持原有提交顺序。
+            val bias = zBias * depthScale
+            val ax = pxOf(x0, y0, z0); val ay = pyOf(x0, y0, z0); val az = pzOf(x0, y0, z0) + bias
+            val cx = pxOf(x2, y2, z2); val cy = pyOf(x2, y2, z2); val cz = pzOf(x2, y2, z2) + bias
+            rasterize(ax, ay, az, c0, pxOf(x1, y1, z1), pyOf(x1, y1, z1), pzOf(x1, y1, z1) + bias, c1,
+                cx, cy, cz, c2, flat, alpha, outlineTag)
+            rasterize(ax, ay, az, c0, cx, cy, cz, c2,
+                pxOf(x3, y3, z3), pyOf(x3, y3, z3), pzOf(x3, y3, z3) + bias, c3, flat, alpha, outlineTag)
         }
 
         /** 四角直接复用身体截面的顶点，只抬高鳞心，弯曲时相邻鳞片不会开缝。 */

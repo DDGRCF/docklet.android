@@ -68,15 +68,11 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Tab
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -626,7 +622,6 @@ internal fun SessionAttachmentsSheet(
     onOpenMedia: (UiPart.Media) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var downloads by rememberSaveable { mutableStateOf(false) }
     val tabState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     var filterKind by rememberSaveable { mutableStateOf("all") }
@@ -652,11 +647,7 @@ internal fun SessionAttachmentsSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-    ) {
+    DockletSheet(onDismissRequest = onDismiss) {
         SessionNoticeLayer {
             Column(
                 modifier = Modifier
@@ -674,8 +665,8 @@ internal fun SessionAttachmentsSheet(
                 ) {
                     Text(
                         text = if (attachments.isEmpty()) tr(R.string.docklet_attachment) else tr(R.string.docklet_attachments_2, attachments.size),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleLarge,
                     )
                     IconButton(onClick = onDismiss) {
                         Icon(Icons.Rounded.Close, contentDescription = tr(R.string.docklet_close))
@@ -683,21 +674,9 @@ internal fun SessionAttachmentsSheet(
                 }
 
                 if (session != null) {
-                    PrimaryTabRow(selectedTabIndex = if (downloads) 1 else 0) {
-                        Tab(
-                            selected = !downloads,
-                            onClick = { downloads = false },
-                            selectedContentColor = MaterialTheme.colorScheme.primary,
-                            unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            text = { Text(tr(R.string.docklet_this_session)) },
-                        )
-                        Tab(
-                            selected = downloads,
-                            onClick = { downloads = true },
-                            selectedContentColor = MaterialTheme.colorScheme.primary,
-                            unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            text = { Text(tr(R.string.docklet_downloads)) },
-                        )
+                    SheetTabs {
+                        SheetTab(tr(R.string.docklet_this_session), selected = !downloads) { downloads = false }
+                        SheetTab(tr(R.string.docklet_downloads), selected = downloads) { downloads = true }
                     }
                 }
                 val showDownloads = session != null && downloads
@@ -1151,7 +1130,6 @@ internal fun HandoverBottomSheet(
     onSubmit: (targetTool: String, targetSid: String?, note: String, includeContext: Boolean) -> Unit,
 ) {
     val view = LocalView.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val selectableTools = remember(availableTools, otherSessions) {
         if (availableTools.isNotEmpty()) availableTools
         else otherSessions.map { it.tool }.distinct().map { ToolInfo(name = it, structured_history = true) }
@@ -1167,11 +1145,7 @@ internal fun HandoverBottomSheet(
     var includeContext by rememberSaveable { mutableStateOf(false) }
     val extras = SidekickThemeExtras.colors
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-    ) {
+    DockletSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

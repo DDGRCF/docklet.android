@@ -19,7 +19,6 @@ internal fun SessionRowDivider(last: Boolean = false) {
 }
 
 /** 关联会话和后台任务共用标题、分组与列表布局，点击行为由各行决定。 */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun <T> ConversationListSheet(
     title: String,
@@ -30,12 +29,8 @@ internal fun <T> ConversationListSheet(
     key: (T) -> String,
     row: @Composable (T) -> Unit,
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surface,
-    ) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+    DockletSheet(onDismissRequest = onDismiss) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleLarge)
                 if (sessionTitle.isNotBlank()) {
@@ -49,7 +44,7 @@ internal fun <T> ConversationListSheet(
             for ((label, entries) in sections) {
                 if (entries.isEmpty()) continue
                 item {
-                    Text("$label · ${entries.size}", Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+                    Text("$label · ${entries.size}", Modifier.padding(start = 20.dp, top = 16.dp, bottom = 4.dp),
                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 }
                 itemsIndexed(entries, key = { _, entry -> key(entry) }) { index, entry ->

@@ -65,8 +65,16 @@ internal class HeadRig {
             radius, shaft, rotZ = atan2(link.elbowX, link.elbowY))
         c.box((x + tipX) * 0.5f, (y + tipY) * 0.5f, 0f, radius, length * 0.25f + 1f,
             radius, shaft, rotZ = atan2(tipX - x, y - tipY))
-        c.bevel.draw(c, tipX, tipY, 0f, lamp, lamp, lamp, light, bevel = 1.4f)
-        c.faceRect(tipX - lamp * 0.28f, tipY - lamp * 0.28f, lamp + 0.25f,
+        c.polished {
+            c.box(baseX, baseY - 3.2f, 0f, radius + 2.4f, 1.4f, radius + 2.4f, light)
+            val socketX = tipX - (tipX - x) * 0.48f
+            val socketY = tipY - (tipY - y) * 0.48f
+            c.box(socketX, socketY, 0f, radius + 1.4f, 1.2f, radius + 1.4f, light, rotZ = atan2(tipX - x, y - tipY))
+            c.bevel.draw(c, tipX, tipY, 0f, lamp, lamp, lamp, light, bevel = lamp * 0.39f)
+            c.bevel.draw(c, tipX, tipY, lamp * 0.91f, lamp * 0.62f, lamp * 0.62f, lamp * 0.19f,
+                SculptCanvas.mix(light, SculptCanvas.WHITE_ARGB, 0.36f), bevel = 0.85f)
+        }
+        c.faceRect(tipX - lamp * 0.28f, tipY - lamp * 0.28f, lamp * 1.12f,
             lamp * 0.25f, lamp * 0.25f, SculptCanvas.WHITE_ARGB)
         c.rivet(x, y, radius, radius * 1.15f, shaft)
         if (form.crest > 0f) {
@@ -89,16 +97,11 @@ internal class HeadRig {
         val cs = cos(tilt)
         val base = bob - 28f
         val half = 10f + form.reach * if (cat) 5f else 3f
-        val x = root + half * sn
-        val y = base - half * cs
         c.part = sd.toByte()
         val tipX = root + (half * 2f + 2f) * sn + sd * 2f * cs
         val tipY = base - (half * 2f + 2f) * cs + sd * 2f * sn
         c.anchors.place(c, if (sd < 0) "earL" else "earR", tipX, tipY, 0f)
-        c.bevel.draw(c, x, y, 0f, if (cat) 13.5f else 13f, half, if (cat) 13f else 12f,
-            body, bevel = 1.8f, rotZ = tilt)
-        c.bevel.draw(c, tipX, tipY, 0f, 8f, 7.2f, 9.5f, body, bevel = 1.4f, rotZ = tilt)
-        c.box(x + sn, y - cs, if (cat) 12.2f else 11.4f, 7.3f, half * 0.6f, 2.4f, inner, rotZ = tilt)
+        c.foldedEar(root, base, sd, tilt, half, if (cat) 13f else 12f, if (cat) 13.5f else 13f, body, inner)
         if (form.crest > 0f) {
             val k = form.crest
             c.jewel(tipX, tipY, 10f, 4.2f * k, 5.4f * k, if (cat) inner else SculptCanvas.GOLD_ARGB)

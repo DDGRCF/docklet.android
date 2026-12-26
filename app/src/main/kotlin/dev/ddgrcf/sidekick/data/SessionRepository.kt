@@ -245,7 +245,7 @@ class SessionRepository @Inject constructor(
                 val page = db.messageDao().searchTextPage(bridge, needle, cursor?.convId, cursor?.seq ?: 0)
                 for (row in page) {
                     if (row.convId in hits) continue
-                    val snippet = historyExcerpt(json.decodeFromString<List<UiPart>>(row.partsJson), term) ?: continue
+                    val snippet = historyExcerpt(json.decodeFromString<List<UiPart>>(row.partsJson), term, row.role == "ROLE_USER") ?: continue
                     hits[row.convId] = HistoryHit(row.seq, row.messageId, snippet)
                 }
                 if (page.size < 32) break
@@ -264,7 +264,7 @@ class SessionRepository @Inject constructor(
         val msg = db.messageDao().firstUserMessage(bridgeId, convId, sid) ?: return ""
         return decodeParts(msg.partsJson)
             .filterIsInstance<UiPart.Text>()
-            .joinToString(" ") { it.text }
+            .joinToString(" ") { groupTaskInput(it.text)?.body ?: it.text }
             .replace(Regex("\\s+"), " ")
             .trim()
     }

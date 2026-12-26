@@ -26,6 +26,8 @@ internal data class AvatarReactionStep(
     val durationMs: Long,
     val burst: String? = null,
     val burstCount: Int = 6,
+    val lookX: Float? = null,
+    val lookY: Float? = null,
 )
 
 /**
@@ -56,11 +58,12 @@ internal class OverflowParticle(
 
 /** 同名动作有不同用途，例如闲暇翻书、查看工具结果和手动触发的阅读。 */
 internal enum class AvatarWindow {
-    IDLE, WORK, DIRECT;
+    IDLE, WORK, DIALOGUE, DIRECT;
 
     fun allows(phase: String) = when (this) {
         IDLE -> phase == "idle"
         WORK -> phase == "working" || phase == "thinking" || phase == "summarizing"
+        DIALOGUE -> phase == "idle" || phase == "working" || phase == "thinking"
         DIRECT -> true
     }
 }
@@ -70,6 +73,7 @@ internal object AvatarPriority {
     const val IDLE = 0
     const val TIME = 10
     const val CODE = 20
+    const val DECISION = 25
     const val EVENT = 30
     const val USER = 40
 }
@@ -145,6 +149,13 @@ internal class AvatarDirector(val mind: CompanionMind = CompanionMind()) {
     internal fun permitsEffects(phase: String): Boolean = when (phase) {
         "approval", "question", "failed", "monitoring", "disconnected", "interrupting", "connecting" -> false
         else -> true
+    }
+
+    val decisionLookX get() = currentStep?.lookX
+    val decisionLookY get() = currentStep?.lookY
+
+    fun clearDecision() {
+        if (activeWindow == AvatarWindow.DIALOGUE) cancelSequence()
     }
 
     private fun cancelSequence() {
@@ -597,9 +608,13 @@ internal class AvatarDirector(val mind: CompanionMind = CompanionMind()) {
     }
 
     /** 本轮回复完成：长轮触发专属招牌动作 + 撒花庆祝，短轮开心鞠躬。 */
-    fun onTurnFinished(turnDurationMs: Long, nowMs: Long = SystemClock.uptimeMillis()) {
+    fun onTurnFinished(turnDurationMs: Long, nowMs: Long = SystemClock.uptimeMillis(), autoReact: Boolean = true) {
         touch(nowMs)
         mind.work(false, nowMs)
+        if (!autoReact) {
+            hadRecentError = false
+            return
+        }
         val sig = PixelStack.signatureAction(speciesId)
         val sigBurst = PixelStack.signatureBurst(speciesId)
         if (hadRecentError) {

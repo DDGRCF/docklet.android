@@ -22,6 +22,7 @@ dependencies {
     api(project(":core:protocol"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
+    implementation(libs.androidx.core)
     implementation(libs.compose.material3)
     implementation(libs.compose.material.icons)
     implementation(libs.lifecycle.runtime.compose)

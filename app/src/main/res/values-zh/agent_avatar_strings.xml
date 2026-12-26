@@ -61,11 +61,9 @@
     <string name="agent_avatar_spirit_deer">灵鹿踏云</string>
     <string name="agent_avatar_nine_tail_fox">九尾灵狐</string>
     <string name="agent_avatar_star_jellyfish">星环水母</string>
-    <string name="agent_avatar_sprout">芽芽</string>
-    <string name="sprout_progress">成长 %1$d 次 · 学习长叶，锻炼壮身，陪伴开花</string>
-    <string name="sprout_study">学习</string>
-    <string name="sprout_train">锻炼</string>
-    <string name="sprout_bond">陪伴</string>
+    <string name="avatar_growth_study">学习</string>
+    <string name="avatar_growth_train">锻炼</string>
+    <string name="avatar_growth_bond">陪伴</string>
     <string name="growth_young">幼生期</string>
     <string name="growth_growing">成长期</string>
     <string name="growth_mature">成熟期</string>

@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource as tr
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -44,22 +45,25 @@ internal fun GroupEditor(
     failed: Boolean,
     offline: Boolean,
     dismiss: () -> Unit,
-    commit: (AgentGroupRequest) -> Unit,
+    commit: (AgentGroupRequest, () -> Unit) -> Unit,
 ) {
     val available = snapshot.available
     var profiles by remember { mutableStateOf(room?.profiles.orEmpty()) }
     var target by remember { mutableStateOf(initialTool) }
+    var roleTarget by remember { mutableStateOf<String?>(null) }
+    var inviting by remember { mutableStateOf(false) }
     var name by rememberSaveable { mutableStateOf(room?.name.orEmpty()) }
     var members by rememberSaveable { mutableStateOf(room?.members.orEmpty().toList()) }
     var deleting by rememberSaveable { mutableStateOf(false) }
     val createId = rememberSaveable { UUID.randomUUID().toString() }
+    val faces = remember(avatars, createId) { avatars.draft() }
+    val preview = AgentGroup(id = room?.id ?: createId, members = members, profiles = profiles)
     val locked by rememberUpdatedState(busy)
     val sheet = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         confirmValueChange = { it != SheetValue.Hidden || !locked },
     )
-    val focus = LocalFocusManager.current
     val colors = MaterialTheme.colorScheme
     val trimmed = name.trim()
     val error = when {
@@ -67,15 +71,29 @@ internal fun GroupEditor(
         trimmed.toByteArray().size > 120 -> R.string.group_name_long
         else -> null
     }
-    val valid = trimmed.isNotEmpty() && error == null && members.size in 2..3 && available.containsAll(members)
+    val valid = trimmed.isNotEmpty() && error == null && members.size in 2..3 && available.containsAll(members) &&
+        profiles.all { it.tool !in members || validGroupRole(it.role) }
     val tools = (available + room?.members.orEmpty()).distinct()
+    if (inviting) {
+        GroupInvites(
+            sessions = snapshot.sessions.filter { it.tool in available },
+            members = members, profiles = profiles, avatars = faces, dismiss = { inviting = false },
+        ) { updatedMembers, updatedProfiles ->
+            members = updatedMembers
+            profiles = updatedProfiles
+            inviting = false
+        }
+        return
+    }
     ModalBottomSheet(
         onDismissRequest = dismiss,
         sheetState = sheet,
         sheetGesturesEnabled = !busy,
         containerColor = colors.surface,
     ) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
+        val focus = LocalFocusManager.current
+        val panel = if (target != null || deleting) Modifier.clearAndSetSemantics {} else Modifier
+        Column(panel.fillMaxWidth().navigationBarsPadding()) {
             Column(
                 Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp).padding(bottom = 18.dp),
@@ -83,7 +101,7 @@ internal fun GroupEditor(
                 Row(Modifier.heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(tr(if (room == null) R.string.group_new else R.string.group_edit),
                         Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                    GroupPortraits(avatars, room?.id.orEmpty(), members)
+                    GroupPortraits(faces, preview)
                 }
                 Spacer(Modifier.height(16.dp))
                 GroupNameField(name, enabled = !busy, error = error) { name = it }
@@ -95,20 +113,50 @@ internal fun GroupEditor(
                         color = if (members.size >= 2) colors.primary else colors.onSurfaceVariant)
                 }
                 Spacer(Modifier.height(10.dp))
+                if (snapshot.profiles_supported) {
+                    Surface(
+                        onClick = { focus.clearFocus(); inviting = true }, enabled = !busy,
+                        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
+                        color = colors.surfaceContainerLow, contentColor = colors.primary,
+                    ) {
+                        Row(Modifier.heightIn(min = 52.dp).padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.PersonAdd, null, Modifier.size(24.dp))
+                            }
+                            Text(tr(R.string.group_invite_existing), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                            Icon(Icons.Rounded.ChevronRight, null, Modifier.size(22.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                }
                 tools.forEach { tool ->
                     val selected = tool in members
                     val availableNow = tool in available
+                    val profile = profiles.firstOrNull { it.tool == tool }
+                    fun assign(role: String) {
+                        val updated = (profile ?: AgentGroupMember(tool = tool)).copy(role = role)
+                        profiles = profiles.filterNot { it.tool == tool } + updated
+                    }
                     GroupMemberRow(
-                        room, avatars, tool, selected, availableNow,
-                        profile = profiles.firstOrNull { it.tool == tool },
+                        preview, faces, tool, selected, availableNow,
+                        profile = profile, session = profile?.sessionIn(snapshot.sessions),
                         settings = if (!snapshot.profiles_supported || !selected) null else ({
                             focus.clearFocus()
                             target = tool
                         }),
+                        onRole = { role ->
+                            assign(role)
+                            roleTarget = null
+                        },
+                        onCustomRole = { roleTarget = tool },
                         enabled = !busy && (selected || availableNow && members.size < 3),
                     ) { include ->
                         focus.clearFocus()
                         members = if (include) members + tool else members - tool
+                    }
+                    if (selected && (roleTarget == tool || !validGroupRole(profile?.role.orEmpty()))) {
+                        RoleField(profile?.role.orEmpty(), enabled = !busy, focus = roleTarget == tool, change = ::assign)
                     }
                     Spacer(Modifier.height(4.dp))
                 }
@@ -117,6 +165,11 @@ internal fun GroupEditor(
                 Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Rounded.Info, null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (snapshot.auto_sessions_supported && members.any { tool ->
+                            profiles.none { it.tool == tool && it.session_id.isNotBlank() }
+                        }) {
+                            Text(tr(R.string.group_invite_auto_hint), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        }
                         if (profiles.any { it.tool in members && it.session_id.isNotBlank() }) {
                             Text(tr(R.string.group_member_link_hint), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                         }
@@ -148,8 +201,8 @@ internal fun GroupEditor(
                     focus.clearFocus()
                     commit(AgentGroupRequest(action = if (room == null) "create" else "edit",
                         name = trimmed, members = members, group_id = room?.id.orEmpty(),
-                        profiles = profiles.filter { it.tool in members },
-                        revision = room?.revision ?: 0L, request_id = createId))
+                        profiles = profiles.filter { it.tool in members }.map { it.copy(role = it.role.trim()) },
+                        revision = room?.revision ?: 0L, request_id = createId)) { faces.commit(preview) }
                 }, Modifier.weight(1f).heightIn(min = 48.dp), enabled = !busy && valid, shape = shape) {
                     Text(tr(if (room == null) R.string.group_create else R.string.group_save))
                 }
@@ -157,19 +210,20 @@ internal fun GroupEditor(
         }
     }
     target?.let { tool ->
-        MemberSettings(room?.id.orEmpty(), profiles.firstOrNull { it.tool == tool } ?: AgentGroupMember(tool = tool),
-            profiles.filter { it.tool in members }, snapshot.sessions, avatars, openSession, dismiss = { target = null }) { profile ->
+        MemberSettings(preview, profiles.firstOrNull { it.tool == tool } ?: AgentGroupMember(tool = tool),
+            profiles.filter { it.tool in members }, snapshot.sessions, faces, openSession, dismiss = { target = null }) { profile ->
             profiles = profiles.filterNot { it.tool == tool } + profile
             target = null
         }
     }
+    faces.MemberEditor(preview, emptySet())
     if (deleting && room != null) AlertDialog(
         onDismissRequest = { deleting = false }, title = { Text(tr(R.string.group_delete)) },
         text = { Text(tr(R.string.group_remove)) },
         dismissButton = { TextButton({ deleting = false }) { Text(tr(R.string.group_dismiss)) } },
         confirmButton = { TextButton({
             deleting = false
-            commit(AgentGroupRequest(action = "delete", group_id = room.id, revision = room.revision))
+            commit(AgentGroupRequest(action = "delete", group_id = room.id, revision = room.revision)) {}
         }) { Text(tr(R.string.group_delete), color = colors.error) } },
     )
 }
@@ -201,43 +255,68 @@ private fun GroupNameField(name: String, enabled: Boolean, error: Int?, change: 
 
 @Composable
 private fun GroupMemberRow(
-    room: AgentGroup?,
-    avatars: GroupAvatars,
+    room: AgentGroup,
+    avatars: GroupFaces,
     tool: String,
     selected: Boolean,
     available: Boolean,
     profile: AgentGroupMember?,
+    session: AgentGroupSession?,
     settings: (() -> Unit)?,
+    onRole: (String) -> Unit,
+    onCustomRole: () -> Unit,
     enabled: Boolean,
     toggle: (Boolean) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val group = room?.id.orEmpty()
-    val name = profile?.name?.takeIf { it.isNotBlank() } ?: avatars.name(group, tool)
+    val name = profile?.name?.takeIf { it.isNotBlank() } ?: avatars.name(room, tool)
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
             .background(if (selected) colors.primary.copy(alpha = 0.11f) else Color.Transparent)
             .toggleable(selected, enabled = enabled, role = Role.Checkbox, onValueChange = toggle)
             .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        // 新勾选的成员需等群设置保存后才能编辑头像。
-        avatars.Portrait(group, tool, 48.dp, edit = enabled && selected && room != null && tool in room.members)
-        Column(Modifier.weight(1f)) {
-            Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall,
-                color = if (selected) colors.primary else colors.onSurface)
-            if (!available) Text(
-                if (selected) tr(R.string.group_unavailable_member, agentName(tool)) else tr(R.string.group_unavailable),
-                style = MaterialTheme.typography.bodySmall, color = colors.error,
-            )
-            else if (settings != null) {
-                val mode = if (!profile?.session_id.isNullOrBlank()) tr(R.string.group_member_linked)
-                    else profile?.model?.takeIf { it.isNotBlank() } ?: tr(R.string.group_member_id_default)
-                val label = profile?.role?.takeIf { it.isNotEmpty() } ?: agentName(tool).takeIf { it != name }
-                Text(listOfNotNull(label, mode).joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-            } else if (name != agentName(tool)) Text(agentName(tool),
-                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        Box {
+            avatars.Portrait(room, tool, 48.dp, edit = enabled && selected)
+            if (enabled && selected) {
+                Surface(Modifier.align(Alignment.BottomEnd), shape = RoundedCornerShape(6.dp),
+                    color = colors.primary, contentColor = colors.onPrimary) {
+                    Icon(Icons.Rounded.Edit, null, Modifier.padding(3.dp).size(10.dp))
+                }
+            }
+        }
+        BoxWithConstraints(Modifier.weight(1f)) {
+            // 窄屏或大字下将选择器移至名字下方，避免挤掉会话标题和昵称。
+            val stacked = maxWidth < 144.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.25f
+            val picker = @Composable {
+                if (settings != null) RolePicker(name, profile?.role.orEmpty(), enabled, onCustomRole, onRole)
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall,
+                        color = if (selected) colors.primary else colors.onSurface)
+                    if (!available) Text(
+                        if (selected) tr(R.string.group_unavailable_member, agentName(tool)) else tr(R.string.group_unavailable),
+                        style = MaterialTheme.typography.bodySmall, color = colors.error,
+                    )
+                    else if (settings != null) {
+                        val mode = when {
+                            profile?.session_id.isNullOrBlank() -> profile?.model?.takeIf { it.isNotBlank() } ?: tr(R.string.group_member_id_default)
+                            session == null -> tr(R.string.group_invite_offline)
+                            profile.automatic -> tr(R.string.group_invite_auto)
+                            else -> session.title.ifBlank { tr(R.string.group_member_linked) }
+                        }
+                        val label = agentName(tool).takeIf { it != name }
+                        Text(listOfNotNull(mode, label).joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    } else if (name != agentName(tool)) Text(agentName(tool),
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    if (stacked) picker()
+                }
+                if (!stacked) picker()
+            }
         }
         if (settings != null) IconButton(settings, enabled = enabled) {
             Icon(Icons.Rounded.Tune, tr(R.string.group_member_settings, agentName(tool)),

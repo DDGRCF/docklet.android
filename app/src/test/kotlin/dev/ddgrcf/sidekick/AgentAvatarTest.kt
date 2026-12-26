@@ -1,7 +1,11 @@
 package dev.ddgrcf.sidekick
 
 import android.content.Context
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.test.core.app.ApplicationProvider
+import dev.ddgrcf.sidekick.motion.ModelPreview
+import dev.ddgrcf.sidekick.motion.ModelView
+import dev.ddgrcf.sidekick.motion.PixelStack
 import dev.ddgrcf.sidekick.service.NotificationVisuals
 import dev.ddgrcf.sidekick.ui.AgentAvatarController
 import dev.ddgrcf.sidekick.ui.AvatarBinding
@@ -10,6 +14,8 @@ import dev.ddgrcf.sidekick.ui.particlePosition
 import dev.ddgrcf.sidekick.ui.supportsGrip
 import dev.ddgrcf.sidekick.ui.AgentIdentities
 import dev.ddgrcf.sidekick.ui.AgentIdentity
+import dev.ddgrcf.sidekick.ui.PixelFrameBuffer
+import dev.ddgrcf.sidekick.ui.PixelStackCache
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
@@ -24,6 +30,40 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AgentAvatarTest {
+    @Test fun unchangedPixelsAreReusedOnlyInsideTheSameLiveBuffer() {
+        val source = PixelStack.character(5)
+        val actor = source.copy(paletteArgb = source.paletteArgb.copyOf())
+        val buffer = PixelFrameBuffer(null)
+        val pose = PixelStack.pose("idle", 240L)
+        val first = buffer.render(actor, pose, ModelView.DEFAULT)
+        val generation = first.asAndroidBitmap().generationId
+        assertSame(first, buffer.render(actor, pose.copy(), ModelView.DEFAULT))
+        assertEquals(generation, first.asAndroidBitmap().generationId)
+        val second = PixelFrameBuffer(null).render(actor, pose, ModelView.DEFAULT)
+        assertNotSame(first.asAndroidBitmap(), second.asAndroidBitmap())
+        val blink = buffer.render(actor, pose.copy(blink = !pose.blink), ModelView.DEFAULT)
+        assertNotSame(first, blink)
+        assertSame(first.asAndroidBitmap(), blink.asAndroidBitmap())
+        val restored = buffer.render(actor, pose, ModelView.DEFAULT)
+        assertNotSame(first, restored)
+        actor.paletteArgb[1] = actor.paletteArgb[1] xor 0x00333333
+        assertNotSame(restored, buffer.render(actor, pose, ModelView.DEFAULT))
+    }
+
+    @Test fun stillFramesKeepTheirPoseWhileInspectorAlwaysRefreshesTheHitMap() {
+        val source = PixelStack.character(5)
+        val actor = source.copy(paletteArgb = source.paletteArgb.copyOf())
+        val still = PixelStackCache.still(actor, "idle")
+        assertSame(still, PixelStackCache.still(source, "idle"))
+        assertEquals(PixelStack.pose("idle", 0L, reduced = true), still.frame.pose)
+        assertNotSame(still, PixelStackCache.still(actor, "approval"))
+        actor.paletteArgb[1] = actor.paletteArgb[1] xor 0x00333333
+        assertNotSame(still, PixelStackCache.still(actor, "idle"))
+        val preview = PixelFrameBuffer(ModelPreview())
+        val image = preview.render(actor, still.frame.pose, ModelView.DEFAULT)
+        assertNotSame(image, preview.render(actor, still.frame.pose, ModelView.DEFAULT))
+    }
+
     @Test fun previewsStartQuietAndParticlesStayInsideTheirOwnFrame() {
         val controller = AgentAvatarController(preview = true)
         assertEquals(1f, controller.sample(controller.birthMs).enterProgress, 0f)

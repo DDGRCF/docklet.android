@@ -111,6 +111,7 @@ internal fun DownloadSheet(store: Downloads, item: DownloadRow, dismiss: () -> U
     val saved = item.record.uri.isNotEmpty()
     ModalBottomSheet(
         onDismissRequest = dismiss,
+        dragHandle = { SheetHandle() },
         containerColor = MaterialTheme.colorScheme.surface,
     ) {
         SessionNoticeLayer {

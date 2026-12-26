@@ -56,7 +56,7 @@ class BindingWindowTest {
         assertEquals("", pickerQuotaText(true, QuotaInfoUi(plan = "none")))
         assertEquals("5h 剩 0%", pickerQuotaText(true, QuotaInfoUi(windows = listOf(w("5h", 100)))))
         val q = QuotaInfoUi(windows = listOf(w("5h", 20), w("7d", 88)), summary = "余量")
-        assertEquals("7d 剩 12% · 5h 剩 80% · 余量", pickerQuotaText(true, q))
+        assertEquals("7d 剩 12% · 余量", pickerQuotaText(true, q))
     }
 
     @Test

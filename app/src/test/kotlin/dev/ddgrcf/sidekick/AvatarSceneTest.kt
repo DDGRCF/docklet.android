@@ -12,7 +12,8 @@ import org.robolectric.RobolectricTestRunner
 class AvatarSceneTest {
     @Test fun waitingAndActivityOverrideLeisure() {
         fun sample(phase: String, action: String = "idle", typed: Float = 0f, gripping: Boolean = false) =
-            sceneInput(phase, action, StackInteraction(typingEnergy = typed), gripping, Feeling.CALM)
+            sceneInput(phase, action, StackInteraction(typingEnergy = typed), Feeling.CALM,
+                motion = if (gripping) StackInteraction(clingPaws = 1) else null)
         for ((state, phases) in mapOf(
             CompanionState.WORKING to listOf("working", "thinking", "summarizing"),
             CompanionState.WAITING to listOf("approval", "question"),

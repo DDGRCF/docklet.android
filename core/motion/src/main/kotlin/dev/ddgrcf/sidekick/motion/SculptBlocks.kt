@@ -14,27 +14,22 @@ import dev.ddgrcf.sidekick.motion.SculptCanvas.shade
 import kotlin.math.*
 
 /**
- * 第三批：9 只干脆利落的 3D 方块风 / 体素机甲角色（槽位 18..26）：
- * 方块机甲、显像管君、方块骑士、方块宇航、街机小子、方块猫机、方块霸龙、方块木枭、量子魔方。
- *
- * 每一只均使用原生 6 面平直切面 3D 方块（[Canvas.box]）精雕，配合各自机械/几何专属动作律动。
+ * 方块伙伴保留方形剪影。外壳、深度面板和手持件使用各自关节的局部坐标。
  */
 internal object SculptBlocks {
 
-    fun draw(c: Canvas, ch: PixelCharacter, pose: StackPose) {
-        val id = ch.id
+    fun draw(c: Canvas, ch: PixelCharacter, pose: StackPose, model: BlockDynamics) {
         val t = pose.animSec
-        when (id) {
-            "cube_bot" -> drawCubeBot(c, ch, pose, t)
-            "cube_tv" -> drawCubeTv(c, ch, pose, t)
-            "cube_knight" -> drawCubeKnight(c, ch, pose, t)
-            "cube_astro" -> drawCubeAstro(c, ch, pose, t)
-            "cube_arcade" -> drawCubeArcade(c, ch, pose, t)
-            "cube_cat" -> drawCubeCat(c, ch, pose, t)
-            "cube_dino" -> drawCubeDino(c, ch, pose, t)
-            "cube_owl" -> drawCubeOwl(c, ch, pose, t)
-            "cube_core" -> drawCubeCore(c, ch, pose, t)
-            else -> drawCubeBot(c, ch, pose, t)
+        when (model) {
+            BlockDynamics.BOT -> drawCubeBot(c, ch, pose, t)
+            BlockDynamics.TV -> drawCubeTv(c, ch, pose, t)
+            BlockDynamics.KNIGHT -> drawCubeKnight(c, ch, pose, t)
+            BlockDynamics.ASTRO -> drawCubeAstro(c, ch, pose, t)
+            BlockDynamics.ARCADE -> drawCubeArcade(c, ch, pose, t)
+            BlockDynamics.CAT -> drawCubeCat(c, ch, pose, t)
+            BlockDynamics.DINO -> drawCubeDino(c, ch, pose, t)
+            BlockDynamics.OWL -> drawCubeOwl(c, ch, pose, t)
+            BlockDynamics.CORE -> drawCubeCore(c, ch, pose, t)
         }
     }
 
@@ -48,21 +43,21 @@ internal object SculptBlocks {
         val bob = pose.compress * 3.2f - abs(pose.stride) * 1.2f
         for (sd in -1..1 step 2) {
             c.blockStep(pose, sd, 15f, 54f, bob, 9f, visor) { x, y, z ->
-                c.box(x, y, z, 11.5f, 8f, 15.5f, visor)
-                c.faceRect(x, y, z + 16f, 6.2f, 2.2f, eye)
+                c.armoredBoot(x, y, z, 11.5f, 8f, 15.5f, body, visor, eye)
             }
         }
         // 厚重装甲躯干 + 胸口发光能量核
-        c.box(0f, 29f + bob, 0f, 29f, 23f, 24f, body, topCol = hi)
-        c.ventCover(29f + bob, -24f, body, accent)
-        c.box(0f, 28f + bob, 24.4f, 16f, 12f, 2.4f, SCREEN_BG_ARGB)
-        for (s in -1..1 step 2) for (i in -1..1) {
-            c.faceRect(s * 22f, 29f + bob + i * 4f, 24.3f, 3.1f, 1.1f, visor)
+        c.casing(0f, 29f + bob, 0f, 29f, 23f, 24f, body, hi, visor)
+        c.relief(Relief.BADGE, 0f, 29f + bob, -24f, 16f, 15f, 2.8f, hi, accent, 2)
+        val pulse = 0.20f + 0.16f * sin(t * 5f)
+        // 散热鳍片夹持中央线圈，能量核的亮度和手部状态灯分别驱动。
+        c.relief(Relief.COIL, 0f, 29f + bob, 24f, 14f, 14f, 4.8f, hi, mix(eye, WHITE_ARGB, pulse))
+        for (s in -1..1 step 2) {
+            c.bevel.draw(c, s * 20.4f, 29f + bob, 24.6f, 5.1f, 12f, 2f, hi, bevel = 1.2f)
+            for (i in -1..1) c.faceRect(s * 20.4f, 29f + bob + i * 4.5f, 26.8f, 3.4f, 1f, visor)
+            c.box(s * 16f, 46f + bob, 23.5f, 8f, 1.5f, 1.2f, visor)
+            c.faceRect(s * 16f, 46f + bob, 25f, 4f, 0.8f, if (s < 0) eye else accent)
         }
-        val pulse = 0.7f + 0.3f * sin(t * 6f)
-        c.faceRect(-6f, 28f + bob, 27.6f, 4.4f, 4.4f, mix(eye, WHITE_ARGB, pulse * 0.4f))
-        c.faceRect(5f, 25f + bob, 27.6f, 4.0f, 2.2f, YELLOW_ARGB)
-        c.faceRect(5f, 31f + bob, 27.6f, 4.0f, 2.2f, accent)
 
         // 肩甲留在原位，肘向外折，抬手时亮出掌心的传感器。
         for (sd in -1..1 step 2) {
@@ -74,10 +69,11 @@ internal object SculptBlocks {
                 c.box(sd * (35f + 6f * plate), 17f + bob, 0f, 9f * plate, 12f * plate, 12f, hi)
                 c.rivet(sd * (35f + 6f * plate), 17f + bob, 12.4f, 3f * plate, accent)
             }
-            c.box(sd * 35f, 17f + bob, 0f, 8.2f, 8f, 11.5f, visor)
+            c.bevel.draw(c, sd * 35f, 17f + bob, 0f, 9.2f, 8.5f, 12.5f, hi, bevel = 2.5f)
+            c.box(sd * 35f, 16f + bob, 12.5f, 6f, 2f, 1f, visor)
+            c.faceRect(sd * 35f, 16f + bob, 13.8f, 4f, 1f, if (sd < 0) eye else accent)
             c.blockArm(sd, sd * 34f, 18f + bob, 3f, tx, 45f + bob - lift * 5.2f, tz, 31f, 7.5f, body, hi) { x, y, z ->
-                c.box(x, y, z, 8.2f, 7.3f, 8f, visor)
-                c.faceRect(x, y, z + 8.5f, 4.2f, 2.6f, if (sd < 0) eye else accent)
+                c.gripper(sd, x, y, z, hi, visor, if (sd < 0) eye else accent)
             }
         }
 
@@ -85,15 +81,19 @@ internal object SculptBlocks {
         c.box(0f, 6f + bob, 0f, 14f, 5.2f, 13f, visor)
         c.blockHead(pose, 0.62f) {
             val hy = -22f + bob
-            c.bevel.draw(c, 0f, hy, 0f, 38f, 29f, 32f, head, topCol = WHITE_ARGB, bevel = 2.3f)
-            if (c.showBackDetails) for (i in -2..2) c.box(i * 8f, hy, -32f, 2.2f, 8f, 0.8f, visor)
+            c.casing(0f, hy, 0f, 38f, 29f, 32f, head, WHITE_ARGB, hi)
+            if (c.showBackDetails) {
+                c.relief(Relief.VENT, 0f, hy - 2f, -32f, 24f, 12f, 3f, hi, accent, 2)
+                c.relief(Relief.PORT, 0f, hy + 17f, -32f, 12f, 4f, 1.8f, visor, eye, 2)
+            }
+            c.faceRect(0f, hy - 24f, 32.4f, 9.6f, 1.7f, visor)
+            for (i in -1..1) c.faceRect(i * 4.6f, hy - 24f, 32.6f, 1.6f, 0.88f, if (i < 1) eye else accent)
             for (s in -1..1 step 2) for (v in -1..1 step 2) {
                 c.rivet(s * 32f, hy + v * 22f, 32f, 2.1f, hi)
             }
             c.glass(0f, hy + 1f, 32.4f, 28f, 19f, 2.6f, SCREEN_BG_ARGB, bevel = 1.25f)
             for (sd in -1..1 step 2) {
-                c.box(sd * 43f, hy + 2f, 0f, 7.2f, 13f, 15f, visor)
-                c.box(sd * 50.5f, hy + 2f, 0f, 2.6f, 6f, 6f, eye, flat = true)
+                c.earphone(sd, sd * 43f, hy + 1f, 7.2f, 13f, 15f, visor, hi, eye)
             }
             for (sd in -1..1 step 2) {
                 c.headRig.antenna(c, pose, sd, hy + 3f, visor, if (sd < 0) eye else accent, tv = false, form = ch.form)
@@ -113,29 +113,36 @@ internal object SculptBlocks {
         val bob = pose.compress * 3f - abs(pose.stride) * 1.8f
         for (sd in -1..1 step 2) {
             c.blockStep(pose, sd, 13f, 54f, bob, 11f, visor) { x, y, z ->
-                c.box(x, y, z, 9.8f, 7.2f, 13f, visor)
+                c.armoredBoot(x, y, z, 9.8f, 7.2f, 13f, visor, body, head)
             }
         }
         // 厚实复古机箱身体
-        c.box(0f, 32f + bob, 0f, 24f, 20f, 21f, accent, topCol = mix(accent, WHITE_ARGB, 0.2f))
-        c.box(0f, 30f + bob, 21.4f, 14f, 9f, 2.0f, CREAM_ARGB)
-        c.faceRect(-6f, 30f + bob, 24.2f, 2.4f, 2.4f, accent)
-        c.faceRect(0f, 30f + bob, 24.2f, 2.4f, 2.4f, eye)
-        c.faceRect(6f, 30f + bob, 24.2f, 2.4f, 2.4f, YELLOW_ARGB)
+        c.casing(0f, 32f + bob, 0f, 24f, 20f, 21f, accent, mix(accent, WHITE_ARGB, 0.2f), visor)
+        c.relief(Relief.PORT, 0f, 30f + bob, 21f, 16f, 8f, 3.6f, CREAM_ARGB, eye)
+        if (c.showBackDetails) {
+            c.bevel.draw(c, 0f, 32f + bob, -21f, 18f, 11f, 1.7f, body, bevel = 1.3f)
+            for (i in -2..2) {
+                val signal = if (i % 2 == 0) hi else eye
+                val height = 4f + 3f * sin(t * 2.5f + i * 1.38f)
+                c.box(i * 5.2f, 40f + bob - height, -22.9f, 1.7f, height, 0.5f, signal, sideCol = signal)
+            }
+        }
+        for (i in -2..2) c.faceRect(i * 5f, 43f + bob, 21.4f, 1.9f, 1.4f, if (i == 2) YELLOW_ARGB else visor)
         // 跳舞时摆臂向两侧打开，收手时肘关节藏在机箱下面。
         for (sd in -1..1 step 2) {
             val lift = pose.handLift(sd)
             val tx = sd * (31f + lift * 2.7f - pose.pawIn * 4f)
             val tz = 8f + lift * 2.4f + pose.reach * 9f - sd * pose.stride * 6f
             c.blockArm(sd, sd * 24f, 23f + bob, 3f, tx, 38f + bob - lift * 3.9f, tz, 23f, 5.9f, visor, body) { x, y, z ->
-                c.box(x, y, z, 7.5f, 7.5f, 7.5f, hi, topCol = head)
+                c.gripper(sd, x, y, z, hi, visor, head)
             }
         }
 
         // 深机身复古 CRT 电视机头（右侧旋钮面板 + 兔耳 V 天线）
         c.blockHead(pose, 0.82f) {
             val hy = -18f + bob
-            c.bevel.draw(c, 0f, hy, 0f, 42f, 31f, 32f, head, topCol = CREAM_ARGB, bevel = 2.3f)
+            c.casing(0f, hy, 0f, 42f, 31f, 32f, head, CREAM_ARGB, hi)
+            for (s in -1..1 step 2) c.relief(Relief.VENT, s * 42f, hy, 7f, 16f, 14f, 1.76f, hi, eye, s)
             c.ventCover(hy, -32f, head, accent)
             // 内嵌电视荧幕（微偏左留出右侧旋钮区）
             c.glass(-5f, hy, 32.4f, 28f, 21f, 2.4f, SCREEN_BG_ARGB, bevel = 1.25f)
@@ -144,11 +151,8 @@ internal object SculptBlocks {
             val scanY = hy - 14f + ((t * 28f) % 28f)
             c.faceRect(-5f, scanY, 35.4f, 24f, 1.2f, mix(SCREEN_BG_ARGB, WHITE_ARGB, 0.22f))
             // 右侧复古旋钮 + 扬声器槽
-            c.box(32f, hy - 8f, 33.0f, 5.2f, 5.2f, 2.8f, accent)
-            c.box(32f, hy + 4f, 33.0f, 5.2f, 5.2f, 2.8f, visor)
-            c.faceRect(32f, hy + 14f, 33.4f, 5.5f, 1.3f, OUTLINE_ARGB)
-            c.faceRect(32f, hy + 18f, 33.4f, 5.5f, 1.3f, OUTLINE_ARGB)
-
+            c.tuner(pose, 32f, hy - 9f, 32.2f, 5.5f, accent, visor, eye)
+            for (i in 0..2) c.faceRect(32f, hy + 14f + i * 3.3f, 32.4f, 5.2f, 0.92f, visor)
             for (sd in -1..1 step 2) {
                 c.headRig.antenna(c, pose, sd, hy, visor, if (sd < 0) accent else YELLOW_ARGB, tv = true, form = ch.form)
             }
@@ -214,23 +218,36 @@ internal object SculptBlocks {
         for (sd in -1..1 step 2) {
             val footShift = if (sd > 0) lunge * 6f else -lunge * 4f
             c.blockStep(pose, sd, 14f, 54f, bob, 10f, visor, shift = footShift) { x, y, z ->
-                c.box(x, y, z, 10.5f, 8.2f, 14f, visor)
+                c.armoredBoot(x, y, z, 10.5f, 8.2f, 14f, armor, visor, gold)
             }
         }
-        // 重装胸铠 + 随突刺甩起的披风
-        c.box(-leanX * 0.6f, 30f + bob, -23f, 26f, 24f, 4.5f, plume, rotZ = lunge * 0.22f - coil * 0.08f)
+        // 披风绕肩缝摆动，背徽跟着同一块布料移动。
+        val swing = pose.earLag * (1f - pose.rest)
+        val capeAngle = lunge * 0.22f - coil * 0.08f - swing * 0.24f
+        val capeX = -leanX * 0.6f - 24f * sin(capeAngle)
+        val capeY = 6f + bob + 24f * cos(capeAngle)
+        c.satin {
+            c.box(capeX, capeY, -23f, 26f, 24f, 4.5f, plume, rotZ = capeAngle)
+            for (s in -1..1 step 2) {
+                val seamX = capeX + s * 22f * cos(capeAngle)
+                val seamY = capeY + s * 22f * sin(capeAngle)
+                c.box(seamX, seamY, -27.5f, 1.2f, 23f, 0.65f, gold, rotZ = capeAngle)
+                c.box(seamX - s * 5f, seamY, -27.5f, 2.5f, 23f, 1.7f, shade(plume, 0.81f), rotZ = capeAngle)
+            }
+        }
         if (c.showBackDetails) {
-            val x = -leanX * 0.6f
-            val angle = lunge * 0.22f - coil * 0.08f
-            c.box(x, 30f + bob, -27.5f, 8f, 8f, 1f, gold, rotZ = angle + 0.785f)
-            c.box(x, 30f + bob, -28.5f, 4f, 4f, 1f, plume, rotZ = angle + 0.785f)
+            c.box(capeX, capeY, -27.5f, 8f, 8f, 1f, gold, rotZ = capeAngle + 0.785f)
+            c.box(capeX, capeY, -28.5f, 4f, 4f, 1f, plume, rotZ = capeAngle + 0.785f)
         }
         c.box(leanX * 0.5f, 29f + bob, 0f, 28f, 22f, 22f, armor, topCol = hi, rotZ = lunge * 0.10f - coil * 0.08f)
-        c.jewel(leanX * 0.5f, 24f + bob, 23.4f, 5.6f, 6.4f, eye)
-        c.faceRect(leanX * 0.5f, 27f + bob, 22.8f, 4.5f, 15f, gold)
-        c.faceRect(leanX * 0.5f, 24f + bob, 22.8f, 18f, 3.8f, gold)
+        c.relief(Relief.BADGE, leanX * 0.5f, 28f + bob, 22f, 17.2f, 18f, 4f, gold, eye)
         for (sd in -1..1 step 2) {
-            c.box(leanX * 0.5f + sd * 35f, 16f + bob, 0f, 12f, 10.5f, 15f, hi, topCol = gold)
+            val px = leanX * 0.5f + sd * 35f
+            c.polished {
+                c.bevel.draw(c, px, 16f + bob, 0f, 12f, 10.5f, 15f, hi, topCol = gold)
+                c.bevel.draw(c, px, 13f + bob, 2f, 12.8f, 5.4f, 15f, armor, topCol = gold)
+                c.box(px, 17f + bob, 17f, 10.6f, 1.1f, 0.8f, gold)
+            }
         }
 
         // 迎面受力时抬盾，突刺时收盾让出剑路。
@@ -239,7 +256,7 @@ internal object SculptBlocks {
         val shieldZ = 9f + coil * 8f - lunge * 4f + guard
         c.blockArm(-1, leanX * 0.5f - 34f, 17f + bob, 0f, shieldX, 32f + bob - guard * 0.74f,
             shieldZ, 28f, 6f, visor, hi) { x, y, z ->
-            c.box(x, y, z + 5f, 14.5f + 4f * ch.form.strength, 18.5f + 5f * ch.form.strength, 6.2f, armor)
+            c.bevel.draw(c, x, y, z + 5f, 14.5f + 4f * ch.form.strength, 18.5f + 5f * ch.form.strength, 6.2f, armor)
             for (s in -1..1 step 2) for (v in -1..1 step 2) {
                 c.rivet(x + 11f * s, y + 15f * v, z + 11.2f, 2.1f, hi)
             }
@@ -247,10 +264,12 @@ internal object SculptBlocks {
                 val h = 8f * ch.form.crest
                 c.box(x, y + 17f, z + 6f, h, h, 5f, gold, rotZ = 0.785f)
             }
-            c.faceRect(x, y, z + 12f, 10f, 14f, gold)
-            c.faceRect(x, y, z + 12.6f, 5.5f, 9.5f, armor)
-            c.faceRect(x, y, z + 13.2f, 3f, 5.4f, eye)
-            c.faceRect(x, y - 2f, z + 13.6f, 1.5f, 1.8f, WHITE_ARGB)
+            c.polished {
+                c.bevel.draw(c, x, y, z + 11.5f, 10.5f, 14f, 1.5f, gold, bevel = 1.1f)
+                c.bevel.draw(c, x, y, z + 12.8f, 8.5f, 12f, 1.2f, visor, bevel = 0.92f)
+                c.box(x, y, z + 14.3f, 6f, 6f, 0.9f, gold, rotZ = 0.785f)
+                c.jewel(x, y, z + 15.2f, 6f, 7.5f, eye)
+            }
         }
 
         val wristX = 43f - coil * 10f + lunge * 13f
@@ -265,11 +284,28 @@ internal object SculptBlocks {
             val bladeLen = pose.resting(22f, 20f) + 4f * ch.form.reach
             val bx = hx + sinR * (10f + bladeLen)
             val by = hyHand - cosR * (10f + bladeLen)
-            c.box(bx, by, hzHand + 2.8f, 0.77f, bladeLen, 0.34f, WHITE_ARGB, rotZ = swordRot)
-            c.box(bx, by, hzHand, 4.6f, bladeLen, 2.8f, if (sleeping) mix(eye, armor, 0.35f) else eye, topCol = WHITE_ARGB, flat = !sleeping, rotZ = swordRot)
+            // 剑刃沿剑脊折出两个反光面，尖部收束，四个顶点随护手同轴旋转。
+            val blade = if (sleeping) mix(eye, armor, 0.35f) else eye
+            val edge = mix(WHITE_ARGB, blade, 0.13f)
+            val tipX = bx + sinR * bladeLen
+            val tipY = by - cosR * bladeLen
+            val rootX = bx - sinR * bladeLen
+            val rootY = by + cosR * bladeLen
+            val endX = tipX - sinR * 8f
+            val endY = tipY + cosR * 8f
+            for (s in -1..1 step 2) {
+                val dx = s * cosR * 4.8f
+                val dy = s * sinR * 4.8f
+                val face = if (s < 0) blade else mix(armor, blade, 0.5f)
+                for (v in -1..1 step 2) {
+                    val peak = hzHand + v * 3.4f
+                    c.quad(rootX, rootY, peak, edge, rootX + dx, rootY + dy, hzHand, face,
+                        endX + dx, endY + dy, hzHand, face, endX, endY, peak, edge)
+                    c.tri(endX, endY, peak, edge, endX + dx, endY + dy, hzHand, face, tipX, tipY, hzHand, WHITE_ARGB)
+                }
+            }
+            c.jewel(rootX, rootY, hzHand + 4f, 3f, 3f, eye)
             if (lunge > 0.35f) {
-                val tipX = hx + sinR * (10f + bladeLen * 2f)
-                val tipY = hyHand - cosR * (10f + bladeLen * 2f)
                 c.glowSph(tipX, tipY, hzHand + 2f, 15f * lunge, eye, 0.45f * lunge)
                 c.faceRect(tipX - 8f, tipY, hzHand + 4f, 15f * lunge, 1.8f, WHITE_ARGB)
             }
@@ -278,12 +314,18 @@ internal object SculptBlocks {
         // T 字重装头盔 + 羽冠
         c.blockHead(pose, 0.46f) {
             val hy = -22f + bob + if (sleeping) 3f else 0f
-            c.bevel.draw(c, leanX * 0.6f, hy, 0f, 33f, 28f, 30f, armor, topCol = hi, bevel = 2.3f)
+            c.casing(leanX * 0.6f, hy, 0f, 33f, 28f, 30f, armor, hi, visor)
+            for (s in -1..1 step 2) {
+                val x = leanX * 0.6f + s * 33f
+                c.relief(Relief.COIL, x, hy - 3f, 6f, 11f, 11f, 2.6f, gold, eye, s)
+                c.box(x, hy - 21f, 0f, 1.2f, 4.5f, 27f, gold)
+            }
             if (c.showBackDetails) for (i in -1..1) {
                 c.box(leanX * 0.6f, hy + 6f + i * 8f, -30f, 22f, 2f, 1f, if (i == -1) gold else visor)
             }
             c.glass(leanX * 0.6f, hy - 2f, 30.4f, 25f, 7.5f, 2.4f, SCREEN_BG_ARGB, bevel = 1.25f)
-            c.box(leanX * 0.6f, hy + 12.6f, 30.2f, 6f, 7.8f, 2.4f, SCREEN_BG_ARGB)
+            c.bevel.draw(c, leanX * 0.6f, hy + 13f, 30.2f, 6f, 10f, 2.6f, visor, bevel = 1.5f)
+            c.jewel(leanX * 0.6f, hy + 12f, 33f, 3f, 8f, gold)
             c.box(leanX * 0.6f, hy - 21f, 29.2f, 34f, 4.5f, 5.2f, gold)
             c.jewel(leanX * 0.6f, hy - 21f, 34.6f, 6f, 5.2f, eye)
             for (s in -1..1 step 2) {
@@ -298,11 +340,20 @@ internal object SculptBlocks {
                     c.jewel(x, hy - 11f, 31f, 5.6f * k, 8f * k, eye)
                 }
                 c.rivet(leanX * 0.6f + 28f * s, hy - 21f, 34.4f, 2.2f, gold)
+                c.bevel.draw(c, leanX * 0.6f + s * 17f, hy + 14f, 30.65f, 10.8f, 7.8f, 1.6f, hi,
+                    bevel = 1.25f, rotZ = -s * 0.16f)
                 for (i in 0..2) c.faceRect(leanX * 0.6f + s * (12f + i * 5f),
-                    hy + 14f, 30.4f, 1.25f, 4.6f - i * 0.81f, visor)
+                    hy + 14f - i * 0.6f, 32.5f, 1.25f, 4.6f - i * 0.81f, visor)
             }
-            c.box(leanX * 0.6f, hy - 35f, 2f, 6.5f, 8.5f, 18f, plume)
-            c.box(leanX * 0.6f, hy - 44f - 6f * ch.form.reach, -6f, 5.8f, 6.5f + 6f * ch.form.reach, 14f, mix(plume, YELLOW_ARGB, 0.25f))
+            // 羽根固定在盔顶，羽梢绕第一段末端继续弯折。
+            val root = swing * 0.23f
+            val tip = swing * 0.49f
+            val dx = 6f * sin(root)
+            val dy = 6f * cos(root)
+            val span = 3f + 6f * ch.form.reach
+            c.box(leanX * 0.6f + dx, hy - 29f - dy, 2f, 6.5f, 8.5f, 18f, plume, rotZ = root)
+            c.box(leanX * 0.6f + 2f * dx + span * sin(tip), hy - 29f - 2f * dy - span * cos(tip),
+                -6f, 5.8f, span + 3.5f, 14f, mix(plume, YELLOW_ARGB, 0.25f), rotZ = tip)
             c.blockEyes(pose, hy - 2f, 34.4f, eye, spread = 12.5f, sz = 4.8f, cx = leanX * 0.6f, vertical = 1.6f)
         }
     }
@@ -320,31 +371,36 @@ internal object SculptBlocks {
         // 背后厚重喷射氧气方包 + 推进器微光
         c.box(0f, 28f + bob, -25f, 25f, 24f, 14f, pack, topCol = suit)
         if (c.showBackDetails) for (s in -1..1 step 2) {
-            c.box(s * 12f, 28f + bob, -39f, 6f, 15f, 2f, suit)
-            c.box(s * 12f, 34f + bob, -41f, 6f, 2.6f, 0.8f, trim)
+            val x = s * 12f
+            c.bevel.draw(c, x, 28f + bob, -39f, 7f, 16f, 4f, suit, bevel = 3.2f)
+            c.box(x, 16f + bob, -43f, 3.8f, 1.8f, 0.6f, MINT_ARGB, sideCol = MINT_ARGB)
+            for (i in 0..1) c.box(x, 22f + bob + 13f * i, -39f, 7.5f, 1.96f, 4.4f, trim)
+            c.box(x, 28.4f + bob, -43.5f, 1.7f, 3.4f, 0.58f, pack)
         }
+        // 失重转向时左右喷口差动，靴子沿深度反向滞后，脚步相位保持不变。
+        val turn = pose.earLag * (1f - pose.rest)
         for (sd in -1..1 step 2) {
-            val thrust = (pose.reach - sd * pose.balanceX).coerceIn(-1f, 1f)
+            val thrust = (pose.reach - sd * (pose.balanceX - 0.55f * turn)).coerceIn(-1f, 1f)
             val fl = pose.resting(8f + sin(t * 14f + sd) * 2f + thrust * 4f, 2f)
             c.box(sd * 12f, 52f + bob, -25f, 7.2f, 4.8f, 7.5f, trim)
             c.glowSph(sd * 12f, 58f + bob + fl * 0.5f, -25f, 12f, MINT_ARGB, 0.55f)
-            c.box(sd * 12f, 58f + bob + fl * 0.4f, -25f, 4.2f, fl * 0.5f, 4.2f, MINT_ARGB, flat = true)
+            c.bevel.draw(c, sd * 12f, 56.5f + bob, -25f, 6.7f, 2f, 7f, pack, bevel = 1.68f)
+            c.bevel.draw(c, sd * 12f, 58f + bob + fl * 0.36f, -25f, 4.6f, fl * 0.48f, 4.6f, MINT_ARGB, bevel = 2.1f)
+            c.box(sd * 12f, 58f + bob + fl * 0.76f, -25f, 2.3f, fl * 0.36f, 2.3f, WHITE_ARGB, flat = true)
             // 厚重宇航靴
-            val drift = sd * sin(t * 1.8f - 0.8f) * 3f - pose.reach * 5f
+            val drift = sd * (sin(t * 1.8f - 0.8f) * 3f - 5f * turn) - pose.reach * 5f
             c.blockStep(pose, sd, 14f, 54f, bob, 9f, pack, floatZ = drift) { x, y, z ->
-                c.box(x, y, z, 10.5f, 7.8f, 13f, suit, topCol = trim)
-                c.box(x, y + 6f, z, 10.8f, 2.3f, 13.5f, pack)
+                c.armoredBoot(x, y, z, 10.5f, 7.8f, 13f, suit, pack, trim)
             }
         }
         // 太空服厚实方身 + 徽章肩章
         c.box(0f, 29f + bob, 0f, 27f, 22f, 22f, suit, topCol = WHITE_ARGB, rotZ = roll * 0.4f)
-        c.box(0f, 27f + bob, 22.5f, 12f, 9f, 2.4f, pack)
+        c.relief(Relief.PORT, 0f, 27f + bob, 22f, 12.6f, 8.4f, 3.9f, pack, MINT_ARGB)
         for (s in -1..1 step 2) {
             c.rivet(s * 17f, 42f + bob, 23f, 2.1f, trim)
             for (i in 0..2) c.faceRect(s * 19f, 24f + bob + 4f * i, 22.4f, 3.2f, 0.72f, pack)
         }
-        c.faceRect(-4.5f, 27f + bob, 25.8f, 3.2f, 2.8f, trim)
-        c.faceRect(4.5f, 27f + bob, 25.8f, 3.2f, 2.8f, MINT_ARGB)
+        c.bevel.draw(c, 0f, 42f + bob, 22f, 6.5f, 3.7f, 2.5f, trim, bevel = 1.5f)
         c.faceRect(0f, 42f + bob, 22.8f, 20f, 2.6f, pack)
         for (sd in -1..1 step 2) {
             val lift = pose.handLift(sd)
@@ -354,19 +410,31 @@ internal object SculptBlocks {
             c.box(sd * 31f, 19f + bob, 3f, 9f, 8f, 10f, suit, topCol = trim)
             c.faceRect(sd * 32f, 20f + bob, 13.5f, 4.4f, 2.2f, if (sd < 0) trim else eye)
             c.blockArm(sd, sd * 30f, 19f + bob, 4f, tx, 42f + bob - lift * 4.8f, tz, 29f, 7f, suit, suit) { x, y, z ->
-                c.box(x, y, z, 8.3f, 6.2f, 8f, trim)
-                c.box(x, y + 2.5f, z + 4f, 7f, 5.4f, 6f, suit)
+                c.gripper(sd, x, y, z, suit, pack, trim)
             }
         }
         // 宽厚方块头盔 + 深邃金琥珀玻璃面罩
         c.blockHead(pose, 0.64f, nod = roll * 0.4f) {
             val hy = -22f + bob
-            c.bevel.draw(c, 0f, hy, 0f, 38f, 31f, 34f, suit, topCol = WHITE_ARGB, bevel = 2.3f)
-            if (c.showBackDetails) c.box(0f, hy + 6f, -34f, 33f, 3.6f, 0.9f, trim)
+            c.casing(0f, hy, 0f, 38f, 31f, 34f, suit, WHITE_ARGB, pack, cut = 5.2f)
+            c.polished {
+                c.bevel.draw(c, 0f, hy + 1f, 32f, 32f, 24f, 4.2f, trim, bevel = 3.4f)
+            }
+            for (s in -1..1 step 2) {
+                val x = s * 32f
+                c.rivet(x, hy + 1f, 35f, 2.5f, pack)
+                c.box(s * 20f, hy - 24f, 31f, 6f, 4f, 5f, pack)
+                c.faceRect(s * 20f, hy - 24f, 36.5f, 4.7f, 1.6f, if (s == 1) eye else WHITE_ARGB)
+            }
+            if (c.showBackDetails) {
+                c.relief(Relief.VENT, 0f, hy - 4f, -34f, 23f, 11f, 3f, pack, trim, 2)
+                c.box(0f, hy + 14f, -34f, 33f, 2f, 0.9f, trim)
+            }
             c.glass(0f, hy + 1f, 34.4f, 28f, 20f, 2.8f, shade(visor, 0.62f), bevel = 1.25f)
             // 玻璃斜向高光方带
-            c.faceRect(-14f, hy - 10f, 37.6f, 7f, 2.8f, WHITE_ARGB)
-            c.faceRect(-6f, hy - 10f, 37.6f, 3f, 2.8f, WHITE_ARGB)
+            val reflection = -12f - c.m20 * 4f
+            c.faceRect(reflection, hy - 12f, 37.6f, 5.6f, 1.26f, CREAM_ARGB)
+            c.faceRect(reflection + 8.8f, hy - 12f, 37.6f, 1.32f, 1.26f, CREAM_ARGB)
             // 侧边耳机环
             for (sd in -1..1 step 2) {
                 val span = 12f * ch.form.reach
@@ -376,7 +444,7 @@ internal object SculptBlocks {
                     for (i in -1..1) c.faceRect(sd * (44f + span), hy + 2f + i * span * 0.51f,
                         span + 0.4f, 3f * ch.form.strength, span * 0.1f, eye)
                 }
-                c.box(sd * 42f, hy + 2f, 0f, 5.8f, 10.5f, 12f, trim)
+                c.earphone(sd, sd * 42f, hy + 2f, 5.8f, 11.5f, 13f, trim, pack, eye)
             }
             c.blockEyes(pose, hy + 2f, 38.2f, eye, spread = 11.5f, sz = 5.0f)
             // 绕身小像素星
@@ -395,12 +463,17 @@ internal object SculptBlocks {
         val bob = pose.compress * 3.2f
         for (sd in -1..1 step 2) {
             c.blockStep(pose, sd, 15f, 54f, bob, 8.5f, visor) { x, y, z ->
-                c.box(x, y, z, 10.5f, 7.8f, 14f, visor)
+                c.armoredBoot(x, y, z, 10.5f, 7.8f, 14f, visor, cab, accent)
             }
         }
         c.blockHead(pose, 0.40f) {
             // 厚重街机主柜体
-            c.bevel.draw(c, 0f, 12f + bob, -2f, 34f, 37f, 29f, cab, topCol = side, bevel = 2.3f)
+            c.casing(0f, 12f + bob, -2f, 34f, 37f, 29f, cab, side, visor)
+            for (s in -1..1 step 2) {
+                c.relief(Relief.BADGE, s * 34f, 8f + bob, -1f, 13f, 19f, 2.4f, accent, eye, s)
+                c.box(s * 30f, -4.5f + bob, 26.5f, 2.3f, 17.5f, 3.2f, visor)
+                c.faceRect(s * 30f, -4.5f + bob, 30f, 0.9f, 16f, if (s < 0) eye else accent)
+            }
             c.ventCover(19f + bob, -31f, cab, accent)
             if (c.showBackDetails) for (i in -2..2) c.box(i * 8f, -8f + bob, -31f, 2.6f, 2.6f, 1f, if (i == 0) eye else accent)
             // 顶部发光 Marquee 招牌灯箱
@@ -427,12 +500,22 @@ internal object SculptBlocks {
             c.screenMouth(pose, pose.gazeX, 1f + bob, 30.8f, 6.5f, YELLOW_ARGB)
 
             // 摇杆跟随注视和偏转，左右按键分别响应双手的按压。
-            c.box(0f, 20f + bob, 29f, 32f, 7.2f, 13f, visor)
-            val stick = (pose.gazeX * 0.17f + pose.balanceX * 0.36f + pose.neck + pose.stride * 0.34f).coerceIn(-0.7f, 0.7f)
+            c.bevel.draw(c, 0f, 20f + bob, 29f, 32f, 7.2f, 13f, visor, bevel = 2f)
+            for (s in -1..1 step 2) {
+                c.faceRect(s * 20f, 20f + bob, 42.4f, 9.4f, 0.8f, accent)
+                for (i in -1..1) {
+                    val ink = if (i == 0) eye else YELLOW_ARGB
+                    c.box(s * (5f + 3f * i), 20f + bob, 42.6f, 0.9f, 2.5f, 0.4f,
+                        ink, rotZ = -s * 0.54f, flat = true)
+                }
+            }
+            val stick = (pose.gazeX * 0.17f + pose.balanceX * 0.36f + pose.neck +
+                pose.stride * 0.34f + pose.earLag * 0.38f).coerceIn(-0.7f, 0.7f)
             val knobX = -21f + sin(stick) * 9f
             val knobY = 15f + bob - cos(stick) * 9f
             c.box((knobX - 21f) * 0.5f, (knobY + 15f + bob) * 0.5f, 36f, 2.2f, 5f, 2.2f, WHITE_ARGB, rotZ = stick)
-            c.box(knobX, knobY, 36f, 4.5f, 4.5f, 4.5f, HEART_ARGB)
+            c.bevel.draw(c, knobX, knobY, 36f, 4.7f, 4.7f, 4.7f, HEART_ARGB, bevel = 2.2f)
+            c.faceRect(knobX - 1f, knobY - 1.4f, 40.9f, 1.4f, 0.8f, WHITE_ARGB)
             for (sd in -1..1 step 2) {
                 val press = minOf(1f, pose.handLift(sd) * 0.24f + pose.reach * 0.3f)
                 val ink = if (sd < 0) eye else YELLOW_ARGB
@@ -443,9 +526,10 @@ internal object SculptBlocks {
             }
             c.anchors.place(c, "pawL", knobX, knobY, 36f)
             // 投币口发光槽
-            c.faceRect(0f, 36f + bob, 27.8f, 8.5f, 6.0f, visor)
-            c.faceRect(-3f, 36f + bob, 28.6f, 2.0f, 3.8f, accent)
-            c.faceRect(3f, 36f + bob, 28.6f, 2.0f, 3.8f, accent)
+            c.relief(Relief.PORT, 0f, 36f + bob, 27f, 12f, 6.8f, 3.6f, visor, accent)
+            for (s in -1..1 step 2) for (row in -1..1) {
+                c.faceRect(s * 21.5f, 36f + bob + 3.4f * row, 27.2f, 5.4f, 0.82f, visor)
+            }
         }
     }
 
@@ -464,38 +548,44 @@ internal object SculptBlocks {
         var tailZ = -16f
         for (i in 0..4) {
             val angle = -1.24f + i * 0.27f + sin(t * 2.8f - i * 0.60f) * 0.27f * pose.motionScale +
-                pose.reach * 0.22f + pose.earLag * 0.20f
+                pose.reach * 0.22f + pose.earLag * (0.06f + i * 0.08f)
             val r = 5.6f - i * 0.32f + 3f * ch.form.softness
-            c.box(tailX, tailY, tailZ, r, 5.6f, r, if (i % 2 == 0) body else hi, rotZ = angle)
+            c.bevel.draw(c, tailX, tailY, tailZ, r, 5.6f, r, if (i % 2 == 0) body else hi, bevel = 1.6f, rotZ = angle)
+            c.box(tailX + sin(angle) * 2.8f, tailY - cos(angle) * 2.8f, tailZ,
+                r + 0.14f, 0.88f, r + 0.16f, if (i == 4) trim else visor, rotZ = angle)
             tailX += sin(angle) * 9.4f
             tailY -= cos(angle) * 9.4f
             tailZ -= 2f + pose.rest * 3f
         }
         for (sd in -1..1 step 2) {
             c.blockStep(pose, sd, 13f, 52f, bob, 12f, hi) { x, y, z ->
-                c.box(x, y, z, 9.2f, 7.2f, 12f, WHITE_ARGB)
+                c.bevel.draw(c, x, y, z, 9.2f, 7.2f, 12f, WHITE_ARGB, bevel = 2.2f)
+                for (i in -1..1) c.bevel.draw(c, x + i * 5.4f, y + 2.2f, z + 11.3f, 2.6f, 3.4f, 2.6f, hi, bevel = 1.5f)
             }
             val lift = pose.handLift(sd)
             val tx = sd * (32f + lift * 1.8f - pose.pawIn * 6f - pose.reach * 6f)
             val tz = 12f + lift * 3f + pose.reach * 12f - sd * pose.stride * 8f
             c.blockArm(sd, sd * 24f, 20f + bob, 7f, tx, 37f + bob - lift * 4.5f, tz, 25f, 6.5f, hi, WHITE_ARGB) { x, y, z ->
-                c.box(x, y, z, 8f, 7.5f, 8.2f, WHITE_ARGB)
-                c.faceRect(x, y + 1f, z + 8.5f, 4.3f, 3.5f, trim)
+                c.bevel.draw(c, x, y, z, 8f, 7.5f, 8.2f, WHITE_ARGB, bevel = 2.6f)
+                c.solidOval(x, y + 2f, z + 8f, 3.8f, 2.7f, 1.4f, trim)
+                for (i in -1..1) c.solidOval(x + i * 3.8f, y - 2f - if (i == 0) 1f else 0f, z + 8f, 1.38f, 1.75f, 1.2f, trim)
             }
         }
-        c.box(0f, 31f + bob, 0f, 25f, 20f, 21f, body, topCol = hi)
+        c.casing(0f, 31f + bob, 0f, 25f, 20f, 21f, body, hi, trim)
+        c.relief(Relief.PORT, 0f, 29f + bob, -21f, 13f, 7f, 2.8f, hi, eye, 2)
         c.box(0f, 12f + bob, 19f, 21f, 3.6f, 4.5f, accent)
-        c.box(0f, 17f + bob, 24f, 5.6f, 5.6f, 5.2f, GOLD_ARGB)
+        c.bevel.draw(c, 0f, 17f + bob, 24f, 5.6f, 5.6f, 5.2f, GOLD_ARGB, bevel = 2f)
+        c.box(0f, 15f + bob, 24f, 6f, 0.9f, 5.7f, YELLOW_ARGB)
 
         c.faceRect(0f, 18f + bob, 29.5f, 1.6f, 1.6f, OUTLINE_ARGB)
         c.faceRect(0f, 21f + bob, 29.5f, 0.65f, 1.6f, OUTLINE_ARGB)
-        c.faceRect(0f, 37f + bob, 21.6f, 5f, 3.3f, trim)
-        for (i in -1..1) c.faceRect(i * 5.4f, 29f + bob + abs(i) * 2f, 21.6f, 1.9f, 1.9f, trim)
+        c.relief(Relief.PAW, 0f, 35f + bob, 21f, 11.2f, 10.8f, 3.4f, WHITE_ARGB, trim)
 
         // 方猫头 + 阶梯尖方块耳
         c.blockHead(pose, 1.12f) {
             val hy = -18f + bob
-            c.bevel.draw(c, 0f, hy, 0f, 34f, 26f, 29f, body, topCol = WHITE_ARGB, bevel = 2.3f)
+            c.casing(0f, hy, 0f, 34f, 26f, 29f, body, WHITE_ARGB, trim)
+            for (i in -1..1) c.faceRect(i * 5.6f, hy - 20.4f, 29.2f, 1.52f, 2.7f - abs(i), trim)
             c.catStripes(hy - 21f, -29f, body, trim)
             c.glass(0f, hy + 1f, 29.4f, 25f, 17f, 2.4f, SCREEN_BG_ARGB, bevel = 1.25f)
             for (sd in -1..1 step 2) {
@@ -506,13 +596,12 @@ internal object SculptBlocks {
                 val sn = sin(tilt); val cs = cos(tilt)
                 val half = 8f + 4.5f * ch.form.reach
                 val tip = half * 2f + 3f
-                c.box(x + half * sn, y - half * cs, 0f, 11f, half + 1f, 10.5f, body, rotZ = tilt)
-                c.box(x + tip * sn, y - tip * cs, 0f, 7f, 6.2f, 8f, body, rotZ = tilt)
-                c.box(x + 9f * sn, y - 9f * cs, 9.8f, 6f, 5.2f, 2f, trim, rotZ = tilt)
+                c.foldedEar(x, y, sd, tilt, half, 10.5f, 11f, body, trim)
                 c.anchors.place(c, if (sd < 0) "earL" else "earR", x + tip * sn, y - tip * cs, 0f)
                 // 侧面方块胡须
-                c.faceRect(sd * 37f, hy + 2f, 22f, 5.2f, 1.5f, OUTLINE_ARGB)
-                c.faceRect(sd * 37f, hy + 8f, 22f, 5.2f, 1.5f, OUTLINE_ARGB)
+                c.box(sd * 34f, hy + 5f, 22f, 2.2f, 6.5f, 3f, hi)
+                for (i in -1..1 step 2) c.box(sd * 39f, hy + 5f + i * 3.4f, 22f, 5.6f, 1f, 1f, visor, rotZ = sd * i * 0.21f)
+                c.relief(Relief.PAW, sd * 34f, hy - 1f, -3f, 11.6f, 11.6f, 1.65f, hi, trim, sd)
             }
             c.blockEyes(pose, hy - 1f, 32.8f, eye, spread = 11.5f, sz = 4.8f)
             c.anchors.place(c, "mouth", 0f, hy + 9f, 32.8f)
@@ -550,19 +639,25 @@ internal object SculptBlocks {
             }
         }
         // 厚重方正身躯 + 橘色肚皮护甲横纹
-        c.box(0f, 28f + stomp, 0f, 26f, 23f, 24f, body, topCol = hi)
+        c.casing(0f, 28f + stomp, 0f, 26f, 23f, 24f, body, hi, accent)
         if (c.showBackDetails) for (i in 0..2) c.box(0f, 14f + stomp + i * 12f, -24f, 6f - i, 4.5f, 3f, accent)
-        c.box(0f, 31f + stomp, 24.4f, 17f, 16f, 2.4f, belly)
-        for (row in 0..2) {
-            c.faceRect(0f, 23f + stomp + row * 8f, 27.2f, 12f, 1.5f, mix(belly, body, 0.35f))
+        for (row in 0..3) {
+            val width = 18.0f - abs(row - 1.5f) * 1.5f
+            val y = 18f + stomp + row * 8.45f
+            val z = 25f - row * 0.46f
+            c.bevel.draw(c, 0f, y, z, width, 4.9f, 3.5f, belly, bevel = 1.4f)
+            c.faceRect(0f, y + 2f, z + 3.6f, width - 2f, 0.58f, mix(belly, body, 0.44f))
+            for (s in -1..1 step 2) c.box(s * (width + 2f), y, 24f, 2.3f, 3.9f, 1.4f, hi, rotZ = s * 0.15f)
         }
         for (sd in -1..1 step 2) {
             val lift = pose.handLift(sd)
             val tx = sd * (32f + lift * 0.9f - pose.pawIn * 2.8f)
             val tz = 18f + pose.reach * 8f - sd * pose.stride * 5f
             c.blockArm(sd, sd * 25f, 22f + stomp, 8f, tx, 30f + stomp - lift * 2.8f, tz, 18f, 4.7f, body, hi) { x, y, z ->
-                c.box(x, y, z, 6.5f, 5.8f, 6f, hi)
-                c.box(x + sd * 2f, y + 3f, z + 6f, 3.4f, 2.4f, 3f, WHITE_ARGB)
+                c.bevel.draw(c, x, y, z, 6.5f, 5.8f, 6f, hi, bevel = 2.4f)
+                for (finger in -1..1 step 2) {
+                    c.bevel.draw(c, x + finger * 2.7f, y + 3f, z + 6f, 2.2f, 2.6f, 3f, WHITE_ARGB, bevel = 1.6f)
+                }
             }
         }
 
@@ -574,14 +669,17 @@ internal object SculptBlocks {
         c.blockHead(pose, 0.78f, nod = open * 0.10f, tilt = tilt) {
             val hy = -16f + stomp
             c.bevel.draw(c, -4f, hy, 4f, 26f, 23f, 28f, body, topCol = hi, bevel = 2.3f)
-            if (c.showBackDetails) for (i in -1..1) {
-                c.box(-4f + 12f * i, hy - 7f, -24f, 3f, if (i == 0) 11f else 7f, 1f, hi)
-            }
+            c.relief(Relief.VENT, -30f, hy, 3f, 13f, 11f, 2f, hi, accent, -1)
             c.bevel.draw(c, 24f, hy - 6f, 4f, 16f, 15f, 26f, body, topCol = hi, bevel = 2.3f)
             c.bevel.draw(c, 31f, hy + 2f, 7f, 17f, 8f, 27f, hi, bevel = 2.3f)
-            for (i in -1..1) c.box(i * 14f - 2f, hy - 28f - 6f * ch.form.reach, 2f, 6.2f,
-                7.2f + 6f * ch.form.reach, 8.2f + 3f * ch.form.strength, accent, rotZ = i * 0.26f * ch.form.crest)
-            for (i in -1..1) c.faceRect(-22f + i * 3f, hy - 4f + i * 6f, 32.5f, 2f, 2f, hi)
+            for (i in -1..1) {
+                val reach = 6f * ch.form.reach + if (i == 0) 2.6f else 0f
+                val spine = i * 14f - 2f
+                val depth = 8.2f + 3f * ch.form.strength
+                val rake = i * (0.15f + 0.11f * ch.form.crest)
+                c.bevel.draw(c, spine, hy - 27f - reach, 2f, 6.2f, 7.2f + reach, depth, accent, bevel = 2.2f, rotZ = rake)
+                c.box(spine, hy - 29f - reach, 2f, 3.4f, 1.66f, depth + 0.15f, GOLD_ARGB, rotZ = rake)
+            }
             val gap = 3.4f + open * 8f + pose.resting(0.8f * sin(t * 2f), 0f)
             val jaw = atan2(gap, 36f)
             val mouthY = hy + 10f + gap * 0.5f
@@ -590,11 +688,23 @@ internal object SculptBlocks {
             c.anchors.face(c, gx, gy, 36.2f, 0f, 47f, mouthY, 29f)
             c.box(32f, mouthY, 8f, 13f, gap * 0.5f, 23f, pal[6])
             c.box(28f, mouthY + 4.8f, 7f, 19f, 5f, 26f, belly, rotZ = jaw)
-            for (tx in 0..2) c.box(23f + tx * 9f, hy + 12f, 32f, 2.8f, 3.1f, 2.4f, WHITE_ARGB)
+            // 长吻、双侧视窗和两排牙齿围绕同一个铰链，转到另一侧也能看到眼睛。
+            for (s in -1..1 step 2) {
+                val sideZ = 4f + s * 28f
+                for (tx in 0..2) c.bevel.draw(c, 23f + tx * 9f, hy + 12f, 7f + s * 25f,
+                    3f, 3.5f, 2.4f, WHITE_ARGB, bevel = 1.2f)
+                for (i in -1..1) c.box(-22f + i * 2f, hy - 4f + i * 6f, sideZ, 2f, 2f, 1f, hi)
+                c.box(40f, hy + 1f, 7f + s * 27f, 3.2f, 2.65f, 0.78f, OUTLINE_ARGB)
+                c.box(-9f, hy + 8f, sideZ, 4.5f, 2.25f, 1.2f, HEART_ARGB, sideCol = HEART_ARGB)
+                c.box(-2f, hy - 16f, sideZ, 13f, 2.4f, 4f, hi, rotZ = 0.14f)
+                c.box(3f, hy - 17f, sideZ, 5f, 1.2f, 4.3f, accent, rotZ = 0.14f)
+            }
             c.glass(-1f, hy - 6f, 33f, 15f, 8f, 2.4f, SCREEN_BG_ARGB, bevel = 1.25f)
             c.blockEye(pose, gx, gy, 36.2f, 5.6f, eye, 1)
-            c.faceRect(40f, hy + 1f, 34.8f, 2.8f, 2.8f, OUTLINE_ARGB)
-            c.faceRect(-9f, hy + 8f, 32.8f, 5f, 2.4f, HEART_ARGB)
+            if (c.showBackDetails) c.reverseScreen {
+                c.glass(1f, hy - 6f, 25f, 15f, 8f, 2.4f, SCREEN_BG_ARGB, bevel = 1.25f)
+                c.blockEye(pose, -gx, gy, 28.2f, 5.6f, eye, -1)
+            }
             c.breath(pose, 47f, mouthY, 29f, 1f, 0.12f, 0f)
         }
     }
@@ -613,27 +723,38 @@ internal object SculptBlocks {
             }
             // 收拢时翼尖贴腹，失去平衡时对侧翼向外展开。
             val lift = pose.handLift(sd) * 0.15f + pose.reach * (1.1f + 0.37f * sin(t * 8f))
-            val flap = pose.resting(0.31f + sin(t * 2.3f) * 0.09f + lift, 0.06f)
+            val trim = sd * pose.earLag * 0.21f
+            val flap = pose.resting(0.31f + sin(t * 2.3f) * 0.09f + lift + trim, 0.06f)
             val tx = sd * (28f + 34f * sin(flap))
             val ty = 5f + bob + 34f * cos(flap)
             val tz = pose.resting(-4f + pose.reach * 20f, 18f)
             c.blockArm(sd, sd * 28f, 5f + bob, 2f, tx, ty, tz, 38f, 8f, body, hi) { x, y, z ->
-                c.box(x, y, z, 7.8f, 6.5f, 6f, brass, rotZ = -sd * flap * 0.6f)
+                // 每片覆羽沿翼尖方向逐层外展，转向时跟着翼腕转动。
+                for (i in -1..1) {
+                    val a = -sd * (flap * 0.64f + i * 0.12f)
+                    val px = x + i * sd * 4.8f * cos(a)
+                    val py = y + i * sd * 4.8f * sin(a) - 4f - i * 2f
+                    c.bevel.draw(c, px, py, z + 5f, 3.1f, 10.5f, 2.6f, if (i == 0) hi else body, bevel = 1.4f, rotZ = a)
+                    c.box(px - sin(a) * 7f, py + cos(a) * 7f, z + 5f, 3.1f, 1.4f, 3f, brass, rotZ = a)
+                }
             }
         }
         // 圆方体躯 + 腹部齿轮纹
-        c.box(0f, 22f + bob, 0f, 30f, 28f, 27f, body, topCol = hi)
+        c.casing(0f, 22f + bob, 0f, 30f, 28f, 27f, body, hi, brass)
         if (c.showBackDetails) for (s in -1..1 step 2) for (i in 0..2) {
             c.box(s * 10f, 15f + bob + i * 10f, -27f, 11f, 2.8f, 1f, if (i == 0) brass else hi, rotZ = -s * 0.45f)
         }
-        c.box(0f, 28f + bob, 27.4f, 19f, 16f, 2.2f, belly)
-        for (i in 0..2) for (s in -1..1 step 2) {
-            c.box(s * 6f, 21f + bob + i * 7f, 30f, 6.8f, 1.6f, 0.85f, brass, rotZ = -s * 0.35f)
+        c.bevel.draw(c, 0f, 28f + bob, 27f, 19f, 16f, 2.2f, belly, bevel = 1.65f)
+        for (s in -1..1 step 2) for (i in 0..2) {
+            c.box(s * 18f, 18f + bob + i * 9f, 28f, 6.8f, 2.6f, 2f, if (i == 0) brass else hi, rotZ = -s * 0.48f)
         }
+        c.relief(Relief.COIL, 0f, 27f + bob, 29.2f, 12.8f, 12.8f, 3.6f, brass, eye)
+        c.jewel(0f, 27f + bob, 32.9f, 3.5f, 4.8f, eye)
 
         c.blockHead(pose, 1.42f) {
             val hy = -20f + bob
-            c.bevel.draw(c, 0f, hy, 0f, 34f, 24f, 30f, body, topCol = hi, bevel = 2.3f)
+            c.casing(0f, hy, 0f, 34f, 24f, 30f, body, hi, brass)
+            c.relief(Relief.BADGE, 0f, hy, -30f, 11f, 14f, 3.5f, brass, eye, 2)
             if (c.showBackDetails) for (s in -1..1 step 2) {
                 c.box(s * 12f, hy, -30f, 11f, 3f, 0.8f, brass, rotZ = -s * 0.45f)
             }
@@ -643,14 +764,23 @@ internal object SculptBlocks {
                 val length = 10f + ch.form.reach * 6f
                 val earX = sd * 24f + sin(tilt) * length
                 val earY = hy - 18f - cos(tilt) * length
-                c.box(earX, earY, 0f, 9.5f, length - 0.8f, 10.5f, brass, rotZ = tilt)
+                c.bevel.draw(c, earX, earY, 0f, 9.5f, length, 10.5f, brass, bevel = 2.8f, rotZ = tilt)
+                c.box(earX, earY, 10.2f, 5.2f, length * 0.76f, 1.4f, body, rotZ = tilt)
+                c.box(earX, earY, 11.6f, 1.2f, length * 0.64f, 0.45f, brass, rotZ = tilt)
                 c.anchors.place(c, if (sd < 0) "earL" else "earR", earX, earY, 0f)
-                c.box(sd * 13.5f, hy + 1f, 30.8f, 11.8f, 12f, 3.6f, brass)
+                c.bevel.draw(c, sd * 13.5f, hy + 1f, 30.8f, 13.4f, 13.2f, 3.6f, brass, bevel = 3f)
+                c.box(sd * 15.5f, hy - 12.6f, 33f, 14.5f, 2.2f, 3.6f, brass, rotZ = -sd * (0.14f + pose.focus * 0.24f))
+                c.box(sd * 20f, hy - 16.5f, 33f, 9.7f, 1.5f, 3f, hi, rotZ = -sd * 0.3f)
+                c.relief(Relief.COIL, sd * 34f, hy, 6f, 10.6f, 10.6f, 1.8f, brass, hi, sd)
                 c.glass(sd * 13.5f, hy + 1f, 34.8f, 8.5f, 8.5f, 1.6f, SCREEN_BG_ARGB, bevel = 1.25f)
             }
             c.blockEyes(pose, hy + 1f, 37f, eye, spread = 13.5f, sz = 5f, gazeLimit = 2.7f, vertical = 2f)
             val beak = hy + 13f + pose.excitement * 2f
-            c.box(0f, beak, 34f, 5.8f, 6.5f, 6.4f, GOLD_ARGB, rotX = 0.28f)
+            for (s in -1..1 step 2) {
+                c.tri(0f, beak - 6f, 34f, YELLOW_ARGB, s * 7f, beak - 1f, 31f, brass, 0f, beak, 43f, GOLD_ARGB)
+                c.tri(0f, beak, 43f, GOLD_ARGB, s * 7f, beak - 1f, 31f, brass, 0f, beak + 10f, 35f, brass)
+                c.tri(s * 7f, beak - 1f, 31f, brass, 0f, beak + 10f, 35f, brass, 0f, beak + 10f, 29f, body)
+            }
             c.anchors.place(c, "mouth", 0f, beak, 40f)
         }
     }
@@ -669,9 +799,10 @@ internal object SculptBlocks {
         for (k in 0 until 8) {
             val sy0 = if (k and 2 == 0) -1f else 1f
             val sz0 = if (k and 4 == 0) -1f else 1f
-            val a = spin * 0.65f + k * (PI.toFloat() / 4f)
+            // 上下两层沿原轨道延迟转过不同角度，轨道中心不随转弯平移。
+            val a = spin * 0.65f + k * (PI.toFloat() / 4f) - pose.earLag * (0.36f + sy0 * 0.08f)
             val rx = 58f + 8f * ch.form.reach + sin(t * 2.2f + k * 0.6f) * 4f - pose.rest * 9f + pose.reach * 5f
-            val px = cos(a) * rx + pose.earLag * 4f
+            val px = cos(a) * rx
             val pz = sin(a) * 26f + sz0 * 8f - 10f + pose.reach * 9f
             val clear = (1f - abs(px) / 38f).coerceAtLeast(0f) * ((pz + 12f) / 16f).coerceIn(0f, 1f)
             val py = bob + sy0 * (34f + sin(t * 2.8f + k) * 4f + clear * 15f + pose.excitement * 4f) -
@@ -683,7 +814,7 @@ internal object SculptBlocks {
             }
             val half = 7.6f + 2.8f * ch.form.strength
             if (ch.form.crest > 0f) c.jewel(px, py, pz + half, 4f * ch.form.crest, 6f * ch.form.crest, WHITE_ARGB)
-            c.box(px, py, pz, half, half, half, col, rotX = spin + k, rotY = spin * 0.8f)
+            c.satellite(px, py, pz, half, col, spin + k, spin * 0.8f)
             c.glowSph(px, py, pz, 12f, col, 0.20f)
         }
 
@@ -691,7 +822,15 @@ internal object SculptBlocks {
         c.blockHead(pose, 1f, nod = sin(t * 1.6f) * 0.10f) {
             c.turnHead(cos(t * 1.2f) * 0.13f)
             c.glowSph(0f, bob, 0f, 40f, eye, 0.22f)
-            c.bevel.draw(c, 0f, bob, 0f, 29f, 29f, 29f, core, topCol = hi, bevel = 2.3f)
+            c.casing(0f, bob, 0f, 29f, 29f, 29f, core, hi, edge)
+            for (s in -1..1 step 2) {
+                c.relief(Relief.COIL, s * 29f, bob, 0f, 16f, 16f, 3.2f, hi, eye, s)
+                for (v in -1..1 step 2) {
+                    val rail = if (v < 0) eye else pink
+                    c.box(s * 27f, bob + v * 24.6f, 0f, 2.4f, 1.2f, 24.4f, rail, sideCol = rail, flat = true)
+                }
+            }
+            c.relief(Relief.VENT, 0f, bob - 29f, 0f, 16f, 10f, 2f, hi, edge, -2)
             if (c.showBackDetails) {
                 c.box(0f, bob, -29f, 13f, 13f, 1.1f, edge, rotZ = 0.785f)
                 c.box(0f, bob, -30f, 9f, 9f, 0.8f, core, rotZ = 0.785f)

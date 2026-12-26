@@ -27,8 +27,10 @@ termlib = "0.4.0"
 robolectric = "4.18.1"
 junit = "4.13.2"
 androidxTestCore = "1.7.0"
+androidxCore = "1.19.1"
 
 [libraries]
+androidx-core = { module = "androidx.core:core", version.ref = "androidxCore" }
 a2ui-model = { module = "androidx.a2ui:a2ui-model", version.ref = "a2ui" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }

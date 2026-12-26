@@ -8,9 +8,9 @@ import dev.ddgrcf.sidekick.i18n.tr
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.layout
@@ -41,7 +41,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import dev.ddgrcf.sidekick.core.store.HistoryEntity
 import dev.ddgrcf.sidekick.core.store.SessionEntity
 import dev.ddgrcf.sidekick.data.SessionActivityState
@@ -187,19 +186,14 @@ internal fun SessionProjectPicker(
     var open by remember { mutableStateOf(false) }
     val selected = projects.find { it.id == selectedId }
     val colors = MaterialTheme.colorScheme
-    Box(Modifier.fillMaxWidth().padding(top = 12.dp)) {
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(colors.surfaceContainer)
-            .clickable { open = true }.padding(horizontal = 12.dp).heightIn(min = 48.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Icon(selected.symbol.image, null, Modifier.size(20.dp), tint = projectColor(selected?.tint))
-            Spacer(Modifier.width(10.dp))
-            Text(tr(R.string.docklet_project_3), style = MaterialTheme.typography.titleSmall)
-            Spacer(Modifier.weight(1f))
-            Text(if (creating) tr(R.string.docklet_new_project_2) else selected?.name ?: tr(R.string.docklet_no_project), Modifier.widthIn(max = 160.dp),
-                style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Icon(Icons.Rounded.ExpandMore, null, Modifier.size(20.dp))
-        }
+    Box(Modifier.fillMaxWidth()) {
+        SessionOptionRow(
+            icon = selected?.symbol?.image ?: ProjectIcons.Layers,
+            iconColor = projectColor(selected?.tint),
+            label = tr(R.string.docklet_project_3),
+            value = if (creating) tr(R.string.docklet_new_project_2) else selected?.name ?: tr(R.string.docklet_no_project),
+            onClick = { open = true },
+        )
         DropdownMenu(expanded = open, onDismissRequest = { open = false },
             modifier = Modifier.width(268.dp).heightIn(max = 320.dp), shape = RoundedCornerShape(16.dp)) {
             DropdownMenuItem(onClick = { open = false; create() },
@@ -277,21 +271,27 @@ internal fun MoveToProject(
     save: (List<ConversationProject>) -> Unit, dismiss: () -> Unit,
 ) {
     fun apply(next: List<ConversationProject>) { save(next); dismiss() }
-    AlertDialog(onDismissRequest = dismiss, modifier = Modifier.width(400.dp).padding(horizontal = 20.dp),
-        properties = DialogProperties(usePlatformDefaultWidth = false), title = { Text(tr(R.string.docklet_move_to_project)) }, text = {
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 280.dp)) {
-            item { SheetActionRow(Icons.Rounded.CreateNewFolder, tr(R.string.docklet_new_project_2), onClick = create) }
-            if (projects.any { member in it.members }) item {
-                SheetActionRow(Icons.Rounded.Close, tr(R.string.docklet_remove_from_project)) { apply(projects.removeMember(member)) }
+    DockletSheet(onDismissRequest = dismiss) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(tr(R.string.docklet_move_to_project), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                TextButton(dismiss) { Text(tr(R.string.docklet_cancel)) }
             }
-            items(projects, key = { it.id }) { p ->
-                SheetActionRow(if (member in p.members) Icons.Rounded.Check else p.symbol.image,
-                    p.name, subtitle = quantity(R.plurals.docklet_conversations, p.members.size)) {
-                    apply(projects.putProject(p.copy(members = p.members + member)))
+            LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                item { SheetActionRow(Icons.Rounded.Add, tr(R.string.docklet_new_project_2), onClick = create) }
+                if (projects.any { member in it.members }) item {
+                    SheetActionRow(Icons.Rounded.Close, tr(R.string.docklet_remove_from_project)) { apply(projects.removeMember(member)) }
+                }
+                if (projects.isNotEmpty()) item { HairlineDivider(Modifier.padding(vertical = 4.dp)) }
+                items(projects, key = { it.id }) { p ->
+                    SheetActionRow(p.symbol.image, p.name, subtitle = quantity(R.plurals.docklet_conversations, p.members.size),
+                        iconTint = projectColor(p.tint), selected = member in p.members) {
+                        apply(projects.putProject(p.copy(members = p.members + member)))
+                    }
                 }
             }
         }
-    }, confirmButton = { TextButton(dismiss) { Text(tr(R.string.docklet_cancel)) } })
+    }
 }
 
 /** 只在新建时填写名称。保留筛选范围外的成员，点保存后才更新归属。 */
@@ -324,6 +324,32 @@ internal fun CreateProjectRow(
 }
 
 @Composable
+private fun ProjectEditSheet(
+    title: String,
+    dismiss: () -> Unit,
+    save: () -> Unit,
+    valid: Boolean = true,
+    subtitle: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    DockletSheet(onDismissRequest = dismiss) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding()
+            .padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
+            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                TextButton(dismiss) { Text(tr(R.string.docklet_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                TextButton(enabled = valid, onClick = save) { Text(tr(R.string.docklet_save)) }
+            }
+            content()
+        }
+    }
+}
+
+@Composable
 internal fun ProjectMembers(
     projects: List<ConversationProject>, prompt: ProjectDialog.Members, choices: Map<String, String>,
     save: (List<ConversationProject>) -> Unit, dismiss: () -> Unit,
@@ -337,50 +363,40 @@ internal fun ProjectMembers(
         choices.entries.filter { it.value.contains(filter.trim(), true) }
             .sortedByDescending { it.key in target.members }
     }
-    AlertDialog(onDismissRequest = dismiss, modifier = Modifier.width(400.dp).padding(horizontal = 20.dp),
-        properties = DialogProperties(usePlatformDefaultWidth = false), title = {
-        Text(tr(R.string.docklet_manage_conversations, target.name), maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }, text = {
-        Column(Modifier.fillMaxWidth()) {
-            OutlinedTextField(filter, { filter = it }, Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true,
-                placeholder = { Text(tr(R.string.docklet_find_sessions_or_history)) },
-                leadingIcon = { Icon(ActionIcons.Search, null) },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedLeadingIconColor = colors.primary,
-                    unfocusedLeadingIconColor = if (filter.isBlank()) colors.onSurfaceVariant else colors.primary,
-                ),
-                shape = CircleShape,
-            )
-            Text(quantity(R.plurals.docklet_conversations_selected, chosen.size), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium)
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 210.dp)) {
-                items(filtered, key = { it.key }) { (key, title) ->
-                    val selected = key in chosen
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
-                        chosen = if (selected) chosen - key else chosen + key
-                    }.padding(vertical = 12.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = selected, onCheckedChange = null)
-                        Spacer(Modifier.width(12.dp))
-                        Column {
-                            Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                            owner[key]?.takeIf { it.id != target.id }?.let {
-                                Text(tr(R.string.docklet_from, it.name), style = MaterialTheme.typography.labelSmall, color = colors.secondary)
-                            }
+    ProjectEditSheet(tr(R.string.docklet_manage_conversations_2), dismiss, subtitle = target.name, save = {
+        save(projects.putProject(target.copy(members = chosen)))
+        dismiss()
+    }) {
+        SidekickSearchField(filter, { filter = it }, tr(R.string.docklet_find_sessions_or_history), Modifier.fillMaxWidth())
+        Text(quantity(R.plurals.docklet_conversations_selected, chosen.size), Modifier.padding(vertical = 10.dp),
+            style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+        // 按筛选前的数量预留列表空间，输入时搜索框不随匹配数量跳动。
+        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).height((choices.size.coerceIn(2, 7) * 56).dp)) {
+            items(filtered, key = { it.key }) { (key, title) ->
+                val selected = key in chosen
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .toggleable(selected, role = Role.Checkbox) { checked ->
+                        chosen = if (checked) chosen + key else chosen - key
+                    }.heightIn(min = 48.dp).padding(vertical = 10.dp, horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = selected, onCheckedChange = null)
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                        owner[key]?.takeIf { it.id != target.id }?.let {
+                            Text(tr(R.string.docklet_from, it.name), style = MaterialTheme.typography.labelSmall, color = colors.secondary)
                         }
                     }
                 }
-                if (filtered.isEmpty()) item { Text(tr(R.string.docklet_no_matching_conversations_2), Modifier.padding(vertical = 18.dp), color = colors.onSurfaceVariant) }
+            }
+            if (filtered.isEmpty()) item {
+                Text(tr(R.string.docklet_no_matching_conversations_2), Modifier.padding(vertical = 18.dp), color = colors.onSurfaceVariant)
             }
         }
-    }, confirmButton = {
-        TextButton(onClick = {
-            save(projects.putProject(target.copy(members = chosen)))
-            dismiss()
-        }) { Text(tr(R.string.docklet_save)) }
-    }, dismissButton = { TextButton(dismiss) { Text(tr(R.string.docklet_cancel)) } })
+    }
 }
 
 /** 与会话共用操作行，删除需单独确认。 */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ProjectActions(project: ConversationProject, projects: List<ConversationProject>,
     manageMembers: () -> Unit, save: (List<ConversationProject>) -> Unit, dismiss: () -> Unit) {
@@ -389,20 +405,13 @@ internal fun ProjectActions(project: ConversationProject, projects: List<Convers
     val duplicate = projects.any { it.id != project.id && it.name.equals(name.trim(), true) }
     when (action) {
         "appearance" -> ProjectAppearance(project, dismiss) { save(projects.putProject(it)); dismiss() }
-        "rename" -> ModalBottomSheet(onDismissRequest = dismiss, containerColor = MaterialTheme.colorScheme.surface,
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-            Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr(R.string.docklet_rename_project), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                    TextButton(enabled = name.isNotBlank() && !duplicate, onClick = {
-                        save(projects.putProject(project.copy(name = name.trim())))
-                        dismiss()
-                    }) { Text(tr(R.string.docklet_save)) }
-                }
-                OutlinedTextField(name, { name = it.take(36) }, Modifier.fillMaxWidth(), label = { Text(tr(R.string.docklet_project_name)) },
-                    singleLine = true, shape = RoundedCornerShape(16.dp), isError = duplicate,
-                    supportingText = { if (duplicate) Text(tr(R.string.docklet_a_project_with_this_name_already)) })
-            }
+        "rename" -> ProjectEditSheet(tr(R.string.docklet_rename_project), dismiss, valid = name.isNotBlank() && !duplicate, save = {
+            save(projects.putProject(project.copy(name = name.trim())))
+            dismiss()
+        }) {
+            OutlinedTextField(name, { name = it.take(36) }, Modifier.fillMaxWidth(), label = { Text(tr(R.string.docklet_project_name)) },
+                singleLine = true, shape = RoundedCornerShape(14.dp), isError = duplicate,
+                supportingText = { if (duplicate) Text(tr(R.string.docklet_a_project_with_this_name_already)) })
         }
         "delete" -> AlertDialog(onDismissRequest = dismiss, title = { Text(tr(R.string.docklet_delete_4, project.name)) },
             text = { Text(tr(R.string.docklet_only_the_project_grouping_will_be)) },
@@ -411,19 +420,16 @@ internal fun ProjectActions(project: ConversationProject, projects: List<Convers
                 dismiss()
             }) { Text(tr(R.string.docklet_delete_project), color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(dismiss) { Text(tr(R.string.docklet_cancel)) } })
-        else -> ModalBottomSheet(onDismissRequest = dismiss, containerColor = MaterialTheme.colorScheme.surface,
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(project.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(quantity(R.plurals.docklet_conversations, project.members.size), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(8.dp))
-                SheetActionRow(Icons.Rounded.Edit, tr(R.string.docklet_rename)) { action = "rename" }
-                SheetActionRow(project.symbol.image, tr(R.string.docklet_icon_and_color), subtitle = "${project.symbol.label} · ${tintLabel(project.tint)}") { action = "appearance" }
-                SheetActionRow(FolderIcon, tr(R.string.docklet_manage_conversations_2), onClick = manageMembers)
-                SheetActionRow(Icons.Rounded.DeleteOutline, tr(R.string.docklet_delete_project), destructive = true) { action = "delete" }
-            }
+        else -> ActionSheet(
+            onDismissRequest = dismiss,
+            title = project.name,
+            subtitle = quantity(R.plurals.docklet_conversations, project.members.size),
+            icon = { ProjectSymbol(project) },
+        ) {
+            SheetActionRow(Icons.Rounded.Edit, tr(R.string.docklet_rename)) { action = "rename" }
+            SheetActionRow(project.symbol.image, tr(R.string.docklet_icon_and_color), subtitle = "${project.symbol.label} · ${tintLabel(project.tint)}") { action = "appearance" }
+            SheetActionRow(FolderIcon, tr(R.string.docklet_manage_conversations_2), onClick = manageMembers)
+            SheetActionRow(Icons.Rounded.DeleteOutline, tr(R.string.docklet_delete_project), destructive = true) { action = "delete" }
         }
     }
 }
@@ -457,15 +463,15 @@ private fun ProjectAppearance(project: ConversationProject, dismiss: () -> Unit,
     var symbol by remember(project.id) { mutableStateOf(project.symbol) }
     val preview = project.copy(icon = symbol.key, tint = chosen)
     val ink = projectColor(chosen)
-    AlertDialog(onDismissRequest = dismiss, title = { Text(tr(R.string.docklet_icon_and_color)) }, text = {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    ProjectEditSheet(tr(R.string.docklet_icon_and_color), dismiss, save = { save(preview) }) {
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 ProjectSymbol(preview)
                 Spacer(Modifier.width(10.dp))
                 Text(project.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
             }
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Column {
                 Text(tr(R.string.docklet_icon, symbol.label), style = MaterialTheme.typography.labelLarge)
                 Column(Modifier.selectableGroup()) {
                     for (line in ProjectIcon.entries.chunked(5)) Row(Modifier.fillMaxWidth()) {
@@ -503,8 +509,7 @@ private fun ProjectAppearance(project: ConversationProject, dismiss: () -> Unit,
                 TextButton(onClick = { symbol = ProjectIcon.Folder; chosen = "默认" }) { Text(tr(R.string.docklet_restore_default)) }
             }
         }
-    }, confirmButton = { TextButton({ save(preview) }) { Text(tr(R.string.docklet_save)) } },
-        dismissButton = { TextButton(dismiss) { Text(tr(R.string.docklet_cancel)) } })
+    }
 }
 
 /** 打开和关闭可中途反转，退出前保留列表中的成员。 */

@@ -41,7 +41,7 @@ class ModelPreviewTest {
 
     @Test fun depthPickingIgnoresTransparentPixelsAndFollowsTheCamera() {
         val preview = ModelPreview()
-        val ch = PixelStack.character(36)
+        val ch = PixelStack.character(18)
         val home = ModelView.DEFAULT
         assertNull(preview.hit(0.5f, 0.5f))
         preview.render(ch, StackPose(), home)

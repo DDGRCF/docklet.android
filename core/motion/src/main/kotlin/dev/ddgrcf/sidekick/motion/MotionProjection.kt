@@ -41,7 +41,7 @@ private fun StackPose.sessionMotion(): StackPose {
 }
 
 internal fun StackPose.projectMotion(character: PixelCharacter, interaction: StackInteraction): StackPose {
-    val base = HiResSculpt.orient(character.id, this).sessionMotion()
+    val base = character.body.orient(this).sessionMotion()
     val grip = interaction.clingPaws != 0
     if (interaction.tiltX == 0f && interaction.tiltY == 0f && interaction.depth == 0f &&
         interaction.driftX == 0f && interaction.driftY == 0f && interaction.catchReach == 0f &&
@@ -58,7 +58,7 @@ internal fun StackPose.projectMotion(character: PixelCharacter, interaction: Sta
         physicsYawBoost = interaction.physicsYawBoost,
         physicsEarLag = interaction.physicsEarLag,
     )
-    val force = HiResSculpt.orient(character.id,
+    val force = character.body.orient(
         PixelStack.pose("idle", 0L, interaction = character.style.respond(input)))
     val free = !grip && burstProgress == 0f && (base.mood == "idle" || base.mood in PixelStack.observing)
     fun paw(side: Int, height: Float, lift: Float) = when {
@@ -82,5 +82,5 @@ internal fun StackPose.projectMotion(character: PixelCharacter, interaction: Sta
         reach = if (grip) 0f else maxOf(base.reach, force.reach),
         compress = maxOf(base.compress, force.compress),
         surprisedMouth = base.surprisedMouth || input.physicsScared || (free && force.surprisedMouth),
-    ).withRetreat(character.id, interaction)
+    ).withRetreat(character.body, interaction)
 }

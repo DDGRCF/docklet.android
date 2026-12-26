@@ -878,7 +878,8 @@ fun SessionContent(
 
     val avatarStore = LocalAgentIdentities.current
     val growthKey = LocalSessionAvatarKey.current
-    val hasAvatar = avatarStore?.getOrNull(growthKey, tool) != null
+    val avatarIdentity = avatarStore?.getOrNull(growthKey, tool)
+    val hasAvatar = avatarIdentity != null
     LaunchedEffect(connectionState, liveAvatarController) {
         val ctrl = liveAvatarController ?: return@LaunchedEffect
         val prev = ctrl.prevConnState
@@ -904,6 +905,10 @@ fun SessionContent(
         running = live && isRunning,
         children = connected && tasks.active > 0,
     )
+    if (liveAvatarController != null && avatarIdentity != null && connected && avatarBridgeOnline &&
+        isRpcSession && !isShellOnly && viewMode == SessionViewMode.CHAT) {
+        BindAvatarDecision(sessionId, liveAvatarController, turns, headerAvatarPhase, tool, avatarIdentity)
+    }
     val lastMessage = messages.lastOrNull()
     LaunchedEffect(headerAvatarPhase, lastMessage?.seq, lastMessage?.partsJson, liveAvatarController, hasAvatar, live) {
         val ctrl = liveAvatarController ?: return@LaunchedEffect

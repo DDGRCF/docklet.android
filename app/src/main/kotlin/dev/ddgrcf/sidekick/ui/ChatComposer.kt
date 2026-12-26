@@ -14,15 +14,12 @@ import android.view.HapticFeedbackConstants
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -74,13 +71,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -733,9 +728,7 @@ internal fun SessionComposer(
             }
         }
 
-        // Composer: one line when idle (field + send), and a bottom action row once the user is
-        // typing. The send affordance always sits on the last row so a prompt that grew to four
-        // lines can never lift it into the air.
+        // 有焦点、草稿或附件时保持展开。切换工具栏不销毁当前输入法连接。
         val composerExpanded = composerFocused || text.isNotEmpty() ||
             pendingAttachments.isNotEmpty() || quotedMessage != null
         val composerBorder by animateColorAsState(
@@ -775,100 +768,68 @@ internal fun SessionComposer(
                     }
                 val queueOnly = dev.ddgrcf.sidekick.vm.isSerialFollowup(tool, isRunning) && sessionConfig?.supportsSteer != true
                 val hasPayloadNow = !resolving && busyPicker == null && (text.isNotBlank() || quotedMessage != null || pendingAttachments.isNotEmpty())
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 4.dp, end = 4.dp, top = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (!composerExpanded) attachmentButton()
-                    TextField(
-                        value = fieldState,
-                        onValueChange = { next ->
-                            val delta = next.text.length - fieldState.text.length
-                            avatarController?.onType(delta, next.text, next.selection.end)
-                            autocompleteDismissed = false
-                            SessionDraftCache.put(draftKey, next.text)
-                            fieldState = next
-                            val nextSlash = extractLeadingSlashQuery(next.text)
-                            val nextAt = if (nextSlash == null) {
-                                COMPOSER_AT_MENTION_REGEX.find(next.text)?.groupValues?.getOrNull(1)
-                            } else {
-                                null
-                            }
-                            if (nextAt != null && nextAt != atQuery) {
-                                onSearchFiles(nextAt)
-                            }
-                        },
-                        placeholder = {
-                            val pendingApprovalNow = pendingRuntimeRequests.any { it.kind == RuntimeRequestKindUi.APPROVAL }
-                            val pendingInputNow = topUserInput?.blocking == true
-                            Text(
-                                text = when {
-                                    pendingApprovalNow -> tr(R.string.docklet_enter_feedback_to_reject_and_guide)
-                                    pendingInputNow && topUserInput.composerQuestion() == null -> tr(R.string.docklet_answer_in_the_card)
-                                    pendingInputNow -> tr(R.string.docklet_type_a_direct_answer_to_the)
-                                    isRunning -> tr(R.string.docklet_add_more_instructions)
-                                    else -> tr(R.string.docklet_enter_a_prompt)
-                                },
-                                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 23.sp),
-                                maxLines = if (composerExpanded) 2 else 1,
-                                overflow = TextOverflow.Ellipsis,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        },
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 23.sp),
-                        singleLine = false,
-                        maxLines = 4,
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = Color.Transparent,
-                            unfocusedContainerColor = Color.Transparent,
-                            disabledContainerColor = Color.Transparent,
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent,
-                            disabledIndicatorColor = Color.Transparent,
-                        ),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
-                        keyboardActions = KeyboardActions.Default,
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp, max = 112.dp)
-                            .padding(horizontal = if (composerExpanded) 4.dp else 0.dp)
-                            .focusRequester(composerFocusRequester)
-                            .onFocusChanged {
-                                if (it.isFocused) autocompleteDismissed = false
-                                composerFocused = it.isFocused
-                                onFocusChanged(it.isFocused)
+                ComposerRows(
+                    expanded = composerExpanded,
+                    leading = attachmentButton,
+                    field = { fieldModifier ->
+                        TextField(
+                            value = fieldState,
+                            onValueChange = { next ->
+                                val delta = next.text.length - fieldState.text.length
+                                avatarController?.onType(delta, next.text, next.selection.end)
+                                autocompleteDismissed = false
+                                SessionDraftCache.put(draftKey, next.text)
+                                fieldState = next
+                                val nextSlash = extractLeadingSlashQuery(next.text)
+                                val nextAt = if (nextSlash == null) {
+                                    COMPOSER_AT_MENTION_REGEX.find(next.text)?.groupValues?.getOrNull(1)
+                                } else {
+                                    null
+                                }
+                                if (nextAt != null && nextAt != atQuery) {
+                                    onSearchFiles(nextAt)
+                                }
                             },
-                    )
-                    // Idle: the send affordance rides the field's own row and the action row is gone.
-                    if (!composerExpanded) {
-                        ComposerTrailingControls(
-                            isRunning = isRunning,
-                            interrupting = interruptingTurn,
-                            hasPayload = hasPayloadNow,
-                            onSend = { dispatchSend() },
-                            onQueue = if (queueEnabled) ({ dispatchSend(queue = true) }) else null,
-                            queueOnly = queueOnly,
-                            onInterrupt = onInterruptTurn,
+                            placeholder = {
+                                val pendingApprovalNow = pendingRuntimeRequests.any { it.kind == RuntimeRequestKindUi.APPROVAL }
+                                val pendingInputNow = topUserInput?.blocking == true
+                                Text(
+                                    text = when {
+                                        pendingApprovalNow -> tr(R.string.docklet_enter_feedback_to_reject_and_guide)
+                                        pendingInputNow && topUserInput.composerQuestion() == null -> tr(R.string.docklet_answer_in_the_card)
+                                        pendingInputNow -> tr(R.string.docklet_type_a_direct_answer_to_the)
+                                        isRunning -> tr(R.string.docklet_add_more_instructions)
+                                        else -> tr(R.string.docklet_enter_a_prompt)
+                                    },
+                                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 23.sp),
+                                    maxLines = if (composerExpanded) 2 else 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            },
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 23.sp),
+                            singleLine = false,
+                            maxLines = 4,
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = Color.Transparent,
+                                unfocusedContainerColor = Color.Transparent,
+                                disabledContainerColor = Color.Transparent,
+                                focusedIndicatorColor = Color.Transparent,
+                                unfocusedIndicatorColor = Color.Transparent,
+                                disabledIndicatorColor = Color.Transparent,
+                            ),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
+                            keyboardActions = KeyboardActions.Default,
+                            modifier = fieldModifier.heightIn(min = 48.dp, max = 112.dp)
+                                .focusRequester(composerFocusRequester)
+                                .onFocusChanged {
+                                    if (it.isFocused) autocompleteDismissed = false
+                                    composerFocused = it.isFocused
+                                    onFocusChanged(it.isFocused)
+                                },
                         )
-                    }
-                }
-
-                AnimatedVisibility(
-                    visible = composerExpanded,
-                    enter = expandVertically(animationSpec = tween(SidekickMotion.Swap, easing = FastOutSlowInEasing)) +
-                        fadeIn(animationSpec = tween(160)),
-                    exit = shrinkVertically(animationSpec = tween(SidekickMotion.Control, easing = FastOutSlowInEasing)) +
-                        fadeOut(animationSpec = tween(120)),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 4.dp, end = 4.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        attachmentButton()
+                    },
+                    tools = {
                         if (sessionConfig != null) {
                             ComposerConfigIcon(
                                 config = sessionConfig,
@@ -876,6 +837,8 @@ internal fun SessionComposer(
                                 onClick = { onOpenSettingsSheet("") },
                             )
                         } else Spacer(Modifier.weight(1f))
+                    },
+                    trailing = {
                         if (sendingFiles) {
                             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                                 androidx.compose.material3.CircularProgressIndicator(
@@ -892,19 +855,14 @@ internal fun SessionComposer(
                             queueOnly = queueOnly,
                             onInterrupt = onInterruptTurn,
                         )
-                    }
-                }
+                    },
+                )
             }
         }
     }
 
     if (showMediaSheet) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showMediaSheet = false },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surface,
-        ) {
+        DockletSheet(onDismissRequest = { showMediaSheet = false }) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

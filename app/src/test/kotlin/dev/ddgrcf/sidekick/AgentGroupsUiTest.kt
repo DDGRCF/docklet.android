@@ -1,5 +1,8 @@
 package dev.ddgrcf.sidekick
 
+import android.graphics.Insets
+import android.view.WindowInsets
+import android.view.WindowManager.LayoutParams
 import androidx.compose.ui.test.*
 import androidx.compose.runtime.*
 import androidx.compose.material3.Text
@@ -17,10 +20,15 @@ import dev.ddgrcf.sidekick.proto.v1.AgentGroupPost
 import dev.ddgrcf.sidekick.proto.v1.AgentGroupRequest
 import dev.ddgrcf.sidekick.proto.v1.AgentGroupResponse
 import androidx.test.core.app.ApplicationProvider
+import dev.ddgrcf.sidekick.ui.AgentAvatarHub
 import dev.ddgrcf.sidekick.ui.AgentIdentities
 import dev.ddgrcf.sidekick.ui.AgentIdentity
 import dev.ddgrcf.sidekick.ui.AvatarSession
 import dev.ddgrcf.sidekick.ui.WorkstationGroups
+import dev.ddgrcf.sidekick.ui.ProjectGap
+import dev.ddgrcf.sidekick.ui.ProjectIconSlot
+import dev.ddgrcf.sidekick.ui.ProjectInset
+import dev.ddgrcf.sidekick.ui.SessionHeaderHeight
 import dev.ddgrcf.sidekick.ui.WorkstationGroupAttachments
 import dev.ddgrcf.sidekick.ui.WorkstationGroupAvatars
 import dev.ddgrcf.sidekick.ui.theme.SidekickTheme
@@ -58,7 +66,7 @@ class AgentGroupsUiTest {
 
     private fun newGroup(dark: Boolean = false, tools: List<String> = listOf("codex", "claude", "pi")) {
         var created: AgentGroup? = null
-        val snapshot = AgentGroupResponse(available = tools, profiles_supported = true, sessions = listOf(task))
+        val snapshot = AgentGroupResponse(available = tools, profiles_supported = true, auto_sessions_supported = true, sessions = listOf(task))
         compose.setContent {
             SidekickTheme(darkTheme = dark) {
                 WorkstationGroups(bridge = "test", openSession = { opened = it }, request = { command ->
@@ -84,6 +92,52 @@ class AgentGroupsUiTest {
         }
         compose.onNodeWithContentDescription("新建群聊").performClick()
         compose.mainClock.advanceTimeBy(600)
+    }
+
+    @Test fun assignRolesAtCreationWithoutOpeningSettingsOrChangingTheSelection() {
+        newGroup()
+        compose.onNode(hasSetTextAction()).performTextInput("上新计划")
+        compose.onNodeWithText("Codex").performClick()
+        compose.onNodeWithText("Pi").performClick()
+        compose.onNodeWithContentDescription("给Codex分配角色").performClick()
+        compose.onNodeWithText("审批者").performClick()
+        compose.onNodeWithContentDescription("给Pi分配角色").performClick()
+        compose.onNodeWithText("执行者").performClick()
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithText("已选 2 位").assertExists()
+        preview("roles-create")
+        compose.onNodeWithText("创建群聊").performClick()
+        compose.runOnIdle {
+            val command = sent.single()
+            assertEquals("create", command.action)
+            assertEquals(listOf("codex", "pi"), command.members)
+            assertEquals(mapOf("codex" to "审批者", "pi" to "执行者"), command.profiles.associate { it.tool to it.role })
+            assertTrue(command.profiles.all { it.session_id.isEmpty() && it.model.isEmpty() && it.name.isEmpty() })
+        }
+    }
+
+    @Test @Config(qualifiers = "zh-rCN-w320dp-h568dp")
+    fun narrowDarkCreationCanAssignCustomRoleWithoutLosingTheMemberOrGroupName() {
+        newGroup(dark = true)
+        compose.onNode(hasSetTextAction()).performTextInput("活动验收")
+        compose.onNodeWithText("Codex").performScrollTo().performClick()
+        compose.onNodeWithText("Claude").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("给Codex分配角色").performScrollTo().performClick()
+        compose.onNodeWithText("产品经理").performClick()
+        compose.onNodeWithContentDescription("给Claude分配角色").performScrollTo().performClick()
+        compose.onNodeWithText("自定义职责").performClick()
+        compose.mainClock.advanceTimeBy(420)
+        compose.onAllNodes(hasSetTextAction()).onLast().performTextInput("核实报价并说明风险")
+        compose.onNodeWithText("产品经理").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("创建群聊").assertIsEnabled().assertIsDisplayed()
+        preview("roles-narrow")
+        compose.onNodeWithText("创建群聊").performClick()
+        compose.runOnIdle {
+            val created = sent.single()
+            assertEquals("活动验收", created.name)
+            assertEquals(mapOf("codex" to "产品经理", "claude" to "核实报价并说明风险"),
+                created.profiles.associate { it.tool to it.role })
+        }
     }
 
     @Test fun createGroupSelectsOnlyInvitedMembers() {
@@ -211,7 +265,130 @@ class AgentGroupsUiTest {
         compose.runOnIdle { assertEquals(task, opened) }
         compose.onNode(hasSetTextAction()).performTextInput("请@小林再看看")
         compose.onNodeWithContentDescription("发送到群聊").performClick()
+        compose.onNodeWithText("@小林").assertDoesNotExist()
         compose.runOnIdle { assertEquals(listOf("codex"), sent.single().mentions) }
+    }
+
+    @Test fun linkedAvatarUsesOnlyTheActualConversationInBothDirections() {
+        val store = AgentIdentities(ApplicationProvider.getApplicationContext(), "test")
+        val canonical = AvatarSession("pi", task.conversation_id, task.session_id).key
+        val old = AvatarSession.member("synthetic-001", "pi")
+        store.save(canonical, AgentIdentity("pi", 2, "阿青"))
+        store.save(old, AgentIdentity("pi", 4, "旧副本"))
+        openRoom(false, linked = true)
+        compose.onNodeWithTag("group_profile_pi").assertContentDescriptionContains("阿青")
+        compose.onNodeWithText("旧副本").assertDoesNotExist()
+        compose.runOnIdle { store.save(canonical, AgentIdentity("pi", 5, "阿蓝")) }
+        compose.onNodeWithTag("group_profile_pi").assertContentDescriptionContains("阿蓝").performClick()
+        compose.onNodeWithText("保存").performClick()
+        compose.runOnIdle {
+            assertEquals("阿蓝", store.getOrNull(canonical)?.name)
+            assertEquals(5, store.getOrNull(canonical)?.portrait)
+            assertTrue(sent.isEmpty())
+        }
+    }
+
+    @Test fun linkedMemberStaysDefaultUntilTheUserChoosesAnAvatarInChat() {
+        val store = AgentIdentities(ApplicationProvider.getApplicationContext(), "test")
+        val canonical = AvatarSession("pi", task.conversation_id, task.session_id).key
+        val placeholder = AvatarSession.member("synthetic-001", "pi")
+        openRoom(false, linked = true)
+        compose.runOnIdle {
+            assertEquals(null, store.getOrNull(canonical))
+            assertEquals(null, store.getOrNull(placeholder))
+        }
+        compose.onNodeWithTag("group_profile_pi").performClick()
+        compose.onNodeWithText("保存").performClick()
+        compose.runOnIdle {
+            assertEquals("Pi", store.getOrNull(canonical)?.name)
+            assertEquals(null, store.getOrNull(placeholder))
+            assertTrue(sent.isEmpty())
+        }
+    }
+
+    @Test fun creatingGroupCanChooseAvatarBeforeSavingWithoutTouchingAnotherSession() {
+        newGroup()
+        compose.onNode(hasSetTextAction()).performTextInput("头像测试")
+        compose.onNodeWithText("Pi").performClick()
+        compose.onNodeWithText("Codex").performClick()
+        compose.onNodeWithTag("group_profile_pi").performTouchInput { click() }
+        compose.onNodeWithTag("avatar_inspector").assertExists()
+        compose.onNodeWithText("保存").performClick()
+        compose.runOnIdle {
+            val store = AgentIdentities(ApplicationProvider.getApplicationContext(), "test")
+            assertTrue(store.neighbors("").isEmpty())
+            assertTrue(sent.isEmpty())
+        }
+        compose.onNodeWithText("创建群聊").performClick()
+        compose.onNodeWithContentDescription("管理群聊").assertIsDisplayed()
+        compose.runOnIdle {
+            val store = AgentIdentities(ApplicationProvider.getApplicationContext(), "test")
+            val group = sent.single().request_id
+            assertEquals("Pi", store.getOrNull(AvatarSession.member(group, "pi"))?.name)
+            assertEquals(null, store.getOrNull(AvatarSession.member(group, "codex")))
+        }
+    }
+
+    @Test fun recentRoomsShowPublicPreviewsAndLinkToInvitesWithoutExtraMenus() {
+        val now = System.currentTimeMillis()
+        val old = AgentGroup(id = "room-weekend", name = "周末计划", updated_unix_ms = now - 3_600_000,
+            members = listOf("pi", "codex"), stage = "idle", posts = listOf(
+                AgentGroupPost(author = "pi", kind = "answer", text = "周六上午去骑车，午饭在江边吃。")))
+        val current = old.copy(id = "room-review", name = "版本验收", updated_unix_ms = now,
+            members = listOf("codex", "claude", "pi"), run_id = "run", stage = "answer", speakers = listOf("pi"),
+            posts = listOf(AgentGroupPost(author = "codex", kind = "answer", text = "我来检查登录和断线重连的测试结果。")))
+        compose.setContent {
+            SidekickTheme(darkTheme = false) {
+                WorkstationGroups(bridge = "test", request = { cmd ->
+                    AgentGroupResponse(groups = listOf(old, current), available = current.members,
+                        profiles_supported = true, auto_sessions_supported = true, sessions = listOf(task),
+                        group = old.takeIf { cmd.action == "get" })
+                }) {}
+            }
+        }
+        compose.onNodeWithText("Pi：周六上午去骑车", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Pi · 执行中").assertIsDisplayed()
+        assertTrue(compose.onNodeWithText("版本验收").fetchSemanticsNode().boundsInWindow.top <
+            compose.onNodeWithText("周末计划").fetchSemanticsNode().boundsInWindow.top)
+        val title = compose.onNodeWithText("版本验收", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val header = compose.onNodeWithText("Agent 群聊", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        with(compose.density) {
+            assertEquals((ProjectInset + ProjectIconSlot + ProjectGap).toPx(), title.left, 1f)
+            assertEquals(SessionHeaderHeight.toPx() / 2, header.center.y, 1f)
+        }
+        preview("inbox")
+        compose.runOnIdle {
+            assertEquals(null, AgentAvatarHub.peek("test", AvatarSession.member(old.id, "pi")))
+        }
+        compose.onNodeWithText("周末计划").performClick()
+        compose.onNodeWithContentDescription("从已有会话邀请").performClick()
+        compose.onNodeWithText("选择会话").assertIsDisplayed()
+        compose.onNodeWithText("重连测试").assertIsDisplayed()
+        compose.runOnIdle {
+            val sessionKey = AvatarSession(task.tool, task.conversation_id, task.session_id).key
+            assertEquals(null, AgentIdentities(ApplicationProvider.getApplicationContext(), "test").getOrNull(sessionKey))
+        }
+    }
+
+    @Test fun singleGroupUsesTheLastPublicMessageAndShowsPendingApprovals() {
+        val room = AgentGroup(id = "room-first", name = "移动端联调",
+            members = listOf("pi", "codex"), stage = "answer", run_id = "new", speakers = listOf("pi"),
+            profiles = listOf(AgentGroupMember(tool = "pi", session_id = task.session_id,
+                conversation_id = task.conversation_id, automatic = true)),
+            posts = listOf(AgentGroupPost(author = "human", kind = "question", text = "看看新版的输入框，键盘展开时还有没有留白？")))
+        compose.setContent {
+            SidekickTheme(darkTheme = true) {
+                WorkstationGroups(bridge = "test", request = {
+                    AgentGroupResponse(groups = listOf(room), available = room.members, profiles_supported = true,
+                        auto_sessions_supported = true, sessions = listOf(task.copy(state = "approval")))
+                }) {}
+            }
+        }
+        compose.onNodeWithText("你：看看新版", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Pi · 等待审批").assertIsDisplayed()
+        compose.onNodeWithText(task.title).assertDoesNotExist()
+        compose.onNodeWithText("新建").assertIsDisplayed()
+        preview("inbox-dark")
     }
 
     private fun openRoom(
@@ -240,7 +417,7 @@ class AgentGroupsUiTest {
                             if (deletedRemotely) throw RpcRemoteException(ErrorCode.ERROR_CODE_NOT_FOUND.name, "missing")
                             remoteMembers?.let { room = room.copy(members = it, revision = room.revision + 1) }
                             AgentGroupResponse(group = room, available = available ?: room.members, attachments_supported = media != null,
-                                profiles_supported = profilesSupported, sessions = if (linked) listOf(task) else emptyList())
+                                profiles_supported = profilesSupported, auto_sessions_supported = profilesSupported, sessions = if (linked) listOf(task) else emptyList())
                         }
                         "send", "stop" -> {
                             sent += command
@@ -256,7 +433,9 @@ class AgentGroupsUiTest {
                                 room.copy(revision = 4, stage = "answer", run_id = command.request_id, posts = room.posts + q)
                             } else room.copy(revision = 5, stage = "stopped", run_id = "")
                             if (command.action == "send") afterSend()
-                            AgentGroupResponse(group = room, attachments_supported = media != null)
+                            AgentGroupResponse(group = room, available = room.members, attachments_supported = media != null,
+                                profiles_supported = profilesSupported, auto_sessions_supported = profilesSupported,
+                                sessions = if (linked) listOf(task) else emptyList())
                         }
                         else -> error("Unexpected request")
                     }
@@ -355,8 +534,8 @@ class AgentGroupsUiTest {
         openRoom(false, media)
         compose.onNodeWithText("+").performClick()
         compose.mainClock.advanceTimeBy(300)
-        compose.onNodeWithContentDescription("选择发言成员").performClick()
-        compose.onNodeWithText("@Pi").performClick()
+        compose.onNode(hasSetTextAction()).performClick().performTextInput("@")
+        compose.onNodeWithTag("group_target_pi").performClick()
         compose.onNodeWithContentDescription("管理群聊").performClick()
         compose.onNodeWithContentDescription("返回").performClick()
         compose.onNodeWithText("本地预览").assertExists()
@@ -403,9 +582,10 @@ class AgentGroupsUiTest {
     @Test fun olderBridgeOnlyShowsTextAndMentions() {
         openRoom(false, null)
         compose.onNodeWithContentDescription("添加附件").assertDoesNotExist()
-        compose.onNodeWithContentDescription("选择发言成员").assertExists()
+        compose.onNodeWithContentDescription("选择发言成员").assertDoesNotExist()
+        compose.onNodeWithText("发消息，输入 @ 提及成员").assertIsDisplayed()
         compose.onNode(hasSetTextAction()).performTextInput("讨论一下")
-        compose.onNodeWithText("最多 4 次调用").assertExists()
+        compose.onNodeWithText("次调用", substring=true).assertDoesNotExist()
     }
 
     @Test fun pickerOffersTheSameMediaKindsAsSessionChat() {
@@ -419,15 +599,16 @@ class AgentGroupsUiTest {
     }
 
     @Test fun chooseMemberAndSendToOnlyThatMember() {
-        openRoom(false)
+        openRoom(false, profilesSupported = true)
+        compose.onNodeWithText("仅讨论", substring = true).assertDoesNotExist()
         compose.onNodeWithText("@Pi").assertDoesNotExist()
         compose.onNodeWithText("允许接话").assertDoesNotExist()
         compose.onNodeWithContentDescription("发送到群聊").assertIsNotEnabled()
         preview("idle")
         val lastMessage = compose.onNodeWithText("那就约在书店", substring = true)
         val originalHeight = lastMessage.fetchSemanticsNode().boundsInRoot.height
-        compose.onNodeWithContentDescription("选择发言成员").performClick()
-        compose.onNodeWithText("@Pi").performClick()
+        compose.onNode(hasSetTextAction()).performClick().performTextInput("@")
+        compose.onNodeWithTag("group_target_pi").performClick()
         compose.onNode(hasSetTextAction()).performTextInput("附近有好吃的吗？")
         compose.onNodeWithText("群内可见").assertExists()
         compose.onNodeWithText("允许接话").assertDoesNotExist()
@@ -441,6 +622,7 @@ class AgentGroupsUiTest {
             assertEquals("synthetic-001", sent.single().group_id)
             assertEquals(3L, sent.single().revision)
             assertEquals("附近有好吃的吗？", sent.single().text)
+            assertTrue(sent.single().work_sessions)
         }
         compose.onNodeWithContentDescription("停止讨论").performClick()
         compose.runOnIdle {
@@ -449,19 +631,115 @@ class AgentGroupsUiTest {
         }
     }
 
+    @Test fun mentionsUseOnlyTheSecondRowAndKeepTheRestOfTheMessage() {
+        openRoom(false, profilesSupported = true)
+        fun rows() = compose.onNodeWithTag("composer_rows").fetchSemanticsNode().boundsInRoot.height
+        val field = compose.onNode(hasSetTextAction())
+        val idle = rows()
+        compose.onNodeWithContentDescription("选择发言成员").assertDoesNotExist()
+        field.performClick().assertIsFocused()
+        compose.onNodeWithText("允许接话").assertIsDisplayed()
+        val expanded = rows()
+        assertTrue(expanded > idle)
+        preview("focused")
+        field.performTextInput("看看＠")
+        compose.onNodeWithTag("group_target_codex").assertIsDisplayed()
+        compose.onNodeWithTag("group_target_pi").assertIsDisplayed()
+        preview("choose")
+        assertEquals(expanded, rows(), 1f)
+        compose.onNodeWithTag("group_target_pi").performClick().assertIsOn()
+        field.assertIsFocused().assertTextContains("看看")
+        assertEquals(expanded, rows(), 1f)
+        field.performTextInput("这个")
+        compose.onNodeWithContentDescription("发送到群聊").performClick()
+        assertEquals(idle, rows(), 1f)
+        compose.runOnIdle {
+            assertEquals("看看这个", sent.single().text)
+            assertEquals(listOf("pi"), sent.single().mentions)
+        }
+    }
+
+    @Test fun tappingAnExistingReplyTargetsOnlyItsAuthorAndFocusesTheInput() {
+        openRoom(false, profilesSupported = true)
+        compose.onNodeWithContentDescription("@ Pi").performClick()
+        compose.onNodeWithTag("group_target_pi").assertIsOn()
+        compose.onNode(hasSetTextAction()).assertIsFocused().performTextInput("继续")
+        compose.onNodeWithContentDescription("发送到群聊").performClick()
+        compose.runOnIdle { assertEquals(listOf("pi"), sent.single().mentions) }
+    }
+
     @Test fun compactComposerExpandsWithoutLosingTheDraft() {
         openRoom(true, profilesSupported = true)
         compose.onNode(hasSetTextAction()).performClick().performTextInput("十点见怎么样？")
-        compose.onNodeWithText("最多 6 次调用").assertExists()
+        compose.onNodeWithText("次调用", substring=true).assertDoesNotExist()
         preview("expanded")
         compose.onNodeWithText("允许接话").performClick()
-        compose.onNodeWithText("最多 3 次调用").assertExists()
+        compose.onNodeWithText("次调用", substring=true).assertDoesNotExist()
         compose.onNode(hasSetTextAction()).assertTextContains("十点见怎么样？")
         compose.onNodeWithContentDescription("发送到群聊").performClick()
         compose.runOnIdle {
             assertTrue(sent.single().brief)
+            assertTrue(sent.single().work_sessions)
             assertEquals(emptyList<String>(), sent.single().mentions)
         }
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "zh-rCN-w347dp-h754dp-560dpi")
+    fun groupKeyboardKeepsTheHeaderStillAndTheComposerAtTheImeEdge() {
+        openRoom(false, profilesSupported = true)
+        val input = compose.onNode(hasSetTextAction())
+        input.performClick().assertIsFocused()
+        compose.onNodeWithText("允许接话").assertIsDisplayed()
+        input.performTextInput("继续讨论")
+        compose.mainClock.advanceTimeBy(400)
+        val window = compose.runOnIdle {
+            checkNotNull(org.robolectric.shadows.ShadowDialog.getShownDialogs().last { it.isShowing }.window)
+        }
+        // 全屏页由 Compose 处理键盘。系统再平移或缩窗会让标题移出屏幕、输入栏悬空。
+        assertEquals(LayoutParams.SOFT_INPUT_ADJUST_NOTHING,
+            window.attributes.softInputMode and LayoutParams.SOFT_INPUT_MASK_ADJUST)
+        val decor = window.decorView
+        val density = decor.resources.displayMetrics.density
+        val nav = (24 * density).toInt()
+        val status = (32 * density).toInt()
+        fun insets(ime: Int) {
+            compose.runOnIdle {
+                decor.dispatchApplyWindowInsets(WindowInsets.Builder()
+                    .setInsets(WindowInsets.Type.statusBars(), Insets.of(0, status, 0, 0))
+                    .setInsets(WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, nav))
+                    .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, ime))
+                    .setVisible(WindowInsets.Type.ime(), ime > 0)
+                    .build())
+            }
+            compose.mainClock.advanceTimeBy(400)
+        }
+        fun titleTop() = compose.onNodeWithText("周末计划").fetchSemanticsNode().boundsInWindow.top
+        fun controlsBottom() = compose.onNodeWithContentDescription("添加附件")
+            .fetchSemanticsNode().boundsInWindow.bottom
+        insets(0)
+        val top = titleTop()
+        val bottom = controlsBottom()
+        assertTrue(top >= status)
+        assertTrue(decor.height - bottom - nav in 0f..(16 * density))
+        for (ime in listOf(991, 730, 0)) {
+            insets(ime)
+            assertEquals(top, titleTop(), 1f)
+            assertEquals(bottom - (maxOf(ime, nav) - nav), controlsBottom(), 1f)
+        }
+        input.assertTextContains("继续讨论").performTextClearance()
+        input.assertIsFocused()
+        compose.onNodeWithText("允许接话").assertIsDisplayed()
+        insets(991)
+        val single = controlsBottom()
+        input.performTextInput("继续讨论")
+        compose.onNodeWithText("允许接话").assertExists()
+        compose.onNodeWithContentDescription("发送到群聊").performClick()
+        compose.mainClock.advanceTimeBy(450)
+        compose.onNodeWithText("允许接话").assertDoesNotExist()
+        compose.onNodeWithContentDescription("停止讨论").assertIsDisplayed()
+        assertEquals(single, controlsBottom(), 1f)
+        assertEquals(top, titleTop(), 1f)
     }
 
     @Test fun companionPreviewIsOnlyOpenedInsideTheMemberEditor() {
@@ -469,7 +747,8 @@ class AgentGroupsUiTest {
         val privateKey = AvatarSession("pi", "synthetic-001", "").key
         store.save(privateKey, AgentIdentity("pi", 1, "Private"))
         openRoom(false)
-        compose.onAllNodesWithTag("group_profile_codex").onFirst().performClick()
+        // 早期发言可能只剩正文露在屏幕上，直接点击最新一条可见回复的头像。
+        compose.onAllNodesWithTag("group_profile_codex").onLast().assertIsDisplayed().performClick()
         compose.onNodeWithTag("avatar_inspector").assertExists()
         compose.onNodeWithTag("room_playfield").assertDoesNotExist()
         compose.onNodeWithText("伙伴圆盘").performClick()
@@ -507,8 +786,8 @@ class AgentGroupsUiTest {
     @Test fun managingTheGroupCanEditASilentMemberWithoutChangingMembership() {
         openRoom(false, silent = "claude")
         compose.onNodeWithTag("group_profile_claude").assertDoesNotExist()
-        compose.onNodeWithContentDescription("选择发言成员").performClick()
-        compose.onNodeWithText("@Pi").performClick()
+        compose.onNode(hasSetTextAction()).performClick().performTextInput("@")
+        compose.onNodeWithTag("group_target_pi").performClick()
         compose.onNode(hasSetTextAction()).performTextInput("原来的问题")
         compose.onNodeWithContentDescription("管理群聊").performClick()
         compose.onAllNodes(isOn()).assertCountEquals(3)
@@ -519,7 +798,7 @@ class AgentGroupsUiTest {
         compose.onAllNodes(isOn()).assertCountEquals(3)
         compose.runOnIdle {
             val store = AgentIdentities(ApplicationProvider.getApplicationContext(), "test")
-            assertEquals("Claude", store.getOrNull(AvatarSession.member("synthetic-001", "claude"))?.name)
+            assertEquals(null, store.getOrNull(AvatarSession.member("synthetic-001", "claude")))
             assertTrue(sent.isEmpty())
         }
         compose.onNodeWithContentDescription("返回").performClick()
@@ -556,14 +835,15 @@ class AgentGroupsUiTest {
 
     @Test fun aRemovedSpeakerMustBeExplicitlyDeselectedBeforeSending() {
         openRoom(false)
-        compose.onNodeWithContentDescription("选择发言成员").performClick()
-        compose.onNodeWithText("@Pi").performClick()
+        compose.onNode(hasSetTextAction()).performClick().performTextInput("@")
+        compose.onNodeWithTag("group_target_pi").performClick()
         compose.onNode(hasSetTextAction()).performTextInput("先看看")
         compose.runOnIdle { remoteMembers = listOf("codex", "claude") }
         compose.mainClock.advanceTimeBy(4000)
         compose.onNodeWithContentDescription("发送到群聊").assertIsNotEnabled()
-        compose.onNodeWithText("@Pi").performClick()
-        compose.onNodeWithText("@Codex").performClick()
+        compose.onNodeWithTag("group_target_pi").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("@")
+        compose.onNodeWithTag("group_target_codex").performClick()
         compose.onNodeWithContentDescription("发送到群聊").performClick()
         compose.runOnIdle { assertEquals(listOf("codex"), sent.single().mentions) }
     }
@@ -593,26 +873,28 @@ class AgentGroupsUiTest {
         compose.onNodeWithTag("avatar_inspector").assertExists()
         compose.runOnIdle {
             val avatars = WorkstationGroupAvatars("test", store)
-            assertTrue(avatars.name("elsewhere", "pi") != "Sunny")
-            assertTrue(avatars.name("synthetic-001", "codex") != "Sunny")
+            assertTrue(avatars.name(AgentGroup(id = "elsewhere"), "pi") != "Sunny")
+            assertTrue(avatars.name(AgentGroup(id = "synthetic-001"), "codex") != "Sunny")
             assertTrue(AgentIdentities(context, "other").getOrNull(member) == null)
             assertTrue(sent.isEmpty())
         }
     }
 
-    // 可选的本地预览仅渲染本测试构造的群消息。
-    private fun preview(name: String) {
-        val destination = System.getenv("DOCKLET_GROUP_PREVIEW_DIR") ?: return
-        compose.runOnIdle {
-            val windows = org.robolectric.shadows.ShadowDialog.getShownDialogs()
-                .filter { it.isShowing }.map { checkNotNull(it.window).decorView }
-            val root = windows.last()
-            val bitmap = android.graphics.Bitmap.createBitmap(root.width, root.height, android.graphics.Bitmap.Config.ARGB_8888)
-            val canvas = android.graphics.Canvas(bitmap)
-            windows.forEach { it.draw(canvas) }
-            java.io.File(destination, "$name.png").outputStream().use {
-                bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
-            }
+    private fun preview(name: String) = compose.captureGroupPreview(name)
+}
+
+// 可选的本地预览仅渲染测试构造的群消息。
+internal fun androidx.compose.ui.test.junit4.ComposeContentTestRule.captureGroupPreview(name: String) {
+    val destination = System.getenv("DOCKLET_GROUP_PREVIEW_DIR") ?: return
+    runOnIdle {
+        val windows = org.robolectric.shadows.ShadowDialog.getShownDialogs()
+            .filter { it.isShowing }.map { checkNotNull(it.window).decorView }
+        val root = windows.last()
+        val bitmap = android.graphics.Bitmap.createBitmap(root.width, root.height, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        windows.forEach { it.draw(canvas) }
+        java.io.File(destination, "$name.png").outputStream().use {
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
         }
     }
 }

@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PermDeviceInformation
+import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material3.AlertDialog
@@ -57,7 +58,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
@@ -69,7 +69,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -89,7 +88,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -115,6 +113,7 @@ private enum class SettingsPage(private val titleId: Int) {
     NOTIFICATIONS(R.string.docklet_notifications_and_live_alerts),
     OFFLINE_PUSH(R.string.docklet_background_offline_push),
     DEVICES(R.string.docklet_registered_devices),
+    COMPANION(R.string.decision_title),
     TERMINAL_FONT(R.string.docklet_terminal_font);
 
     val title: String get() = tr(titleId)
@@ -316,6 +315,7 @@ fun SettingsContent(
                     currentTheme = currentTheme,
                     onSetThemeMode = onSetThemeMode,
                     terminalFontId = terminalFontId,
+                    onOpenCompanion = { currentPage = SettingsPage.COMPANION },
                     onOpenTerminalFont = { currentPage = SettingsPage.TERMINAL_FONT },
                     notificationSummary = buildNotificationSummary(
                         notifyTurnCompleted = notifyTurnCompleted,
@@ -343,6 +343,8 @@ fun SettingsContent(
                     onCopyValue = ::copyWithToast,
                     onRequestLogout = { confirmLogout = true },
                 )
+
+                SettingsPage.COMPANION -> DecisionSettingsPage()
 
                 SettingsPage.NOTIFICATIONS -> NotificationSettingsPage(
                     notifyTurnCompleted = notifyTurnCompleted,
@@ -525,6 +527,7 @@ private fun SettingsHomePage(
     currentTheme: ThemeMode,
     onSetThemeMode: (String) -> Unit,
     terminalFontId: String,
+    onOpenCompanion: () -> Unit,
     onOpenTerminalFont: () -> Unit,
     notificationSummary: String,
     offlinePushSummary: String,
@@ -573,6 +576,13 @@ private fun SettingsHomePage(
                     title = tr(R.string.docklet_terminal_font),
                     subtitle = terminalFontLabel,
                     onClick = onOpenTerminalFont,
+                )
+                SettingsRowDivider(insetWithIcon = true)
+                SettingsNavigationRow(
+                    icon = Icons.Rounded.Pets,
+                    title = tr(R.string.decision_title),
+                    subtitle = decisionSummary(),
+                    onClick = onOpenCompanion,
                 )
             }
         }
@@ -985,16 +995,12 @@ private fun TotpSetupSheet(
     onConfirmTotp: (String) -> Unit,
 ) {
     var totpCode by rememberSaveable { mutableStateOf("") }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-    ) {
+    DockletSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1011,7 +1017,7 @@ private fun TotpSetupSheet(
                 )
                 Text(
                     text = tr(R.string.docklet_two_step_verification_totp),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.titleLarge,
                 )
             }
             Text(
@@ -1086,12 +1092,7 @@ internal fun DiagnosticLogSheet(
     onClear: () -> Unit,
 ) {
     val extras = SidekickThemeExtras.colors
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-    ) {
+    DockletSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1102,7 +1103,7 @@ internal fun DiagnosticLogSheet(
         ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.titleLarge,
                 color = if (crash) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
             )
             Surface(

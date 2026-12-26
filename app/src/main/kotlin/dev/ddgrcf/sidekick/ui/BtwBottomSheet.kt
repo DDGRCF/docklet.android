@@ -4,6 +4,7 @@ import dev.ddgrcf.sidekick.R
 import dev.ddgrcf.sidekick.i18n.quantity
 import dev.ddgrcf.sidekick.i18n.tr
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -15,6 +16,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -94,6 +97,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -132,10 +137,8 @@ fun BtwBottomSheet(
         onSendQuestion(question)
     }
 
-    LaunchedEffect(showQuestions, state.turns.size, state.turns.lastOrNull()?.isLoading, state.turns.lastOrNull()?.answer) {
-        if (showQuestions) {
-            listState.scrollToItem(state.turns.size)
-        } else if (state.turns.isNotEmpty()) {
+    LaunchedEffect(state.turns.size, state.turns.lastOrNull()?.isLoading, state.turns.lastOrNull()?.answer) {
+        if (state.turns.isNotEmpty()) {
             listState.animateScrollToItem(state.turns.lastIndex)
         }
     }
@@ -202,28 +205,44 @@ fun BtwBottomSheet(
 
             if (state.turns.isNotEmpty()) HairlineDivider()
 
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .heightIn(max = listMaxHeight)
-                    .testTag("btw_sheet_list"),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = if (state.turns.isEmpty()) 0.dp else 16.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
-            ) {
-                items(state.turns, key = { it.id }) { turn ->
-                    BtwTurnCard(
-                        turn = turn,
-                        onRetry = { onRetryTurn(turn.id) },
-                        retryEnabled = !state.isBusy,
-                        onCopyText = onCopyText,
-                        onInsertToMainComposer = onInsertToMainComposer,
-                    )
+            // 先为输入栏留足高度。横屏或键盘较高时，让历史和建议在剩余区域滚动。
+            Column(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .heightIn(max = listMaxHeight)
+                        .testTag("btw_sheet_list"),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = if (state.turns.isEmpty()) 0.dp else 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                ) {
+                    items(state.turns, key = { it.id }) { turn ->
+                        BtwTurnCard(
+                            turn = turn,
+                            onRetry = { onRetryTurn(turn.id) },
+                            retryEnabled = !state.isBusy,
+                            onCopyText = onCopyText,
+                            onInsertToMainComposer = onInsertToMainComposer,
+                        )
+                    }
                 }
-                if (showQuestions) {
-                    item {
-                        BtwQuestions(quoted = state.pendingQuote != null, onSend = ::send)
+
+                // 快捷提问贴着输入栏展开。独立于历史列表，避免跳转到最后一条或在折叠时丢失滚动位置。
+                AnimatedVisibility(
+                    visible = showQuestions,
+                    modifier = Modifier.testTag("btw_suggestions"),
+                    enter = expandVertically(expandFrom = Alignment.Bottom, animationSpec = tween(360, easing = FastOutSlowInEasing)) +
+                        fadeIn(tween(260, delayMillis = 40)),
+                    exit = shrinkVertically(shrinkTowards = Alignment.Bottom, animationSpec = tween(320, easing = FastOutSlowInEasing)) +
+                        fadeOut(tween(230)),
+                ) {
+                    Box(
+                        Modifier.fillMaxWidth()
+                            .heightIn(max = (screenHeightDp * .30f).dp)
+                            .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                    ) {
+                        BtwQuestions(quoted = state.pendingQuote != null, enabled = showQuestions && !state.isBusy, onSend = ::send)
                     }
                 }
             }
@@ -242,7 +261,7 @@ fun BtwBottomSheet(
 }
 
 @Composable
-private fun BtwQuestions(quoted: Boolean, onSend: (String) -> Unit) {
+private fun BtwQuestions(quoted: Boolean, enabled: Boolean, onSend: (String) -> Unit) {
     val view = LocalView.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val questions = if (quoted) listOf(
@@ -258,7 +277,7 @@ private fun BtwQuestions(quoted: Boolean, onSend: (String) -> Unit) {
         for ((icon, label) in questions) {
             val question = tr(label)
             Row(
-                Modifier.fillMaxWidth().clickable {
+                Modifier.fillMaxWidth().clickable(enabled = enabled) {
                     SidekickHaptics.tick(view)
                     onSend(question)
                 }.heightIn(min = 48.dp).padding(horizontal = 7.dp, vertical = 6.dp),
@@ -712,19 +731,22 @@ private fun BtwComposerRow(
                 verticalAlignment = Alignment.Bottom,
             ) {
                 Row(Modifier.height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val toggleLabel = tr(if (showQuestions) R.string.docklet_hide_quick_questions else R.string.docklet_show_quick_questions)
                     IconButton(
+                        modifier = Modifier.semantics { contentDescription = toggleLabel },
                         enabled = !isBusy,
                         onClick = {
                             SidekickHaptics.tick(view)
                             onQuestionsChange(!showQuestions)
                         },
                     ) {
-                        Icon(
-                            if (showQuestions) Icons.Outlined.KeyboardArrowDown else Icons.Outlined.Bolt,
-                            tr(if (showQuestions) R.string.docklet_hide_quick_questions else R.string.docklet_show_quick_questions),
-                            Modifier.size(23.dp),
-                            tint = if (isBusy) LocalContentColor.current else MaterialTheme.colorScheme.secondary,
-                        )
+                        Crossfade(showQuestions, animationSpec = tween(220), label = "quickQuestionToggle") { opened ->
+                            Icon(
+                                if (opened) Icons.Outlined.KeyboardArrowDown else Icons.Outlined.Bolt,
+                                contentDescription = null, modifier = Modifier.size(23.dp),
+                                tint = if (isBusy) LocalContentColor.current else MaterialTheme.colorScheme.secondary,
+                            )
+                        }
                     }
                     Box(Modifier.width(1.dp).height(16.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.13f)))
                 }

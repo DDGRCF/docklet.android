@@ -6,6 +6,8 @@ import dev.ddgrcf.sidekick.core.store.SessionEntity
 import dev.ddgrcf.sidekick.proto.v1.*
 import dev.ddgrcf.sidekick.ui.*
 import dev.ddgrcf.sidekick.ui.theme.SidekickTheme
+import dev.ddgrcf.sidekick.vm.QuotaInfoUi
+import dev.ddgrcf.sidekick.vm.QuotaWindowUi
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -73,6 +75,34 @@ class DesktopSessionsTest {
         ui.onNodeWithText("桌面 Agent 会继续运行", substring = true).assertIsDisplayed()
         ui.onNode(hasText("解除接管") and hasClickAction()).performClick()
         ui.runOnIdle { assertEquals(true, detached) }
+    }
+
+    @Test fun inspectingOtherQuotaKeepsTheChosenAgentAndWorkspace() {
+        var started: Pair<String, String>? = null
+        val quota = QuotaInfoUi(windows = listOf(
+            QuotaWindowUi("Gemini 5h", 10), QuotaWindowUi("Gemini 7d", 85),
+            QuotaWindowUi("Claude/GPT 5h", 5), QuotaWindowUi("Claude/GPT 7d", 3),
+        ))
+        ui.setContent {
+            SidekickTheme(darkTheme = false) {
+                BridgeContent(bridgeName = "Demo", sessions = emptyList(), history = emptyList(),
+                    tools = listOf("codex", "agy").map { ToolInfo(name = it, installed = true) },
+                    workspaces = listOf("/a/src", "/b/src").map { Workspace(cwd = it, name = "src") },
+                    toolQuotas = mapOf("antigravity" to quota), error = null, onBack = {}, onRefresh = {},
+                    onClickSession = {}, onClickHistory = {}, onStartNew = { tool, cwd, _ -> started = tool to cwd })
+            }
+        }
+        ui.onNodeWithContentDescription("新建会话").performClick()
+        ui.onNodeWithText("/a/src").performClick()
+        ui.onNodeWithText("浏览目录或新建工作区").assertIsDisplayed()
+        ui.onNodeWithText("/b/src").performClick()
+        ui.onNodeWithText("Gemini 7d 剩 15%").assertIsDisplayed()
+        ui.onNodeWithText("另 3 项").performClick()
+        ui.onNodeWithText("Claude/GPT 7d", substring = true).assertIsDisplayed()
+        ui.onNodeWithContentDescription("关闭").performClick()
+        ui.onNodeWithText("codex").assertIsSelected()
+        ui.onNodeWithText("启动会话").performClick()
+        assertEquals("codex" to "/b/src", started)
     }
 
     @Test fun oldBridgeHasNoDesktopDiscovery() {

@@ -1,9 +1,7 @@
 package dev.ddgrcf.sidekick.ui
 
-import dev.ddgrcf.sidekick.motion.CompanionScene
-import dev.ddgrcf.sidekick.motion.inScene
+import dev.ddgrcf.sidekick.motion.CompanionMotion
 import dev.ddgrcf.sidekick.motion.MotionContext
-import dev.ddgrcf.sidekick.motion.MotionTrack
 import dev.ddgrcf.sidekick.motion.PixelCharacter
 import dev.ddgrcf.sidekick.motion.PixelStack
 import dev.ddgrcf.sidekick.motion.StackInteraction
@@ -16,8 +14,7 @@ internal class AvatarTimeline(private val owner: AgentAvatarController) {
         val motion: GravitySample = AvatarSensorHub.neutral,
     )
 
-    private var track = MotionTrack()
-    private lateinit var scene: CompanionScene
+    private lateinit var engine: CompanionMotion
     var last: Frame? = null
         private set
     private var actorId = ""
@@ -37,9 +34,8 @@ internal class AvatarTimeline(private val owner: AgentAvatarController) {
     ): Frame {
         val director = owner.director
         if (actorId != actor.id) {
-            if (actorId.isNotEmpty()) track = MotionTrack()
             actorId = actor.id
-            scene = CompanionScene(actor.id, owner.motionSeed xor actor.id.hashCode())
+            engine = CompanionMotion(actor.id, owner.motionSeed xor actor.id.hashCode(), owner.birthMs)
             owner.response.reset()
             last = null
         }
@@ -55,20 +51,12 @@ internal class AvatarTimeline(private val owner: AgentAvatarController) {
         val grip = sensorEnabled && context != MotionContext.INSPECTOR && effects && !sleeping && supportsGrip(actor.id)
         val physics = if (grip) stepPhysics(motion, now) else null
         val input = if (effects) owner.sample(now) else StackInteraction()
-        track.feeling = director.mind.feeling(now)
-        val pose = track.sample(
-            actor, action, owner.globalElapsedMs(now),
-            if (context == MotionContext.INSPECTOR) motion.applyTo(input) else input, offset,
-            director.takeIf { it.hasRunningSequence() }?.stepElapsedMs(now),
-            context = context,
-        )
-        val projected = if (context == MotionContext.INSPECTOR) pose
-            else PixelStack.sessionProjection(actor, pose, motion.applyTo(input, physics))
         val cues = sceneInput(
-            base, action, input, physics?.clingPaws?.let { it != 0 } == true, track.feeling,
-            balanceX = projected.balanceX.takeIf { sensorEnabled },
+            base, action, input, director.mind.feeling(now),
+            motion = if (sensorEnabled) motion.applyTo(input, physics) else null,
+            offsetMs = offset, localMs = director.takeIf { it.hasRunningSequence() }?.stepElapsedMs(now),
         )
-        val composed = projected.inScene(actor.id, scene.sample(actor, now, cues))
+        val composed = engine.sample(actor, now, cues, context)
         at = now
         phase = base
         revision = owner.wakeTick

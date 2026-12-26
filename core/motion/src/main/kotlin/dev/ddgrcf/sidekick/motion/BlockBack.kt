@@ -1,7 +1,6 @@
 package dev.ddgrcf.sidekick.motion
 
 import dev.ddgrcf.sidekick.motion.SculptCanvas.Canvas
-import dev.ddgrcf.sidekick.motion.SculptCanvas.OUTLINE_ARGB
 import dev.ddgrcf.sidekick.motion.SculptCanvas.WHITE_ARGB
 import dev.ddgrcf.sidekick.motion.SculptCanvas.mix
 
@@ -11,11 +10,7 @@ internal val Canvas.showBackDetails: Boolean get() = m22 < 0.4f
 // 在头部或躯干自己的坐标系中绘制。z 是壳体背面。
 internal fun Canvas.ventCover(y: Float, z: Float, shell: Int, light: Int) {
     if (!showBackDetails) return
-    val rim = mix(shell, OUTLINE_ARGB, 0.53f)
-    box(0f, y, z, 22f, 15f, 1.4f, rim)
-    box(0f, y, z - 1.4f, 20f, 13f, 0.9f, shell)
-    for (row in -1..1) box(4f, y + row * 6f, z - 2.4f, 9f, 1.5f, 0.4f, rim, edgeHighlight = false)
-    box(-12f, y, z - 2.4f, 2.4f, 6f, 0.5f, light, sideCol = light, flat = true)
+    relief(Relief.VENT, 0f, y, z, 22f, 14f, 3.3f, shell, light, 2)
 }
 
 internal fun Canvas.catStripes(y: Float, z: Float, coat: Int, trim: Int) {

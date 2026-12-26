@@ -1,0 +1,14 @@
+<resources>
+    <string name="group_invite_existing">从已有会话邀请</string>
+    <string name="group_invite_title">选择会话</string>
+    <string name="group_invite_search">搜索会话、Agent 或目录</string>
+    <string name="group_invite_no_results">没有匹配的会话</string>
+    <string name="group_invite_empty">暂无可邀请的在线会话。要邀请历史会话，请先在会话列表里恢复。</string>
+    <string name="group_invite_hint">每种 Agent 可选一个会话。取消勾选只会解除关联，原会话会保留。</string>
+    <string name="group_invite_replace_title">更换 %1$s 的会话？</string>
+    <string name="group_invite_replace_body">保存后，%1$s 会在「%2$s」里使用该会话的目录、上下文和模型工作。原会话会保留。</string>
+    <string name="group_invite_replace">更换会话</string>
+    <string name="group_invite_auto_hint">未关联的成员首次发言时会自动新建工作会话。</string>
+    <string name="group_invite_auto">独立工作会话</string>
+    <string name="group_invite_offline">原会话不在线</string>
+</resources>

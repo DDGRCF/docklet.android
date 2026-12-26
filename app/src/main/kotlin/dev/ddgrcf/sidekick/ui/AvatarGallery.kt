@@ -65,7 +65,6 @@ private fun avatarCharacterLabel(id: String): String = when (id) {
     "head_panda" -> tr(R.string.agent_avatar_head_panda)
     "head_dev" -> tr(R.string.agent_avatar_head_dev)
     "head_slime" -> tr(R.string.agent_avatar_head_slime)
-    "sprout" -> tr(R.string.agent_avatar_sprout)
     "head_king" -> tr(R.string.agent_avatar_head_king)
     else -> id
 }

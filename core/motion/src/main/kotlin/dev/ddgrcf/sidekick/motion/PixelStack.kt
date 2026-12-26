@@ -22,7 +22,8 @@ data class PixelCharacter(
 ) {
     val form = growth?.form ?: hatchling
     val temperament = growth?.temperament ?: Temperament(id.hashCode())
-    internal val style = MotionStyle(id, temperament, growth?.preference)
+    internal val body = CompanionBody.requireBody(id)
+    internal val style = MotionStyle(body.physique, temperament, growth?.preference)
     val proportion = growth?.let { 1f + (it.study - it.train) * 0.000055f - it.bond * 0.000025f } ?: 1f
 
     override fun equals(other: Any?): Boolean =
@@ -475,92 +476,8 @@ object PixelStack {
         else -> 1f
     }
 
-    /** 每个物种独一无二的专属招牌动作！ */
-    fun signatureAction(speciesId: String): String = when (speciesId) {
-        "dino" -> "roar"           // 恐龙咆哮跺脚
-        "dragon" -> "fire_breath"  // 神龙腾云喷火
-        "tiger" -> "pounce"        // 猛虎扑跃爪痕
-        "lion" -> "king_roar"      // 王者低吼震波
-        "robot" -> "laser_scan"    // 机器人激光扫描
-        "cat" -> "purr_knead"      // 猫咪踩奶呼噜
-        "dog" -> "tail_wag"        // 狗狗高速摇尾
-        "bunny" -> "hyper_hop"     // 机器兔能量连跳
-        "fox" -> "foxfire"         // 小狐狸狐火幻舞
-        // 9 只纯神兽 / 自然动物专属动作
-        "azure_dragon" -> "fire_breath"
-        "ember_dragon" -> "fire_breath"
-        "frost_dragon" -> "spin"
-        "storm_dragon" -> "laser_scan"
-        "koi_fish" -> "swim"
-        "phoenix" -> "soar"
-        "spirit_deer" -> "hyper_hop"
-        "nine_tail_fox" -> "foxfire"
-        "star_jellyfish" -> "dance"
-        // 9 只方块风 / 体素机甲专属动作
-        "cube_bot" -> "laser_scan"
-        "cube_tv" -> "dance"
-        "cube_knight" -> "salute"
-        "cube_astro" -> "bounce"
-        "cube_arcade" -> "party"
-        "cube_cat" -> "purr_knead"
-        "cube_dino" -> "roar"
-        "cube_owl" -> "spin"
-        "cube_core" -> "spin"
-        // 9 只超大号方块大头专属动作
-        "head_bot" -> "laser_scan"
-        "head_kitty" -> "purr_knead"
-        "head_tv" -> "dance"
-        "head_shiba" -> "tail_wag"
-        "head_frog" -> "bounce"
-        "head_panda" -> "nod"
-        "head_dev" -> "laser_scan"
-        "head_slime" -> "bounce"
-        "sprout" -> "hyper_hop"
-        "head_king" -> "proud"
-        else -> "dance"
-    }
-
-    /** 每个物种对应的专属破界粒子特效！ */
-    fun signatureBurst(speciesId: String): String = when (speciesId) {
-        "dino" -> "fire"
-        "dragon" -> "fire"
-        "tiger" -> "claw"
-        "lion" -> "star"
-        "robot" -> "bolt"
-        "cat" -> "heart"
-        "dog" -> "bone"
-        "bunny" -> "bolt"
-        "fox" -> "foxfire"
-        "azure_dragon" -> "fire"
-        "ember_dragon" -> "fire"
-        "frost_dragon" -> "star"
-        "storm_dragon" -> "bolt"
-        "koi_fish" -> "tear"
-        "phoenix" -> "fire"
-        "spirit_deer" -> "star"
-        "nine_tail_fox" -> "foxfire"
-        "star_jellyfish" -> "spark"
-        "cube_bot" -> "bolt"
-        "cube_tv" -> "note"
-        "cube_knight" -> "star"
-        "cube_astro" -> "mini_star"
-        "cube_arcade" -> "spark"
-        "cube_cat" -> "heart"
-        "cube_dino" -> "fire"
-        "cube_owl" -> "star"
-        "cube_core" -> "bolt"
-        "head_bot" -> "bolt"
-        "head_kitty" -> "heart"
-        "head_tv" -> "note"
-        "head_shiba" -> "bone"
-        "head_frog" -> "spark"
-        "head_panda" -> "heart"
-        "head_dev" -> "bolt"
-        "head_slime" -> "spark"
-        "sprout" -> "spark"
-        "head_king" -> "star"
-        else -> "star"
-    }
+    fun signatureAction(speciesId: String) = CompanionBody.find(speciesId)?.signature ?: "dance"
+    fun signatureBurst(speciesId: String) = CompanionBody.find(speciesId)?.burst ?: "star"
 
     fun resolveAction(phase: String): String {
         val norm = BotMotion.action(phase)
@@ -613,7 +530,7 @@ object PixelStack {
         spec("robot", "robot", "DFE8FA", "6474A8", "97A7DB", "394570", "DCE4F5", "8594C2", "FEFEFA", "1F264A", "FF83A1", "69F6DA", "1F264A", "69F6DA", "B8C5EA", true),
         spec("cat", "cat", "FCE8F0", "7A839E", "A6AECC", "FEFEFA", "8B94B0", "616985", "FEFEFA", "FEFEFA", "FF96B7", "4D546B", "FF83A1", "202438", "FEFEFA", false),
         spec("dog", "dog", "F7EDE1", "C98E59", "E3AF7B", "FFF3E2", "D49B64", "A66E3F", "FFF3E2", "FFF3E2", "7D4C2B", "7D4C2B", "2A2020", "231D1A", "FFF3E2", false),
-        spec("bunny", "bunny", "D5F2EC", "655ADC", "A9A0FF", "DEDFFF", "FEFEFA", "A9A0FF", "DEDFFF", "21234E", "FF83A1", "69F6DA", "FF83A1", "69F6DA", "FEFEFA", true),
+        spec("bunny", "bunny", "D5F2EC", "655ADC", "A9A0FF", "DEDFFF", "FEFEFA", "A9A0FF", "DEDFFF", "21234E", "FF83A1", "69F6DA", "FF83A1", "69F6DA", "FEFEFA", false),
         spec("fox", "fox", "FDEADF", "E86D3A", "FF9461", "FFF5EB", "ED7642", "BA4F22", "FFF5EB", "FFF5EB", "3A2824", "FFF5EB", "2E201E", "231A1A", "3A2824", false),
         // 第二批：9 只纯动物 / 神兽（槽位 9..17）
         // 参数顺序：id, tool, bg, body(1), bodyHi(2), belly(9), headMain(3), headBack(4), headTrim(5), visor(6), accent(7), stripe(8), nose(10), eye, paw, screenFace
@@ -648,7 +565,6 @@ object PixelStack {
         spec("head_dev", "robot", "E4EAF6", "485686", "7484BC", "2A3256", "485686", "2E385C", "FEFEFA", "222848", "1F243E", "69F6DA", "222848", "6CF8E8", "485686", true),
         spec("head_slime", "jelly", "E6F2FF", "6CC2FF", "B4E4FF", "E0F6FF", "6CC2FF", "4494E0", "FEFEFA", "285690", "FF88C8", "60F6DC", "285690", "8EF6FF", "6CC2FF", true),
         spec("head_king", "lion", "EFE8FA", "5C489E", "8C76CC", "382A66", "5C489E", "3C2C72", "FF6088", "262044", "FFC844", "E0A422", "262044", "FFE85E", "5C489E", true),
-        spec("sprout", "robot", "DAF5EE", "32AF98", "98F2BD", "FFC066", "FFF0C3", "167478", "FF8467", "203650", "92DA48", "39864D", "1B4760", "8BF9F0", "FFA75B", true),
     )
 
     fun character(slot: Int, growth: Growth?): PixelCharacter {

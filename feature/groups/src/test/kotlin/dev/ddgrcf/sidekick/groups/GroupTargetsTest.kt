@@ -32,4 +32,15 @@ class GroupTargetsTest {
         assertNull(groupTargets("@other", emptySet(), members))
         assertNull(groupTargets("你好", setOf("removed"), members))
     }
+
+    @Test fun typingAtOnlyOffersCandidatesAtTheCaret() {
+        val names = members + "小林"
+        assertEquals(2..2, mentionQuery("看看@，谢谢", 3, names))
+        assertEquals(0..1, mentionQuery("＠小", 2, names))
+        assertEquals(0..1, mentionQuery("@C", 2, names))
+        assertNull(mentionQuery("@Pi", 3, names))
+        assertNull(mentionQuery("a@c", 3, names))
+        assertNull(mentionQuery("a@codex.dev", 2, names))
+        assertNull(mentionQuery("@codex", 3, names))
+    }
 }

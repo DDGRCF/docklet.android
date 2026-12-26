@@ -39,12 +39,12 @@ class PlayroomTest {
         assertTrue(frame.any { it ushr 24 == 255 })
     }
 
-    @Test fun curatedSlotsKeepLegacyAppearance() {
+    @Test fun allRegisteredModelsAreSelectable() {
         assertEquals(36, RoomModels.slots.toSet().size)
         assertEquals(listOf(9, 9, 9, 9), RoomModels.slots.groupingBy(RoomModels::section).eachCount().values.toList())
-        assertFalse(36 in RoomModels.slots)
+        assertEquals(PixelStack.characters.indices.toList(), RoomModels.slots)
         assertEquals("head_bot", PixelStack.character(27).id)
-        assertEquals("sprout", PixelStack.character(36).id)
+        assertEquals("head_king", PixelStack.character(35).id)
         for (id in listOf("codex", "pi", "claude", "agy", "omp", "opencode", "devin", "grok")) {
             assertTrue(PixelStack.defaultSlot(id) in RoomModels.slots)
         }

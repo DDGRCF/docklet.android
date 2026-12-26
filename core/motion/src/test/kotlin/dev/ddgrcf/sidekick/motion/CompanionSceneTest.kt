@@ -31,7 +31,7 @@ class CompanionSceneTest {
             assertEquals(clips.toSet(), seen, id)
             count += seen.size
         }
-        assertEquals(73 + 2, count) // 36 款可选角色和旧存档的芽芽
+        assertEquals(73, count)
     }
 
     @Test fun phoneStillMovesEveryStateWhileProtectedPhasesStopLeisure() {

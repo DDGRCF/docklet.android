@@ -51,3 +51,6 @@
     private static java.lang.Object[] init();
     private static void crashIfMultiplexingMisaligned(long, long);
 }
+
+# JNI 按完整类名解析端侧决策引擎。
+-keep class dev.ddgrcf.sidekick.decision.NativeDecision { native <methods>; }

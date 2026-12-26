@@ -1,0 +1,12 @@
+<resources>
+    <string name="group_task_from">群聊 · %1$s</string>
+    <string name="group_task_review_peers">%1$s 接话 · 参考 %2$s 的回复</string>
+    <string name="group_task_pending">%1$s · 确认是否需要接手</string>
+    <string name="group_task_review">%1$s · 群聊接话</string>
+    <string name="group_task_missing">%1$s 暂时没有返回结果</string>
+    <string name="group_task_history">查阅了 %1$d 条群消息</string>
+    <string name="group_task_history_empty">未找到相关群消息</string>
+    <string name="group_task_history_failed">未能读取群消息</string>
+    <string name="group_task_roles">群聊分工已更新</string>
+    <string name="group_task_no_role">未分配角色</string>
+</resources>

@@ -1,10 +1,10 @@
 package dev.ddgrcf.sidekick.groups
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -14,8 +14,14 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -25,6 +31,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.res.stringResource as tr
 import dev.ddgrcf.sidekick.core.protocol.RpcRemoteException
+import dev.ddgrcf.sidekick.proto.v1.AgentGroup
 import dev.ddgrcf.sidekick.proto.v1.AgentGroupRequest
 import dev.ddgrcf.sidekick.proto.v1.AgentGroupResponse
 import dev.ddgrcf.sidekick.proto.v1.AgentGroupSession
@@ -50,23 +57,31 @@ fun AgentGroups(
     bridge: String,
     request: suspend (AgentGroupRequest) -> AgentGroupResponse,
     avatars: GroupAvatars,
-    prose: @Composable (String) -> Unit,
+    messages: GroupMessages,
+    layout: GroupLayout,
     action: GroupAction,
+    rows: GroupComposerRows,
     attachments: (@Composable (String) -> GroupAttachments)? = null,
     openSession: (AgentGroupSession) -> Unit = {},
+    openLatest: (AgentGroupSession) -> Unit = openSession,
     close: () -> Unit,
 ) {
     var id by rememberSaveable(bridge) { mutableStateOf("") }
     var snapshot by remember(bridge, id) { mutableStateOf<AgentGroupResponse?>(null) }
     var initialTool by remember(bridge, id) { mutableStateOf<String?>(null) }
+    var directInvite by remember(bridge, id) { mutableStateOf(false) }
+    var editingRoles by remember(bridge, id) { mutableStateOf(false) }
     var editing by remember(bridge, id) { mutableStateOf(false) }
     var busy by remember(bridge, id) { mutableStateOf(false) }
     var offline by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     val room = snapshot?.group
-    val draft = remember(bridge, id) { GroupDraft() }
+    val draft = rememberSaveable(bridge, id, saver = GroupDraft.saver(bridge, id)) { GroupDraft() }
+    val reading = rememberSaveable(bridge, id, saver = GroupReading.saver(bridge, id)) { GroupReading() }
     val media = if (room != null && snapshot?.attachments_supported == true) attachments?.invoke(room.id) else null
-    val currentMedia by rememberUpdatedState(media)
+    LaunchedEffect(room, media) {
+        if (room != null && draft.acknowledge(room, media)) failed = false
+    }
     val scope = key(bridge, id) { rememberCoroutineScope() }
     val channel by rememberUpdatedState(request)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -100,7 +115,6 @@ fun AgentGroups(
                             next != null && next.id == id && next.revision >= (current?.revision ?: 0L) -> snapshot = result
                             else -> error("unexpected agent group snapshot")
                         }
-                        if (next != null && draft.acknowledge(next, currentMedia)) failed = false
                         offline = false
                     }
                 } catch (e: CancellationException) { throw e }
@@ -128,9 +142,12 @@ fun AgentGroups(
         scope.launch {
             try {
                 val sending = command.action == "send"
-                val prepared = if (sending && media != null && media.draftKeys.isNotEmpty()) {
-                    command.copy(attachment_ids = draft.upload(media))
-                } else command
+                val prepared = if (sending) command.copy(
+                    allow_listeners = !command.brief && snapshot?.listeners_supported == true,
+                    work_sessions = snapshot?.auto_sessions_supported == true,
+                    attachment_ids = if (media != null && media.draftKeys.isNotEmpty()) draft.upload(media)
+                        else command.attachment_ids,
+                ) else command
                 ensureActive()
                 val response = try {
                     channel(prepared)
@@ -161,10 +178,23 @@ fun AgentGroups(
             finally { busy = false }
         }
     }
-    Dialog(::back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    // 群聊与主会话一样铺满窗口。禁止系统先平移对话框，再由 Compose 为键盘让位。
+    Dialog(::back, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val view = LocalView.current
+        val light = MaterialTheme.colorScheme.background.luminance() > .5f
+        SideEffect {
+            (view.parent as? DialogWindowProvider)?.window?.let { window ->
+                WindowCompat.getInsetsController(window, view).apply {
+                    isAppearanceLightStatusBars = light
+                    isAppearanceLightNavigationBars = light
+                }
+            }
+        }
         val focus = LocalFocusManager.current
-        fun openEditor(tool: String? = null) {
+        fun openEditor(tool: String? = null, invite: Boolean = false, roles: Boolean = false) {
+            editingRoles = roles
             initialTool = tool
+            directInvite = invite
             focus.clearFocus()
             failed = false
             editing = true
@@ -172,17 +202,25 @@ fun AgentGroups(
         // 保留群聊的滚动位置、输入草稿和头像编辑器。弹层打开时只暴露弹层的操作。
         val backdrop = if (editing) Modifier.clearAndSetSemantics {} else Modifier
         Surface(modifier = backdrop.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().imePadding()) {
+            // 键盘与导航栏占据的是同一侧，整个页面只消费一次安全区域。
+            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 TopAppBar(
+                    expandedHeight = layout.headerHeight,
+                    windowInsets = WindowInsets(0),
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                     title = {
-                        Column {
-                            Text(room?.name ?: tr(R.string.group_title), style = MaterialTheme.typography.titleMedium,
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(room?.name ?: tr(R.string.group_title), modifier = Modifier.weight(1f, fill = false),
+                                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (room != null) {
                                 val links = room.profiles.count { it.session_id.isNotEmpty() }
-                                val mode = if (links > 0) tr(R.string.group_member_link_count, links) else tr(R.string.group_member_only_chat)
-                                Text(tr(R.string.group_member_group_count, room.members.size) + " · " + mode,
+                                val mode = when {
+                                    snapshot?.auto_sessions_supported == true -> tr(R.string.group_member_group_count, room.members.size)
+                                    links > 0 -> tr(R.string.group_member_link_count, links)
+                                    else -> tr(R.string.group_member_only_chat)
+                                }
+                                Text(mode, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
@@ -193,21 +231,41 @@ fun AgentGroups(
                         }
                     },
                     actions = {
+                        if (!editing && room != null && snapshot?.role_changes_supported == true) {
+                            val title = tr(R.string.group_roles)
+                            TextButton({ openEditor(roles = true) }, enabled = !busy,
+                                modifier = Modifier.semantics { contentDescription = title },
+                                contentPadding = PaddingValues(horizontal = 8.dp)) {
+                                Text(tr(R.string.group_roles_short))
+                            }
+                        }
                         if (!editing && snapshot != null && room?.run_id.isNullOrEmpty()) {
-                            IconButton({ openEditor() }, enabled = !busy) {
-                                if (room == null) Icon(Icons.Rounded.Add, tr(R.string.group_new))
-                                else Icon(Icons.Rounded.Tune, tr(R.string.group_edit))
+                            if (room == null) {
+                                FilledTonalButton({ openEditor() }, enabled = !busy, modifier = Modifier.padding(end = 12.dp),
+                                    contentPadding = PaddingValues(horizontal = 14.dp)) {
+                                    Icon(Icons.Rounded.Add, tr(R.string.group_new), Modifier.size(19.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(tr(R.string.group_new_short))
+                                }
+                            } else {
+                                if (snapshot?.profiles_supported == true) IconButton({ openEditor(invite = true) }, enabled = !busy) {
+                                    Icon(Icons.Rounded.PersonAdd, tr(R.string.group_invite_existing))
+                                }
+                                IconButton({ openEditor() }, enabled = !busy) {
+                                    Icon(Icons.Rounded.Tune, tr(R.string.group_edit))
+                                }
                             }
                         }
                     },
                 )
+                HorizontalDivider(thickness = .5.dp, color = layout.hairline)
                 if (!editing && (offline || failed)) Text(
                     tr(if (failed) R.string.group_failed else R.string.group_offline),
                     Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error,
                 )
                 when {
                     snapshot == null -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
-                    room == null -> LazyColumn {
+                    room == null -> LazyColumn(Modifier.fillMaxSize()) {
                         if (snapshot?.groups.isNullOrEmpty()) item {
                             Column(
                                 Modifier.fillParentMaxSize().padding(24.dp),
@@ -222,43 +280,62 @@ fun AgentGroups(
                                 FilledTonalButton({ openEditor() }) { Text(tr(R.string.group_new)) }
                             }
                         }
-                        items(snapshot?.groups.orEmpty(), key = { it.id }) { g ->
-                            ListItem(
-                                supportingContent = { Text(g.members.joinToString(" · ") { g.memberName(avatars, it) }) },
-                                leadingContent = {
-                                    GroupPortraits(avatars, g.id, g.members)
-                                },
-                                trailingContent = { Text(groupLabel(g.stage), color = MaterialTheme.colorScheme.primary) },
-                                modifier = Modifier.clickable { failed = false; id = g.id },
-                            ) { Text(g.name) }
+                        val groups = snapshot?.groups.orEmpty().sortedByDescending { it.updated_unix_ms }
+                        itemsIndexed(groups, key = { _, group -> group.id }) { index, group ->
+                            GroupRow(group, avatars, snapshot?.sessions.orEmpty(), layout) { failed = false; id = group.id }
+                            val inset = if (index == groups.lastIndex) 0.dp else layout.textStart
+                            HorizontalDivider(Modifier.padding(start = inset), thickness = .5.dp, color = layout.hairline)
                         }
                     }
                     else -> key(room.id) {
-                        GroupChat(room, busy, avatars, prose, action, media, draft, checkNotNull(snapshot),
-                            openSession, configure = { openEditor(it) }, send = ::mutate)
+                        GroupChat(room, busy, avatars, messages, action, rows, media, draft, reading, checkNotNull(snapshot),
+                            resolve = { tool ->
+                                // 每次点击都取完整绑定。普通增量轮询可能不带 group，旧绑定不能作为回退。
+                                val latest = channel(AgentGroupRequest(action = "get", group_id = room.id))
+                                val current = latest.group
+                                if (current?.id == room.id && current.revision >= (snapshot?.group?.revision ?: room.revision) &&
+                                    tool in current.members && !editing && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                                ) current.profiles.singleOrNull { it.tool == tool }?.sessionIn(latest.sessions)
+                                else null
+                            },
+                            openSession = openLatest, configure = { openEditor(it, roles = room.run_id.isNotBlank()) },
+                            send = ::mutate)
                     }
                 }
             }
         }
 
-        if (editing) GroupEditor(
+        if (editing && editingRoles && room != null) {
+            GroupRoles(room, initialTool, avatars, busy, failed, dismiss = ::back) { mutate(it) }
+        } else if (editing && directInvite && room != null) {
+            val current = checkNotNull(snapshot)
+            GroupInvites(
+                sessions = current.sessions.filter { it.tool in current.available },
+                members = room.members, profiles = room.profiles, avatars = avatars,
+                busy = busy, failed = failed, dismiss = ::back,
+            ) { members, profiles ->
+                if (members == room.members && profiles.toSet() == room.profiles.toSet()) back()
+                else mutate(AgentGroupRequest(action = "edit", group_id = room.id, revision = room.revision,
+                    name = room.name, members = members, profiles = profiles))
+            }
+        } else if (editing) GroupEditor(
             room, checkNotNull(snapshot), initialTool, openSession, avatars, busy, failed, offline,
-            dismiss = ::back, commit = { mutate(it) },
+            dismiss = ::back, commit = ::mutate,
         )
     }
 }
 
 @Composable
-internal fun GroupPortraits(avatars: GroupAvatars, groupId: String, members: List<String>) {
+internal fun GroupPortraits(avatars: GroupFaces, room: AgentGroup) {
     Row(horizontalArrangement = Arrangement.spacedBy((-10).dp)) {
-        members.forEach { member ->
+        room.members.forEach { member ->
             Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.background),
             ) {
                 Box(Modifier.padding(2.dp), contentAlignment = Alignment.Center) {
-                    avatars.Portrait(groupId, member, 30.dp)
+                    avatars.Portrait(room, member, 30.dp)
                 }
             }
         }

@@ -5,14 +5,19 @@ import kotlin.math.abs
 import kotlin.test.*
 
 class CharacterScenesTest {
-    // 人偶、九尾狐、方块、方头，以及存档里仍会出现的芽芽。
-    private val slots = (0..8) + 16 + (18..36)
+    private fun plan(id: String) = (CompanionBody.requireBody(id).rig as BodyRig.Joints).dynamics.plan
+
+    private fun StackPose.characterScene(id: String, frame: SceneFrame) =
+        plan(id).animate(CompanionBody.requireBody(id), this, frame)
+
+    // 人偶、九尾狐、方块和方头。
+    private val slots = (0..8) + 16 + (18..35)
 
     @Test fun everyCharacterHasDistinctAnimatedClipsThatReachItsOwnRig() {
         val signatures = mutableSetOf<List<StackPose>>()
         for (slot in slots) {
             val actor = PixelStack.character(slot)
-            val profile = characterProfile(actor.id)
+            val profile = plan(actor.id).profile
             assertEquals(profile, sceneProfile(actor.id))
             assertTrue(profile.actions.distinct().size >= 2, actor.id)
             val base = StackPose()
@@ -35,9 +40,9 @@ class CharacterScenesTest {
     @Test fun headAndEarsLeadTheBodyIntoATurn() {
         for (slot in slots) {
             val id = PixelStack.character(slot).id
-            val action = characterProfile(id).actions.first()
-            fun turn(rate: Float) = StackPose().characterScene(id,
-                SceneFrame(action, intensity = 1f, seconds = 0.65f, turning = rate))
+            val action = plan(id).profile.actions.first()
+            fun turn(rate: Float) = StackPose().inScene(id,
+                SceneFrame(action, intensity = 1f, seconds = 0.65f, turning = rate, turnLag = 0.3f * rate))
             val left = turn(-1f)
             val right = turn(1f)
             assertTrue(left.gazeX < right.gazeX, id)
@@ -50,7 +55,7 @@ class CharacterScenesTest {
             pawL = 4.5f, reach = 0.97f, stride = -0.34f, stepLift = 0.7f, animSec = 44f)
         for (slot in slots) {
             val id = PixelStack.character(slot).id
-            val profile = characterProfile(id)
+            val profile = plan(id).profile
             for (action in SceneAction.entries) {
                 val clip = SceneFrame(action = action, seconds = 1.2f, intensity = 1f)
                 if (action !in profile.actions) {
@@ -80,7 +85,7 @@ class CharacterScenesTest {
     @Test fun autonomousTurnIncludesTheCameraAndKeepsDollEyesOnTheFace() {
         for (slot in 0..8) {
             val id = PixelStack.character(slot).id
-            for (action in characterProfile(id).actions) {
+            for (action in plan(id).profile.actions) {
                 for (step in 0..60) {
                     for (camera in listOf(-0.38f, 0.38f)) {
                         val scene = SceneFrame(action, intensity = 1f, seconds = step * 0.1f, yaw = camera)
@@ -124,7 +129,7 @@ class CharacterScenesTest {
             val actor = PixelStack.character(slot, Growth(slot).preview(4))
             val id = actor.id
             val neutral = PixelStack.renderFrame(actor, StackPose()).copyOf()
-            for (action in characterProfile(id).actions) {
+            for (action in plan(id).profile.actions) {
                 val label = "$id $action"
                 var previous: StackPose? = null
                 for (step in 0..140) {

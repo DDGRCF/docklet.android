@@ -64,7 +64,6 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -86,13 +85,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -1038,7 +1035,6 @@ fun SessionSettingsBottomSheet(
     onDismiss: () -> Unit,
 ) {
     val view = LocalView.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val hasQuota = config.quota?.hasDetails == true
     val showUsageCard = config.contextUsage != null || hasQuota
@@ -1106,16 +1102,12 @@ fun SessionSettingsBottomSheet(
         )
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-    ) {
+    DockletSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -1145,11 +1137,12 @@ fun SessionSettingsBottomSheet(
                     AgentVersionButton(maintenance, onCheckVersion, onInstallVersion)
                 }
                 if (!showUsageCard && onRefreshUsage != null) {
-                    SettingsRefreshButton(
+                    RefreshIconButton(
                         refreshing = refreshingUsage,
+                        contentDescription = tr(if (refreshingUsage) R.string.docklet_refreshing_quota_and_usage else R.string.docklet_refresh_quota_and_usage),
                         onClick = onRefreshUsage,
+                        modifier = Modifier.testTag("settings_refresh_usage_button"),
                     )
-                    Spacer(Modifier.width(4.dp))
                 }
                 IconButton(
                     onClick = onDismiss,
@@ -1258,6 +1251,7 @@ fun SessionSettingsBottomSheet(
                                         scaleY = rowScale
                                     }
                                     .testTag("settings_sheet_model_item"),
+                                shape = RoundedCornerShape(12.dp),
                                 color = if (isSelected) {
                                     MaterialTheme.colorScheme.primaryContainer
                                 } else {
@@ -1267,7 +1261,7 @@ fun SessionSettingsBottomSheet(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 4.dp, vertical = 10.dp),
+                                        .padding(horizontal = 10.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
@@ -2306,17 +2300,12 @@ internal fun DockedUserInputCard(
     }
 
     if (expandedSheet) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { expandedSheet = false },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surface,
-        ) {
+        DockletSheet(onDismissRequest = { expandedSheet = false }) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 16.dp)
+                    .padding(horizontal = 20.dp)
                     .padding(bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -2721,7 +2710,6 @@ private fun WorkspaceDiffContent(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WorkspaceContextSheet(
     workspaceContext: WorkspaceContextUi,
@@ -2748,7 +2736,6 @@ fun WorkspaceContextSheet(
     onDismiss: () -> Unit,
 ) {
     val view = LocalView.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedTab by remember(initialTab) { mutableStateOf(if (initialTab == "files") "files" else "diff") }
 
     val changedCount = workspaceContext.changedFiles.size
@@ -2758,17 +2745,13 @@ fun WorkspaceContextSheet(
         if (selectedTab == "files") onOpenFileBrowser()
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-    ) {
+    DockletSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .heightIn(max = 580.dp)
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -2787,17 +2770,17 @@ fun WorkspaceContextSheet(
                         },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     val subtitle = workspaceContext.cwd
                     if (subtitle.isNotBlank()) {
                         Text(
                             text = subtitle,
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            overflow = TextOverflow.StartEllipsis,
                         )
                     }
                 }
@@ -2883,91 +2866,25 @@ private fun WorkspaceSheetSegmentedTabs(
     onSelectDiff: () -> Unit,
     onSelectFiles: () -> Unit,
 ) {
-    val extras = SidekickThemeExtras.colors
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(0.5.dp, extras.hairline),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            val diffSelected = selectedTab == "diff"
-            val filesSelected = selectedTab == "files"
-            WorkspaceSegmentTab(
-                label = if (changedCount > 0) tr(R.string.docklet_changes_diff, changedCount) else tr(R.string.docklet_changes_diff_2),
-                icon = Icons.Rounded.Code,
-                selected = diffSelected,
-                onClick = onSelectDiff,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("workspace_sheet_tab_diff"),
-            )
-            WorkspaceSegmentTab(
-                label = tr(R.string.docklet_file),
-                icon = OpenFolderIcon,
-                selected = filesSelected,
-                onClick = onSelectFiles,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("workspace_sheet_tab_files"),
-            )
-        }
-    }
-}
-
-@Composable
-private fun WorkspaceSegmentTab(
-    label: String,
-    icon: ImageVector,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val extras = SidekickThemeExtras.colors
     val view = LocalView.current
-    Surface(
-        onClick = {
-            SidekickHaptics.tick(view)
-            onClick()
-        },
-        modifier = modifier
-            .defaultMinSize(minHeight = 40.dp)
-            .semantics {
-                this.selected = selected
-                this.role = Role.Tab
-            },
-        shape = RoundedCornerShape(9.dp),
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-        contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-        shadowElevation = if (selected) 1.dp else 0.dp,
-        border = if (selected) BorderStroke(0.5.dp, extras.hairline) else null,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 9.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
+    SheetTabs {
+        SheetTab(
+            label = if (changedCount > 0) tr(R.string.docklet_changes_diff, changedCount) else tr(R.string.docklet_changes_diff_2),
+            icon = ProjectIcons.Code,
+            selected = selectedTab == "diff",
+            modifier = Modifier.testTag("workspace_sheet_tab_diff"),
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(15.dp),
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            SidekickHaptics.tick(view)
+            onSelectDiff()
+        }
+        SheetTab(
+            label = tr(R.string.docklet_file),
+            icon = OpenFolderIcon,
+            selected = selectedTab == "files",
+            modifier = Modifier.testTag("workspace_sheet_tab_files"),
+        ) {
+            SidekickHaptics.tick(view)
+            onSelectFiles()
         }
     }
 }
@@ -3382,7 +3299,7 @@ private fun SettingsRefreshButton(
 }
 
 @Composable
-private fun QuotaWindowRows(windows: List<QuotaWindowUi>) {
+internal fun QuotaWindowRows(windows: List<QuotaWindowUi>) {
     // Agy changes group order with the active model. Keep the rows still and
     // compute text from each snapshot directly, never from the previous row.
     val ordered = remember(windows) {

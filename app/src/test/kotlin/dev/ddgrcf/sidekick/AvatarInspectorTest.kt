@@ -64,7 +64,7 @@ class AvatarInspectorTest {
         compose.setContent {
             SidekickTheme(darkTheme = false) {
                 androidx.compose.foundation.layout.Column {
-                    AvatarInspector(AgentIdentity("pi", 36, "Leaf"), "idle", controller)
+                    AvatarInspector(AgentIdentity("pi", 18, "Bot"), "idle", controller)
                 }
             }
         }

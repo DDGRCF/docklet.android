@@ -26,6 +26,8 @@ internal class SculptSpiritDeer(private val c: Canvas, ch: PixelCharacter, priva
     private val gold = ch.paletteArgb[5]
     private val dusk = mix(blue, hoof, 0.45f)
     private val frost = mix(blue, coat, 0.45f)
+    private val velvet = mix(dusk, blue, 0.41f)
+    private val honey = mix(gold, 0xFF9E4B25.toInt(), 0.46f)
     private val form = ch.form
     private val t = pose.animSec
     private val pace = hypot(pose.stride, pose.stepLift).coerceAtMost(1f)
@@ -162,6 +164,7 @@ internal class SculptSpiritDeer(private val c: Canvas, ch: PixelCharacter, priva
 
     fun draw() {
         val breath = sin(t * 2.15f) * 0.9f
+        var row = 0
         fun trunk(x: Float, y: Float, dx: Float, dy: Float, w: Float, mid: Int, u: Float = 0f) {
             // 截面随颈部转动，低头时保留喉部厚度。
             val angle = if (u == 0f) 0f else bend * (0.36f + 0.64f * sqrt(u))
@@ -170,6 +173,8 @@ internal class SculptSpiritDeer(private val c: Canvas, ch: PixelCharacter, priva
             section(x + sway + u * extension, y + spine(x) + u * nod, trunkZ(x, u),
                 a * cos(angle) - b * sin(angle), a * sin(angle) + b * cos(angle),
                 w, if (u == 0f) dusk else blue, mid, white)
+            row++
+            if (row in 3..13) pelage(row, u > 0f)
         }
         trunk(-50f, 9f, 0f, 0f, 0f, coat)
         trunk(-47f, 8f, 0f, -10f, 9f, frost)
@@ -192,10 +197,42 @@ internal class SculptSpiritDeer(private val c: Canvas, ch: PixelCharacter, priva
             leg(side, false)
             leg(side, true)
         }
-        collar()
+        c.polished { collar() }
         c.anchors.place(c, "body", sway, spine(0f), pivot.lateral(0f))
         c.anchors.place(c, "feet", 0f, FLOOR - jump * 18f, 0f)
         face()
+    }
+
+    /** 沿网格从肩胛向腰臀铺毛。颈侧由耳后朝肩头收束，喉下毛领向胸骨加长。 */
+    private fun pelage(row: Int, neck: Boolean) {
+        // section 已交换顶点行，prev 为新圈，next 为前一圈。
+        for (j in prev.indices) {
+            if (!neck && radial[j] < -0.67f) continue
+            val a = prev[j]
+            val b = next[j]
+            val side = lateral[j]
+            val light = radial[j]
+            val chest = neck && light < -0.2f
+            val dx = a.x - b.x
+            val dy = a.y - b.y
+            val dz = a.z - b.z
+            val nx = light * dy
+            val ny = -light * dx
+            val nz = side * sqrt(dx * dx + dy * dy)
+            if (nx * c.m20 + ny * c.m21 + nz * c.m22 < -3.5f) continue
+            val seed = row * SIDES + j
+            val length = when {
+                chest -> 1.15f + form.softness * 0.33f
+                neck -> 0.93f
+                else -> 0.89f
+            } + 0.14f * sin(seed * 3.62f)
+            val tint = if (chest) frost else mix(frost, velvet, 0.43f + light * 0.65f)
+            val end = if (chest) white else mix(frost, blue, 0.46f + 0.38f * light)
+            val tuft = if (chest) 3.14f else 2.75f
+            c.furLock(a.x, a.y, a.z,
+                a.x - dx * length, a.y - dy * length + if (neck) 0f else 1.8f,
+                a.z - dz * length + 0.85f * side, nx, ny, nz, tuft, tint, end, seed)
+        }
     }
 
     private fun tail() {
@@ -222,12 +259,6 @@ internal class SculptSpiritDeer(private val c: Canvas, ch: PixelCharacter, priva
             c.line(x + sway, y, center + (z - 1f) * side, x + sway - 2f, y + 0.65f, center + z * side,
                 r, 0.48f, white, flat = true)
             if (i % 2 == 1) c.sph(x + sway + 1f, y - 7f, center + (z - 2f) * side, 1.1f, CREAM_ARGB, flat = true)
-            for (k in 0..1) {
-                val start = x + sway + 1f + 2.3f * k
-                val height = y + 4f + 2f * k
-                c.line(start, height, center + z * side, start - 5f - i % 3, height + 2f + k, center + (z - 1f) * side,
-                    if (k == 0) 1.15f else 0.72f, 0.25f, if (k == 0) blue else frost, white, flat = true)
-            }
         }
         val z = collarZ
         val cs = cos(collarAngle)
@@ -236,10 +267,11 @@ internal class SculptSpiritDeer(private val c: Canvas, ch: PixelCharacter, priva
             val r = i % 2
             val root = -8f + 4f * i
             val end = -14f + 5f * i
-            val length = 20f + i + 4f * r
-            c.line(collarX + root * cs - 5f * sn, collarY + root * sn + 5f * cs, z + side * 9f,
+            val length = 16f + i + 3f * r
+            c.furLock(collarX + root * cs - 5f * sn, collarY + root * sn + 5f * cs, z + side * 9f,
                 collarX + end * cs - length * sn, collarY + end * sn + length * cs,
-                z + side * (16f - i), 3.1f, 0.35f, if (i == 0) blue else frost, if (r == 0) coat else white, flat = true)
+                z + side * (16f - i), 0.35f * cs, 0.35f * sn, side.toFloat(),
+                3.5f, if (i == 0) velvet else blue, if (r == 0) coat else white, i + 19)
         }
     }
 
@@ -256,17 +288,20 @@ internal class SculptSpiritDeer(private val c: Canvas, ch: PixelCharacter, priva
             val j = (i + 1) % SIDES
             c.line(x + dx * radial[i], y + dy * radial[i], z + 11.5f * lateral[i],
                 x + dx * radial[j], y + dy * radial[j], z + 11.5f * lateral[j],
-                1.7f, 1.7f, dusk, flat = true)
+                2.45f, 2.45f, mix(dusk, ink, 0.48f), flat = true)
             c.line(x + dx * radial[i], y + dy * radial[i], z + 12.6f * lateral[i],
                 x + dx * radial[j], y + dy * radial[j], z + 12.6f * lateral[j],
-                1.1f, 1.1f, SKY_ARGB)
+                1.45f, 1.45f, if (i % 4 == 0) gold else SKY_ARGB)
+            if (i % 4 == 0) c.sph(x + dx * radial[i], y + dy * radial[i],
+                z + 12.6f * lateral[i], 2f, gold)
         }
         val bx = x + dx + 0.8f + 1.8f * sin(t * 2.9f) - 2f * pose.earLag
         val by = y + dy + 5.4f
         val bz = z + 7f * lag
         c.line(x + dx, y + dy, z, bx, by, bz, 1.25f, 1.25f, gold)
-        c.sph(bx, by, bz, 4.1f, gold)
-        c.ellip(bx, by + 0.3f, bz, 4.6f, 0.65f, 4.6f, CREAM_ARGB)
+        c.solidOval(bx, by, bz, 4f, 4.5f, 4f, gold)
+        c.solidOval(bx, by + 0.3f, bz, 4.6f, 0.72f, 4.6f, CREAM_ARGB)
+        c.relief(Relief.LOTUS, bx + 1.9f, by, bz, 5.9f, 6.1f, 2.68f, gold, SKY_ARGB, side = 1)
         c.sph(bx - 1f, by - 1f, bz + 3.2f, 1.1f, white, flat = true)
         c.line(bx, by + 1.3f, bz + 3.6f, bx, by + 3.5f, bz + 2f, 0.9f, 0.4f, ink, flat = true)
     }
@@ -365,8 +400,18 @@ internal class SculptSpiritDeer(private val c: Canvas, ch: PixelCharacter, priva
         skull(21f, 7f, 5.2f, 6.4f, white)
         skull(26f, 7f, 4.6f, 5.4f, white)
         skull(28f, 7f, 0f, 0f, coat)
-        c.localLine(head, 27f, 5.2f, -2.4f, 27f, 5.2f, 2.4f, 3.1f, 3.1f, ink)
-        c.localSph(head, 28f, 3.2f, 3.4f, 0.95f, WHITE_ARGB, flat = true)
+        c.polished { solidOval(27f, 5.2f, 0f, 3.4f, 3f, 5.6f, ink, head) }
+        for (s in -1..1 step 2) {
+            c.solidOval(28.9f, 5.2f, s * 3.1f, 1f, 1.3f, 1.63f, 0xFF111B35.toInt(), head, flat = true)
+            c.localLine(head, 27.9f, 3.1f, 3.4f * s, 28.9f, 3f, 1.4f * s, 0.52f, 0.38f, frost)
+        }
+        c.localLine(head, 12f, -8.9f, 0f, 16.2f, -3.2f, 0f, 1.9f, 0.39f, white, CREAM_ARGB)
+        for (j in 0..4) {
+            val x = 1f + j * 2.1f
+            c.furLock(head.wx(x, -13f, 0f), head.wy(x, -13f, 0f), head.wz(x, -13f, 0f),
+                head.wx(x - 9f, -17f, 0f), head.wy(x - 9f, -17f, 0f), head.wz(x - 9f, -17f, 0f),
+                -head.dx, -head.dy, -head.dz, 5.2f - j * 0.8f, blue, if (j % 2 == 0) white else frost, j)
+        }
         fun anchor(name: String, x: Float, y: Float, z: Float) {
             c.anchors.place(c, name, head.wx(x, y, z), head.wy(x, y, z), head.wz(x, y, z))
         }
@@ -389,13 +434,11 @@ internal class SculptSpiritDeer(private val c: Canvas, ch: PixelCharacter, priva
                 c.localLine(head, 2f, -1f, 13f * s, 8f, 1f, 12.4f * s, 0.65f, 1.3f, ink)
                 c.localLine(head, 8f, 1f, 12.4f * s, 13f, -1f, 10f * s, 1.3f, 0.5f, ink)
             } else {
-                c.localLine(head, 0f, -4f, 13f * s, 8f, -1f, eye, 0.3f, 4.4f, ink)
-                c.localSph(head, 8f, -1f, eye, 4.8f, ink, flat = true)
-                val x = 9.2f + pose.gazeX * 0.65f
-                val y = -0.8f - pose.gazeZ * 0.65f
-                c.localSph(head, x, y + 0.45f, 12.6f * s, 3.1f, SKY_ARGB, flat = true)
-                c.localSph(head, x + 0.5f, y - 0.4f, 13.7f * s, 2.65f, OUTLINE_ARGB, flat = true)
-                c.localSph(head, x, y - 1.55f, 15.6f * s, 1.35f, WHITE_ARGB, flat = true)
+                val socket = head.socket(7.8f, -1f, 11.6f * s, 0.48f)
+                c.creatureEye(socket, 5.95f, 4.95f, 0xFF38B6D4.toInt(),
+                    pose.gazeX + 0.51f * s, -pose.gazeZ, 0.55f)
+                c.localLine(socket, -6.9f * s, -4.1f, 0f, -0.9f * s, -3.74f, 1.4f, 0.3f, 1.4f, ink)
+                c.localLine(socket, -6.1f * s, -1.67f, 0f, -3.8f * s, -2.8f, 1.6f, 0.4f, 1.1f, ink)
             }
             val dragging = c.headRig.side == -s
             val listen = lookout * sin(seconds * 4.6f + s * 1.1f)
@@ -420,7 +463,7 @@ internal class SculptSpiritDeer(private val c: Canvas, ch: PixelCharacter, priva
                 tipX + 1f, tipY + 1f, 30f * s, 3.7f, 0.35f, blue, CREAM_ARGB)
             anchor(if (s > 0) "earL" else "earR", tipX, tipY, 32f * s)
             c.part = 0
-            antler(s)
+            c.polished { antler(s) }
         }
         val y = -45f + sin(t * 2.8f) * 2f
         val x = head.wx(-6f, y, 0f)
@@ -448,6 +491,14 @@ internal class SculptSpiritDeer(private val c: Canvas, ch: PixelCharacter, priva
                 val radius = (root * v + tip * u) * (1f + 0.24f * form.strength)
                 val color = mix(base, light, u)
                 c.localLine(head, px, py, pz, x, y, z, r, radius, col, color)
+                if (radius > 1.18f) {
+                    val stripe = mix(color, honey, 0.62f)
+                    c.localLine(head, px + r * 0.88f, py, pz, x + radius * 0.88f, y, z,
+                        r * 0.21f, radius * 0.21f, stripe)
+                    c.localLine(head, px + r * 0.58f, py, pz + s * r * 0.71f,
+                        x + radius * 0.58f, y, z + s * radius * 0.71f,
+                        r * 0.19f, radius * 0.19f, CREAM_ARGB, gold)
+                }
                 px = x
                 py = y
                 pz = z
@@ -458,6 +509,8 @@ internal class SculptSpiritDeer(private val c: Canvas, ch: PixelCharacter, priva
         val amber = mix(gold, 0xffb05a20.toInt(), 0.64f)
         val brow = Vec3(-8f, -25f, 18f)
         val crown = Vec3(-14f, -40f, 41f)
+        c.solidOval(-4.6f, -13.1f, 8f * s, 5.4f, 2.7f, 5.3f, honey, head)
+        c.solidOval(-4.6f, -14.2f, 8f * s, 5.2f, 2.1f, 5.3f, gold, head)
         branch(Vec3(-3f, -10f, 7f), Vec3(-5f, -21f, 9f), brow, 4.1f, 3.1f, amber, gold)
         branch(brow, Vec3(-12f, -33f, 38f), crown, 3.2f, 2.6f, gold, gold)
         // 悬珠跟随角冠的位置。

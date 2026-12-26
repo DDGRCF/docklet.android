@@ -65,6 +65,9 @@ import dev.ddgrcf.sidekick.ui.theme.SidekickThemeExtras
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
 
+/** 仅装饰普通行内文字。代码、已有链接及其目标始终保持解析器原本的语义。 */
+internal val LocalMarkdownInlineText = androidx.compose.runtime.compositionLocalOf<((String) -> AnnotatedString)?> { null }
+
 @Composable
 internal fun MarkdownContent(
     md: String,
@@ -145,6 +148,7 @@ internal fun MarkdownBlocks(
     mediaLinkTargets: Map<String, String> = emptyMap(),
     workspaceCwd: String = "",
 ) {
+    val decorate = LocalMarkdownInlineText.current
     val extras = SidekickThemeExtras.colors
     val codeBg = extras.codeBg
     val codeFg = extras.codeText
@@ -154,11 +158,11 @@ internal fun MarkdownBlocks(
         blocks.forEach { block ->
             when (block) {
                 is MdBlock.Paragraph -> {
-                    val styled = remember(block.spans, codeBg, codeFg, linkColor, highlightBg, mediaLinkTargets, workspaceCwd) {
+                    val styled = remember(block.spans, codeBg, codeFg, linkColor, highlightBg, mediaLinkTargets, workspaceCwd, decorate) {
                         spansToAnnotatedString(
                             block.spans, codeBg, codeFg, linkColor, highlightBg, onLinkClick,
                             mediaLinkTargets = mediaLinkTargets,
-                            workspaceCwd = workspaceCwd,
+                            workspaceCwd = workspaceCwd, decorate = decorate,
                         )
                     }
                     MaybeSelection(enabled = selectionEnabled) {
@@ -174,11 +178,11 @@ internal fun MarkdownBlocks(
                     }
                 }
                 is MdBlock.Heading -> {
-                    val styled = remember(block.spans, block.level, codeBg, codeFg, linkColor, highlightBg, mediaLinkTargets, workspaceCwd) {
+                    val styled = remember(block.spans, block.level, codeBg, codeFg, linkColor, highlightBg, mediaLinkTargets, workspaceCwd, decorate) {
                         spansToAnnotatedString(
                             block.spans, codeBg, codeFg, linkColor, highlightBg, onLinkClick,
                             mediaLinkTargets = mediaLinkTargets,
-                            workspaceCwd = workspaceCwd,
+                            workspaceCwd = workspaceCwd, decorate = decorate,
                         )
                     }
                     val fontSize = when (block.level) {
@@ -233,11 +237,11 @@ internal fun MarkdownBlocks(
                 }
                 is MdBlock.Bullets -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     block.items.forEach { item ->
-                        val styled = remember(item.spans, codeBg, codeFg, linkColor, highlightBg, mediaLinkTargets, workspaceCwd) {
+                        val styled = remember(item.spans, codeBg, codeFg, linkColor, highlightBg, mediaLinkTargets, workspaceCwd, decorate) {
                             spansToAnnotatedString(
                                 item.spans, codeBg, codeFg, linkColor, highlightBg, onLinkClick,
                                 mediaLinkTargets = mediaLinkTargets,
-                                workspaceCwd = workspaceCwd,
+                                workspaceCwd = workspaceCwd, decorate = decorate,
                             )
                         }
                         Row(
@@ -385,11 +389,12 @@ private fun TableCell(
     mediaLinkTargets: Map<String, String> = emptyMap(),
     workspaceCwd: String = "",
 ) {
-    val styled = remember(spans, codeBg, codeText, linkColor, highlightBg, mediaLinkTargets, workspaceCwd) {
+    val decorate = LocalMarkdownInlineText.current
+    val styled = remember(spans, codeBg, codeText, linkColor, highlightBg, mediaLinkTargets, workspaceCwd, decorate) {
         spansToAnnotatedString(
             spans, codeBg, codeText, linkColor, highlightBg, onLinkClick,
             mediaLinkTargets = mediaLinkTargets,
-            workspaceCwd = workspaceCwd,
+            workspaceCwd = workspaceCwd, decorate = decorate,
         )
     }
     Text(
@@ -419,6 +424,7 @@ private fun spansToAnnotatedString(
     onLinkClick: ((String) -> Unit)? = null,
     mediaLinkTargets: Map<String, String> = emptyMap(),
     workspaceCwd: String = "",
+    decorate: ((String) -> AnnotatedString)? = null,
 ): AnnotatedString = buildAnnotatedString {
     spans.forEach { span ->
         if (span.text.isEmpty()) return@forEach
@@ -445,7 +451,9 @@ private fun spansToAnnotatedString(
         )
         val url = span.linkUrl
         if (url == null) {
-            withStyle(style) { append(span.text) }
+            withStyle(style) {
+                if (decorate != null && !span.code) append(decorate(span.text)) else append(span.text)
+            }
         } else {
             // A path the turn already renders as a media card must not become a second
             // entry point: first mention jumps to the card, repeats render as plain text.

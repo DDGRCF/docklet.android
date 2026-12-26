@@ -50,11 +50,4 @@ internal class CompanionFacing(seed: Int, mode: Locomotion) {
 }
 
 /** 模型各自的前轴。抵消雕塑初始的展示角度后，再叠加个人转向和手机姿态。 */
-internal fun frontYaw(id: String): Float = when {
-    id == "spirit_deer" -> -PI.toFloat() * 0.5f
-    id == "koi_fish" -> PI.toFloat() * 0.5f
-    id == "sprout" -> -0.16f
-    HiResSculpt.isCubeHead(id) -> -0.22f
-    HiResSculpt.isBlockChar(id) -> -0.24f
-    else -> 0f
-}
+internal fun frontYaw(id: String) = CompanionBody.requireBody(id).frontYaw

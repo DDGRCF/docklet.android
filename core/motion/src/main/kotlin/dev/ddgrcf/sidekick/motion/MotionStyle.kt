@@ -13,10 +13,10 @@ enum class MotionContext(val attention: Float, val pause: Float) {
 }
 
 /** 体型决定惯性和擅长的动作，个体性格与养成习惯调整它们的权重。 */
-internal class MotionStyle(id: String, traits: Temperament, habit: Activity?) {
-    private val sturdy = id in setOf("lion", "dino", "cube_knight", "cube_dino", "cube_bot", "head_king")
-    private val alert = id in setOf("spirit_deer", "cat", "fox", "nine_tail_fox", "cube_owl", "head_kitty")
-    private val lively = id in setOf("dog", "bunny", "head_shiba", "head_slime", "head_frog", "cube_arcade")
+internal class MotionStyle(physique: Physique, traits: Temperament, habit: Activity?) {
+    private val sturdy = physique == Physique.STURDY
+    private val alert = physique == Physique.ALERT
+    private val lively = physique == Physique.LIVELY
     val energy = (0.68f * traits.energy + when {
         sturdy -> 0.06f
         lively -> 0.32f

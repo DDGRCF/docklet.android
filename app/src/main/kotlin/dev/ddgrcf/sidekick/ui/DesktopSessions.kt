@@ -10,7 +10,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.*
 import androidx.compose.ui.platform.testTag
@@ -41,21 +40,18 @@ internal fun String.isDesktopLink() = startsWith("desktop:")
 
 @Composable
 internal fun DesktopBadge(modifier: Modifier) {
-    Icon(Icons.Rounded.Computer, tr(R.string.desktop_tab),
+    Icon(ProjectIcons.Desktop, tr(R.string.desktop_tab),
         modifier.background(MaterialTheme.colorScheme.surface, RoundedCornerShape(5.dp)).padding(2.dp).size(15.dp),
         tint = MaterialTheme.colorScheme.primary)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DesktopTabs(browse: Boolean, select: (Boolean) -> Unit) {
     Column(Modifier.padding(horizontal = 20.dp)) {
         Text(tr(R.string.desktop_add), style = MaterialTheme.typography.titleLarge)
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-            listOf(R.string.docklet_new_session_2, R.string.desktop_tab).forEachIndexed { index, label ->
-                SegmentedButton(selected = browse == (index == 1), onClick = { select(index == 1) },
-                    shape = SegmentedButtonDefaults.itemShape(index, 2)) { Text(tr(label)) }
-            }
+        SheetTabs(Modifier.padding(top = 12.dp, bottom = 8.dp)) {
+            SheetTab(tr(R.string.docklet_new_session_2), selected = !browse) { select(false) }
+            SheetTab(tr(R.string.desktop_tab), selected = browse) { select(true) }
         }
     }
 }
@@ -104,8 +100,7 @@ internal fun DesktopBrowser(actions: DesktopActions, dismiss: () -> Unit) {
             return@Column
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(query, { query = it }, Modifier.weight(1f), singleLine = true,
-                placeholder = { Text(tr(R.string.desktop_search)) }, shape = RoundedCornerShape(14.dp))
+            SidekickSearchField(query, { query = it }, tr(R.string.desktop_search), Modifier.weight(1f))
             RefreshIconButton(loading, tr(R.string.docklet_refresh), { refresh++ })
         }
         val matches = rows.matchingDesktop(query)
@@ -122,7 +117,9 @@ internal fun DesktopBrowser(actions: DesktopActions, dismiss: () -> Unit) {
                         val entry = candidate.entry ?: return@items
                         Row(Modifier.fillMaxWidth().clickable { picked = candidate }.padding(vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            ToolIcon(entry.tool, 30.dp)
+                            Box(Modifier.size(36.dp).background(
+                                MaterialTheme.colorScheme.primary.copy(alpha = .055f), ProjectTileShape,
+                            ), contentAlignment = Alignment.Center) { AgentToolIcon(entry.tool) }
                             Column(Modifier.weight(1f)) {
                                 Text(entry.caption(), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(entry.tool + " · " + entry.cwd, style = MaterialTheme.typography.bodySmall,

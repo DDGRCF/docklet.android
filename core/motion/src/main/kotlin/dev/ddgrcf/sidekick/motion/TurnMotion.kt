@@ -102,20 +102,15 @@ internal class TurnMotion(mode: Locomotion) {
     }
 }
 
-/** 专用骨架直接读取转弯信号。其余伙伴让耳朵和头饰沿旧方向摆动，只有有脚的地面伙伴换步。 */
-internal fun StackPose.withTurnSupport(id: String, frame: SceneFrame): StackPose {
-    if (HiResSculpt.isPureCreature(id) && id != "nine_tail_fox") return copy(scene = frame)
-    val lag = (earLag - frame.turnLag * 0.56f * (1f - rest)).coerceIn(-1f, 1f)
-    val canStep = frame.turning != 0f && rest < 0.5f && airborne == 0f && travelPhase < 0f &&
-        abs(stepLift) + abs(stride) < 0.01f && depth >= 0f &&
-        !HiResSculpt.isCubeHead(id) && Locomotion.of(id) == Locomotion.GROUND
-    if (!canStep) return copy(scene = frame, earLag = lag)
-    // 用转过的弧长安排左右脚，相同朝向变化在不同帧率下有相同的支撑脚。
-    val phase = frame.turnTravel * if (HiResSculpt.isBlockChar(id)) 4.2f else 5.2f
+/** 转身换步只处理共享步态。鹿蹄由接触点求解器控制，漂浮身体没有支撑脚。 */
+internal fun StackPose.withTurnSupport(body: CompanionBody, frame: SceneFrame): StackPose {
+    val canStep = body.footwork == Footwork.PIVOT && frame.turning != 0f && rest < 0.5f &&
+        airborne == 0f && travelPhase < 0f && abs(stepLift) + abs(stride) < 0.01f && depth >= 0f
+    if (!canStep) return copy(scene = frame)
+    val phase = frame.turnTravel * if (body.build == BodyShape.BLOCK) 4.2f else 5.2f
     val weight = abs(frame.turning) * (1f - rest)
     return copy(
         scene = frame,
-        earLag = lag,
         stepLift = kotlin.math.sin(phase) * weight * 0.64f,
         stride = -kotlin.math.sin(phase * 2f) * frame.turning * 0.34f * (1f - rest),
     )

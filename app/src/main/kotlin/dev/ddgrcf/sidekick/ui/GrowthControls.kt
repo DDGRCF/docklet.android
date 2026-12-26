@@ -21,7 +21,7 @@ import dev.ddgrcf.sidekick.motion.growth.Growth
 
 @Composable
 internal fun GrowthControls(
-    growth: Growth, sprout: Boolean, preview: Int, select: (Int) -> Unit,
+    growth: Growth, preview: Int, select: (Int) -> Unit,
     experience: (Activity, String) -> Unit,
 ) {
     val stages = listOf(R.string.growth_young, R.string.growth_growing, R.string.growth_mature,
@@ -40,13 +40,13 @@ internal fun GrowthControls(
     Text(if (preview >= 0) tr(R.string.growth_preview, tr(stages[preview])) else tr(R.string.growth_hint),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
     Text(
-        tr(if (sprout) R.string.sprout_progress else R.string.avatar_progress, growth.steps),
+        tr(R.string.avatar_progress, growth.steps),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        AssistChip({ experience(Activity.STUDY, "read") }, { Text(tr(R.string.sprout_study)) })
-        AssistChip({ experience(Activity.TRAIN, "hyper_hop") }, { Text(tr(R.string.sprout_train)) })
-        AssistChip({ experience(Activity.BOND, "love") }, { Text(tr(R.string.sprout_bond)) })
+        AssistChip({ experience(Activity.STUDY, "read") }, { Text(tr(R.string.avatar_growth_study)) })
+        AssistChip({ experience(Activity.TRAIN, "hyper_hop") }, { Text(tr(R.string.avatar_growth_train)) })
+        AssistChip({ experience(Activity.BOND, "love") }, { Text(tr(R.string.avatar_growth_bond)) })
     }
 }

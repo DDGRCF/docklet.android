@@ -5,12 +5,6 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** 一个角色的可选片段与关节控制放在一起，避免排到骨架不支持的动作。 */
-private class CharacterPlan(vararg clips: Pair<SceneAction, Gesture.() -> Unit>) {
-    val profile = SceneProfile(clips.map { it.first })
-    val gestures = clips.toMap()
-}
-
 private operator fun SceneAction.invoke(draw: Gesture.() -> Unit) = this to draw
 
 /** 时间由会话提供。每次采样只计算相对姿态，不跨帧累计关节位移。 */
@@ -60,7 +54,7 @@ private class Gesture(val t: Float) {
 
         // 保留伸爪和急停已有的受力。耳、颈和视线只使用剩余活动范围。
         fun add(from: Float, delta: Float, limit: Float = 1f) =
-            from + (weight * delta).coerceIn(minOf(0f, -limit - from), maxOf(0f, limit - from))
+            boundedOffset(from, weight * delta, limit)
         fun raise(from: Float, target: Float) = if (target > 0f) maxOf(from, weight * target) else from
         return base.copy(
             yaw = base.yaw + turnWeight * turn,
@@ -85,8 +79,8 @@ private class Gesture(val t: Float) {
 }
 
 // 每段都用本地时间驱动。抬爪、翅展、天线、尾摆等交给原模型的关节解算。
-private val plans = mapOf(
-    "dino" to CharacterPlan(
+internal enum class CharacterPlan(vararg clips: Pair<SceneAction, Gesture.() -> Unit>) {
+    DINO(
         FORAGE {
             follow(1.65f, 0.78f)
             lower(0.65f + 0.33f * beat(4f))
@@ -102,7 +96,7 @@ private val plans = mapOf(
             right = 1.9f + 1.3f * sin(1.6f * t - 0.52f)
             lag = 0.25f * cos(1.6f * t)
         }),
-    "dragon" to CharacterPlan(
+    DRAGON(
         GLIDE {
             follow(1.25f, 0.67f)
             reach = 0.72f + 0.18f * cos(2.2f * t)
@@ -117,7 +111,7 @@ private val plans = mapOf(
             reach = 0.55f * beat(3.36f)
             energy = 0.78f
         }),
-    "tiger" to CharacterPlan(
+    TIGER(
         LOOKOUT {
             follow(1.3f)
             crouch = 0.5f * beat(2.6f)
@@ -133,7 +127,7 @@ private val plans = mapOf(
             crouch = 0.62f * beat(4.2f, -0.3f)
             lag = -neck
         }),
-    "lion" to CharacterPlan(
+    LION(
         LOOKOUT {
             follow(0.96f, 1.08f)
             pitch = 0.1f
@@ -150,7 +144,7 @@ private val plans = mapOf(
             right = 1.7f * beat(1.6f, 0.14f)
             lag = 0.31f * sin(2.9f * t)
         }),
-    "robot" to CharacterPlan(
+    ROBOT(
         SCAN {
             follow(1.75f)
             up = 0.7f * sin(3.5f * t)
@@ -166,7 +160,7 @@ private val plans = mapOf(
             close = 1.9f
             reach = 0.52f * beat(6.5f, 0.24f)
         }),
-    "cat" to CharacterPlan(
+    CAT(
         // 左右爪轮流按下，手腕的前后差由 DollRig 解算。
         PLAY {
             val press = sin(5f * t)
@@ -186,7 +180,7 @@ private val plans = mapOf(
             earR = 0.55f * arch
             turn = 0.2f * cos(1.58f * t)
         }),
-    "dog" to CharacterPlan(
+    DOG(
         SNIFF {
             follow(2.24f, 0.78f)
             lower(0.72f + 0.26f * beat(9.2f))
@@ -202,7 +196,7 @@ private val plans = mapOf(
             bank = -0.15f * gaze
             energy = 0.92f
         }),
-    "bunny" to CharacterPlan(
+    BUNNY(
         FORAGE {
             lower(0.7f + 0.2f * beat(7.2f))
             left = 2.4f
@@ -218,7 +212,7 @@ private val plans = mapOf(
             bank = 0.13f * gaze
             up = 0.41f
         }),
-    "fox" to CharacterPlan(
+    FOX(
         SNIFF {
             follow(1.42f)
             up = 0.64f + 0.24f * sin(t * 7.8f)
@@ -233,7 +227,7 @@ private val plans = mapOf(
             earR = 0.6f * beat(4.35f)
             energy = 0.54f
         }),
-    "nine_tail_fox" to CharacterPlan(
+    NINE_TAIL_FOX(
         LOOKOUT {
             follow(1.2f, 1.12f)
             up = 0.48f * cos(t * 2.4f)
@@ -247,7 +241,7 @@ private val plans = mapOf(
             reach = 0.56f * beat(4.8f)
             lag = -0.7f * sin(t * 2.4f - 0.8f)
         }),
-    "cube_bot" to CharacterPlan(
+    CUBE_BOT(
         TINKER {
             lower(0.84f)
             left = 1.6f + 1.4f * sin(5f * t)
@@ -263,7 +257,7 @@ private val plans = mapOf(
             earR = 0.55f * beat(6.2f, 0.16f)
             earL = -0.3f * beat(3.1f)
         }),
-    "cube_tv" to CharacterPlan(
+    CUBE_TV(
         SIGNAL {
             follow(1.76f, 0.73f)
             earL = 0.75f * beat(4.9f)
@@ -278,7 +272,7 @@ private val plans = mapOf(
             left = 1.7f
             close = 1.1f
         }),
-    "cube_knight" to CharacterPlan(
+    CUBE_KNIGHT(
         LOOKOUT {
             follow(1.14f)
             left = 2.9f
@@ -294,7 +288,7 @@ private val plans = mapOf(
             up = -0.6f * salute
             turn = 0.16f * cos(1.82f * t)
         }),
-    "cube_astro" to CharacterPlan(
+    CUBE_ASTRO(
         ORBIT {
             follow(1.56f)
             bank = -0.18f * gaze
@@ -309,7 +303,7 @@ private val plans = mapOf(
             left = 2f + 1.75f * sin(2.1f * t)
             reach = 0.46f * beat(2.1f)
         }),
-    "cube_arcade" to CharacterPlan(
+    CUBE_ARCADE(
         // 目光先追踪，摇杆和按钮随后响应。
         PLAY {
             follow(3.1f, 0.86f)
@@ -325,7 +319,7 @@ private val plans = mapOf(
             right = left
             bank = 0.16f * cos(1.6f * t)
         }),
-    "cube_cat" to CharacterPlan(
+    CUBE_CAT(
         PLAY {
             follow(2.65f)
             right = 3.72f * beat(2.65f, 0.19f)
@@ -339,7 +333,7 @@ private val plans = mapOf(
             earR = 0.5f - 0.3f * sin(3.08f * t)
             bank = 0.14f * gaze
         }),
-    "cube_dino" to CharacterPlan(
+    CUBE_DINO(
         FORAGE {
             follow(1.55f, 0.68f)
             lower(0.84f)
@@ -359,7 +353,7 @@ private val plans = mapOf(
             right = 2.6f * yawn
             lag = 0.7f * cos(1.48f * t)
         }),
-    "cube_owl" to CharacterPlan(
+    CUBE_OWL(
         GLIDE {
             follow(1.54f)
             up = -0.65f
@@ -376,7 +370,7 @@ private val plans = mapOf(
             reach = 0.57f
             rise = 0.86f * cos(3.7f * t)
         }),
-    "cube_core" to CharacterPlan(
+    CUBE_CORE(
         ORBIT {
             turn = 0.46f * sin(1.14f * t)
             pitch = 0.13f * cos(1.14f * t)
@@ -391,7 +385,7 @@ private val plans = mapOf(
             rise = 1.8f * expand
             gaze = sin(2.09f * t)
         }),
-    "head_bot" to CharacterPlan(
+    HEAD_BOT(
         SCAN {
             follow(2.16f)
             up = 0.75f * cos(4.32f * t)
@@ -403,7 +397,7 @@ private val plans = mapOf(
             lag = 0.55f * cos(3.15f * t)
             bank = 0.14f * sin(3.15f * t)
         }),
-    "head_kitty" to CharacterPlan(
+    HEAD_KITTY(
         PLAY {
             follow(2.71f)
             up = 0.69f * cos(2.71f * t)
@@ -416,7 +410,7 @@ private val plans = mapOf(
             earR = 0.58f * beat(4f, 0.31f)
             lag = 0.34f * cos(t * 1.36f)
         }),
-    "head_tv" to CharacterPlan(
+    HEAD_TV(
         SCAN {
             follow(2.8f, 1.14f)
             neck = 0.34f * sin(2.8f * t - 0.25f)
@@ -428,7 +422,7 @@ private val plans = mapOf(
             neck = 0.28f * cos(2.24f * t)
             reach = 0.54f * beat(2.24f)
         }),
-    "head_shiba" to CharacterPlan(
+    HEAD_SHIBA(
         SNIFF {
             follow(1.68f, 0.83f)
             lower(0.63f)
@@ -441,7 +435,7 @@ private val plans = mapOf(
             up = 0.6f
             energy = 0.76f + 0.22f * sin(5.9f * t)
         }),
-    "head_frog" to CharacterPlan(
+    HEAD_FROG(
         LOOKOUT {
             follow(2.05f, 1.26f)
             crouch = 0.52f * beat(2.05f)
@@ -454,7 +448,7 @@ private val plans = mapOf(
             energy = 0.93f * snap
             crouch = 0.64f * beat(4.7f)
         }),
-    "head_panda" to CharacterPlan(
+    HEAD_PANDA(
         FORAGE {
             lower(0.58f)
             neck = 0.22f * sin(1.72f * t)
@@ -467,7 +461,7 @@ private val plans = mapOf(
             earL = -0.5f * cos(1.52f * t)
             earR = -earL
         }),
-    "head_dev" to CharacterPlan(
+    HEAD_DEV(
         READ {
             lower(0.89f)
             gaze = 1.11f * sin(4.2f * t)
@@ -480,7 +474,7 @@ private val plans = mapOf(
             earR = 0.6f * beat(6.8f, 0.27f)
             pitch = 0.14f * sin(3.4f * t)
         }),
-    "head_slime" to CharacterPlan(
+    HEAD_SLIME(
         SWIM {
             follow(1.52f, 0.82f)
             rise = 2f * cos(t * 2f)
@@ -494,7 +488,7 @@ private val plans = mapOf(
             crouch = 0.86f * beat(1.39f, -0.34f)
             lag = 0.49f * cos(t * 1.39f)
         }),
-    "head_king" to CharacterPlan(
+    HEAD_KING(
         ORBIT {
             follow(1.24f, 1.1f)
             bank = 0.11f * cos(1.24f * t)
@@ -506,54 +500,25 @@ private val plans = mapOf(
             lower(nod)
             crouch = 0.59f * nod
             lag = 0.58f * sin(2.1f * t - 0.47f)
-        }),
-    // 旧头像仍可在历史会话出现。
-    "sprout" to CharacterPlan(
-        STRETCH {
-            up = 0.72f
-            left = 2.6f + 1.1f * sin(1.72f * t)
-            right = 2.6f + 1.1f * sin(1.72f * t - 0.26f)
-            lag = 0.56f * cos(t * 1.72f)
-        },
-        PLAY {
-            follow(2.55f)
-            left = 3.5f * beat(2.55f)
-            right = 3.5f * beat(2.55f, 1.22f)
-            lag = -0.52f * gaze
-        }),
-)
+        });
 
-internal fun characterProfile(id: String): SceneProfile = plans[id]?.profile ?: error(id)
+    val profile = SceneProfile(clips.map { it.first })
+    private val gestures = clips.toMap()
 
-/** 不分配目标片段的状态（含工作、睡眠）与不属于当前角色的动作一律原样通过。 */
-internal fun StackPose.characterScene(id: String, scene: SceneFrame): StackPose {
-    val move = plans[id]?.gestures?.get(scene.action) ?: return this
-    val weight = scene.intensity.coerceIn(0f, 1f)
-    if (weight == 0f) return this
-    val bias = when {
-        HiResSculpt.isCubeHead(id) -> 0.22f
-        HiResSculpt.isBlockChar(id) -> 0.24f
-        id == "sprout" -> 0.16f
-        else -> 0f
+    fun animate(body: CompanionBody, pose: StackPose, frame: SceneFrame): StackPose {
+        val move = gestures[frame.action] ?: return pose
+        val weight = frame.intensity.coerceIn(0f, 1f)
+        if (weight == 0f) return pose
+        val gesture = Gesture(frame.seconds).apply(move)
+        val facing = pose.yaw + pose.neck + (frame.yaw + body.build.bias)
+        return gesture.applyTo(pose, weight, facing, body.turnLimit)
     }
-    // 人偶的眼睛贴在弧面上，过大的转角会把远侧眼睛推到轮廓外。
-    val limit = when {
-        bias != 0f -> 0.88f
-        id == "nine_tail_fox" -> 1.0f
-        else -> 0.40f
-    }
-    val motion = Gesture(scene.seconds).apply(move)
-    val viewYaw = scene.yaw + bias
-    // 转身前先移动视线，头和耳朵稍后跟上，避免像转台一样整身旋转。
-    motion.gaze += 0.54f * scene.turning
-    motion.neck += 0.16f * scene.turning
-    motion.lag -= 0.27f * scene.turnBank
-    return motion.applyTo(this, weight, yaw + neck + viewYaw, limit)
 }
 
 /** 纯方头没有手臂。用原片段的节拍驱动耳、天线、眼座或头饰，不从共用的笑脸猜动作。 */
 internal fun StackPose.headGesture(id: String, action: String): StackPose {
-    if (!HiResSculpt.isCubeHead(id)) return this
+    val body = CompanionBody.requireBody(id)
+    val model = (body.rig as? BodyRig.Joints)?.dynamics as? HeadDynamics ?: return this
     val t = elapsedSec
     val beat = when (action) {
         "wave" -> sin(t * 12f)
@@ -599,55 +564,55 @@ internal fun StackPose.headGesture(id: String, action: String): StackPose {
             }
         }
         val paired = action != "salute" && action != "wave"
-        when (id) {
-            "head_bot" -> { // 平行灯杆向两边亮相
+        when (model) {
+            HeadDynamics.BOT -> { // 平行灯杆向两边亮相
                 earR = 0.91f * beat
                 earL = if (paired) earR else -0.30f * beat
                 lag = 0.52f * beat
             }
-            "head_kitty" -> {
+            HeadDynamics.KITTY -> {
                 earR = 0.86f * beat
                 earL = if (paired) earR else -0.48f * beat
                 reach = maxOf(reach, 0.4f * abs(beat))
             }
-            "head_tv" -> { // V 形天线内收，右侧旋钮随视线转动
+            HeadDynamics.TV -> { // V 形天线内收，右侧旋钮随视线转动
                 earR = 0.86f * beat
                 earL = if (paired) earR else 0f
                 gaze += 0.72f * beat
             }
-            "head_shiba" -> {
+            HeadDynamics.SHIBA -> {
                 earR = 0.82f * beat
                 earL = -0.51f * beat
                 energy = abs(beat)
                 lag = -0.46f * beat
             }
-            "head_frog" -> {
+            HeadDynamics.FROG -> {
                 reach = 0.90f * abs(beat)
                 crouch = 0.78f * abs(beat)
                 up += 0.47f * beat
             }
-            "head_panda" -> {
+            HeadDynamics.PANDA -> {
                 earR = 0.75f * beat
                 earL = if (paired) earR else -earR
                 lag = -0.82f * beat
             }
-            "head_dev" -> {
+            HeadDynamics.DEV -> {
                 earR = 0.92f * beat
                 earL = if (paired) earR else 0f
                 focus = abs(beat)
                 gaze += 0.52f * beat
             }
-            "head_slime" -> {
+            HeadDynamics.SLIME -> {
                 crouch = 0.91f * abs(beat)
                 lag = 0.78f * beat
                 bank += 0.09f * beat
             }
-            "head_king" -> {
+            HeadDynamics.KING -> {
                 lag = -0.72f * beat
                 reach = 0.86f * abs(beat)
                 pitch -= 0.12f * beat
             }
         }
     }
-    return gesture.applyTo(this, weight, yaw + neck + 0.22f, 0.88f)
+    return gesture.applyTo(this, weight, yaw + neck + body.build.bias, body.turnLimit)
 }

@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -349,16 +350,19 @@ internal fun RefreshIconButton(
     contentDescription: String,
     onClick: () -> Unit,
     enabled: Boolean = true,
+    iconModifier: Modifier = Modifier,
+    modifier: Modifier = Modifier,
 ) {
     val status = if (refreshing) tr(R.string.docklet_refreshing) else null
     IconButton(
         onClick = onClick,
         enabled = enabled && !refreshing,
-        modifier = Modifier.semantics { if (status != null) stateDescription = status },
+        modifier = modifier.semantics { if (status != null) stateDescription = status },
     ) {
         RefreshIcon(
             refreshing = refreshing,
             contentDescription = contentDescription,
+            modifier = iconModifier,
             tint = when {
                 refreshing -> MaterialTheme.colorScheme.primary
                 enabled -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -602,32 +606,36 @@ internal fun SheetActionRow(
     label: String,
     subtitle: String? = null,
     destructive: Boolean = false,
+    iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    selected: Boolean = false,
     onClick: () -> Unit,
 ) {
     val view = LocalView.current
     val tint = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+    if (destructive) HairlineDivider(Modifier.padding(vertical = 4.dp))
     Surface(
         onClick = {
             if (destructive) SidekickHaptics.heavy(view) else SidekickHaptics.tick(view)
             onClick()
         },
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 52.dp),
+            .defaultMinSize(minHeight = 48.dp),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 12.dp),
+                .padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp),
-                tint = if (destructive) tint else MaterialTheme.colorScheme.onSurfaceVariant)
+                tint = if (destructive) tint else iconTint)
             Column(modifier = Modifier.weight(1f)) {
-                Text(text = label, style = MaterialTheme.typography.bodyLarge, color = tint)
+                Text(text = label, style = MaterialTheme.typography.bodyLarge, color = tint,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (!subtitle.isNullOrBlank()) {
                     Text(
                         text = subtitle,
@@ -636,6 +644,8 @@ internal fun SheetActionRow(
                     )
                 }
             }
+            if (selected) Icon(Icons.Rounded.Check, tr(R.string.docklet_selected), Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.primary)
         }
     }
 }

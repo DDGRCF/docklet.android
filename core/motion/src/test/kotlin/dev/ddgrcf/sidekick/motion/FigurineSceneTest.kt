@@ -2,6 +2,7 @@ package dev.ddgrcf.sidekick.motion
 
 import kotlin.math.roundToInt
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertTrue
 
 class FigurineSceneTest {
@@ -14,9 +15,10 @@ class FigurineSceneTest {
     }
 
     @Test fun farEyeNarrowsButStaysAttachedWhenTurningInEitherDirection() {
-        for (id in listOf("robot", "bunny", "lion", "cat", "tiger", "dog", "fox")) {
-            val color = if (id != "robot" && id != "bunny") SculptCanvas.PUPIL_DARK_ARGB else
-                PixelStack.characters.first { it.id == id }.eyeArgb
+        for (slot in RoomModels.dolls) {
+            val actor = PixelStack.character(slot)
+            val id = actor.id
+            val color = if (actor.screenFace) actor.eyeArgb else SculptCanvas.PUPIL_DARK_ARGB
             fun area(yaw: Float, eye: String): Int {
                 val pixels = draw(id, yaw)
                 val x = (anchors.x(eye) * size).roundToInt()
@@ -33,6 +35,41 @@ class FigurineSceneTest {
                 val turned = area(side * 0.81f, far)
                 assertTrue(turned > 0.16f * front && turned < 0.88f * front, "$id $far $turned / $front")
             }
+        }
+    }
+
+    @Test fun blinkClosesBothIrisesWithoutMovingTheSkull() {
+        for (slot in RoomModels.dolls) {
+            val actor = PixelStack.character(slot)
+            fun light(eye: String, closed: Boolean): Int {
+                val pixels = PixelStack.renderFrame(actor, StackPose(blink = closed, outline = false, ao = false), anchors)
+                val x = (anchors.x(eye) * size).roundToInt()
+                val y = (anchors.y(eye) * size).roundToInt()
+                var count = 0
+                for (j in y - 9..y + 4) for (i in x - 10..x + 8) {
+                    if (pixels[j * size + i] == SculptCanvas.WHITE_ARGB) count++
+                }
+                return count
+            }
+            for (eye in listOf("eyeL", "eyeR")) {
+                val open = light(eye, false)
+                val x = anchors.x(eye)
+                val y = anchors.y(eye)
+                val shut = light(eye, true)
+                assertTrue(open > shut + 5, "${actor.id} $eye $open $shut")
+                assertTrue(anchors.x(eye) == x && anchors.y(eye) == y, actor.id)
+            }
+        }
+    }
+
+    @Test fun movingJointsAndSharedMeshLeaveNoStateInTheNextPortrait() {
+        val moving = StackPose(yaw = 1.7f, neck = 0.31f, pawL = 4f, stepLift = 0.9f, reach = 1f)
+        for (slot in RoomModels.dolls) {
+            val actor = PixelStack.character(slot)
+            val front = PixelStack.renderFrame(actor, StackPose(), anchors).copyOf()
+            PixelStack.renderFrame(actor, moving, anchors)
+            PixelStack.renderFrame(PixelStack.character((slot + 1) % RoomModels.dolls.size), moving, anchors)
+            assertContentEquals(front, PixelStack.renderFrame(actor, StackPose(), anchors), actor.id)
         }
     }
 

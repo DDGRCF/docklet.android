@@ -71,17 +71,14 @@ import androidx.compose.material.icons.rounded.UnfoldLess
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -879,23 +876,28 @@ internal fun ChatView(
                                 val turn = item.turn
                                 val isLastTurn = turn === turns.lastOrNull()
                                 when (turn) {
-                                    is ChatTurn.User -> UserPromptTurn(
-                                        parts = turn.textParts + turn.mediaParts,
-                                        fetchedMediaPaths = fetchedMediaPaths,
-                                        mediaDownloadProgress = mediaDownloadProgress,
-                                        mediaDownloadErrors = mediaDownloadErrors,
-                                        mediaDownloadSpeed = mediaDownloadSpeed,
-                                        onDismissMediaDownloadError = onDismissMediaDownloadError,
-                                        onMediaSavedToPublic = onMediaSavedToPublic,
-                                        highlightedMediaId = highlightedMediaId,
-                                        onLongPressText = { text, thumb -> bubbleMenuText = text to thumb },
-                                        onJumpToQuote = jumpToQuote,
-                                        onAutoFetchMedia = onAutoFetchMedia,
-                                        onOpenImage = onOpenImage,
-                                        onOpenVideo = onOpenVideo,
-                                        onOpenFile = onOpenFile,
-                                        onCancelFileDownload = onCancelFileDownload,
-                                    )
+                                    is ChatTurn.User -> {
+                                        if (turn.groupInput != null) {
+                                            GroupTaskPrompt(turn.groupInput) { text, thumb -> bubbleMenuText = text to thumb }
+                                        }
+                                        if (turn.groupInput == null || turn.mediaParts.isNotEmpty()) UserPromptTurn(
+                                            parts = if (turn.groupInput == null) turn.textParts + turn.mediaParts else turn.mediaParts,
+                                            fetchedMediaPaths = fetchedMediaPaths,
+                                            mediaDownloadProgress = mediaDownloadProgress,
+                                            mediaDownloadErrors = mediaDownloadErrors,
+                                            mediaDownloadSpeed = mediaDownloadSpeed,
+                                            onDismissMediaDownloadError = onDismissMediaDownloadError,
+                                            onMediaSavedToPublic = onMediaSavedToPublic,
+                                            highlightedMediaId = highlightedMediaId,
+                                            onLongPressText = { text, thumb -> bubbleMenuText = text to thumb },
+                                            onJumpToQuote = jumpToQuote,
+                                            onAutoFetchMedia = onAutoFetchMedia,
+                                            onOpenImage = onOpenImage,
+                                            onOpenVideo = onOpenVideo,
+                                            onOpenFile = onOpenFile,
+                                            onCancelFileDownload = onCancelFileDownload,
+                                        )
+                                    }
                                     is ChatTurn.Assistant -> {
                                         val attachLiveFlows = mergeStreamingIntoLastTurn && isLastTurn
                                         if (attachLiveFlows) TraceOutputFrame(resolvedDraft)
@@ -1100,60 +1102,26 @@ internal fun ChatView(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ChatTurnActionSheet(
     headerText: String,
     actions: List<Triple<ImageVector, String, () -> Unit>>,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(bottom = 12.dp),
-        ) {
+    DockletSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
             Text(
                 text = headerText,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 4.dp, bottom = 14.dp),
             )
+            HairlineDivider(Modifier.padding(bottom = 4.dp))
             actions.forEach { (icon, label, action) ->
-                HairlineDivider()
-                Surface(
-                    onClick = action,
-                    color = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 52.dp),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
+                SheetActionRow(icon, label, onClick = action)
             }
         }
     }
@@ -1177,9 +1145,9 @@ private fun ReplyAvatar(tool: String, mirrorHeader: Boolean) {
         LocalAgentIdentities.current?.getOrNull(session, tool)
     } else null
     if (identity != null && controller != null) {
-        MirroredAgentAvatar(identity, 30.dp, controller, modifier = Modifier.testTag("latest_reply_avatar"))
+        MirroredAgentAvatar(identity, ReplyAvatarSize, controller, modifier = Modifier.testTag("latest_reply_avatar"))
     } else {
-        AgentIconOrAvatar(tool, defaultSize = 22.dp, avatarSize = 30.dp)
+        AgentIconOrAvatar(tool, defaultSize = ReplyIconSize, avatarSize = ReplyAvatarSize)
     }
 }
 
@@ -1261,27 +1229,12 @@ private fun ModernAssistantTurn(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .combinedClickable(
-                    onClick = {},
-                    onLongClick = triggerLongPress,
-                ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ConversationAuthor(
+            name = authorLabel,
+            avatar = { ReplyAvatar(tool, mirrorHeader) },
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                .combinedClickable(onClick = {}, onLongClick = triggerLongPress),
         ) {
-            ReplyAvatar(tool, mirrorHeader)
-            Text(
-                text = authorLabel,
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontSize = 15.sp,
-                    lineHeight = 20.sp,
-                    fontWeight = FontWeight.SemiBold,
-                ),
-                color = MaterialTheme.colorScheme.onBackground,
-            )
             if (activeDraft?.active == true) AssistantHeaderProgress()
         }
 
@@ -1807,20 +1760,7 @@ private fun StreamingAssistantTurn(
             .testTag("streaming_assistant_turn"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            ReplyAvatar(tool, mirrorHeader)
-            Text(
-                text = authorLabel,
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontSize = 15.sp,
-                    lineHeight = 20.sp,
-                    fontWeight = FontWeight.SemiBold,
-                ),
-                color = MaterialTheme.colorScheme.onBackground,
-            )
+        ConversationAuthor(authorLabel, { ReplyAvatar(tool, mirrorHeader) }) {
             AssistantHeaderProgress()
         }
         if (liveThinking.isNotBlank()) {
@@ -2121,7 +2061,6 @@ private fun UserPromptTurn(
     onOpenFile: (UiPart.Media) -> Unit = {},
     onCancelFileDownload: (String) -> Unit = {},
 ) {
-    val extras = SidekickThemeExtras.colors
     val haptic = LocalHapticFeedback.current
     val textParts = parts.filterIsInstance<UiPart.Text>()
     val mediaParts = parts.filterIsInstance<UiPart.Media>()
@@ -2173,49 +2112,30 @@ private fun UserPromptTurn(
             if (mediaParts.none { it.path == path || it.path.endsWith("/$path") }) UploadedFileRow(path)
         }
         if (quotedPrompt != null || userPlainText.isNotEmpty()) {
-            Surface(
-                modifier = Modifier.widthIn(max = 320.dp),
-                shape = RoundedCornerShape(22.dp),
-                color = extras.userBubble,
-                border = BorderStroke(0.5.dp, extras.userBubbleBorder),
+            val hasQuote = quotedPrompt != null
+            ConversationUserBubble(
+                hasQuote = hasQuote,
+                modifier = Modifier.combinedClickable(
+                    onClick = {},
+                    onLongClick = {
+                        if (userPlainText.isNotEmpty()) {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onLongPressText(userPlainText, mediaParts.firstOrNull { !it.thumbnailB64.isNullOrBlank() }?.thumbnailB64)
+                        }
+                    },
+                ),
             ) {
-                val hasQuote = quotedPrompt != null
-                Column(
-                    modifier = Modifier
-                        .then(if (hasQuote) Modifier.width(IntrinsicSize.Max) else Modifier)
-                        .combinedClickable(
-                            onClick = {},
-                            onLongClick = {
-                                if (userPlainText.isNotEmpty()) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onLongPressText(userPlainText, mediaParts.firstOrNull { !it.thumbnailB64.isNullOrBlank() }?.thumbnailB64)
-                                }
-                            },
-                        )
-                        .padding(
-                            horizontal = if (hasQuote) 10.dp else 16.dp,
-                            vertical = if (hasQuote) 9.dp else 11.dp,
-                        ),
-                    verticalArrangement = Arrangement.spacedBy(7.dp),
-                ) {
-                    if (quotedPrompt != null) {
-                        QuotedReplyCard(
-                            quote = quotedPrompt,
-                            onJumpToSource = onJumpToQuote?.let { jump -> { jump(quotedPrompt) } },
-                        )
-                    }
-                    val visibleText = userPlainText
-                    if (visibleText.isNotEmpty()) {
-                        Text(
-                            text = visibleText,
-                            style = MaterialTheme.typography.bodyLarge.copy(
-                                fontSize = 16.sp,
-                                lineHeight = 23.sp,
-                            ),
-                            color = extras.onUserBubble,
-                            modifier = if (hasQuote) Modifier.padding(horizontal = 6.dp) else Modifier,
-                        )
-                    }
+                if (quotedPrompt != null) {
+                    QuotedReplyCard(
+                        quote = quotedPrompt,
+                        onJumpToSource = onJumpToQuote?.let { jump -> { jump(quotedPrompt) } },
+                    )
+                }
+                if (userPlainText.isNotEmpty()) {
+                    ConversationUserText(
+                        text = androidx.compose.ui.text.AnnotatedString(userPlainText),
+                        modifier = if (hasQuote) Modifier.padding(horizontal = 6.dp) else Modifier,
+                    )
                 }
             }
         }
@@ -2223,12 +2143,13 @@ private fun UserPromptTurn(
 }
 
 @Composable
-private fun MessageActionRow(
+internal fun MessageActionRow(
     shareText: String,
     copyContentDescription: String,
     quoteContentDescription: String,
     onCopy: () -> Unit,
     onQuote: (() -> Unit)?,
+    afterCopy: (@Composable () -> Unit)? = null,
 ) {
     var copiedRecently by remember { mutableStateOf(false) }
     LaunchedEffect(copiedRecently) {
@@ -2252,6 +2173,7 @@ private fun MessageActionRow(
                 copiedRecently = true
             },
         )
+        afterCopy?.invoke()
         if (onQuote != null) MessageActionItem(
             icon = ActionIcons.Quote,
             label = tr(R.string.docklet_quote_3),
@@ -2276,7 +2198,7 @@ private fun MessageActionRow(
 }
 
 @Composable
-private fun MessageActionItem(
+internal fun MessageActionItem(
     icon: ImageVector,
     label: String,
     contentDescription: String,

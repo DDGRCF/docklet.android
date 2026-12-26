@@ -24,8 +24,9 @@ class MotionTrack(variationSeed: Int = Random.nextInt()) {
         interaction: StackInteraction = StackInteraction(), offsetMs: Long = 0L,
         localMs: Long? = null, reduced: Boolean = false, context: MotionContext = MotionContext.CHAT,
     ): StackPose {
-        val mode = Locomotion.of(actor.id)
-        val next = Locomotion.actionFor(actor.id, if (request == "signature") PixelStack.signatureAction(actor.id) else request)
+        val body = actor.body
+        val mode = body.mode
+        val next = body.action(request)
         if (reduced) return PixelStack.pose(next, 0, reduced = true)
         val now = maxOf(nowMs, lastMs)
         val resumed = lastMs >= 0 && now - lastMs > 600L
@@ -85,7 +86,7 @@ class MotionTrack(variationSeed: Int = Random.nextInt()) {
             val floaty = mode != Locomotion.GROUND
             val idle = action == "idle"
             val breathing = if (floaty) 0.82f else 0f
-            val head = actor.id.startsWith("head_")
+            val head = body.build == BodyShape.HEAD
             raw.copy(
                 gazeX = raw.gazeX + sin(t * 1.71f) * 0.18f * attention,
                 pitch = raw.pitch + 0.13f * low - 0.07f * curiosity,
@@ -111,7 +112,7 @@ class MotionTrack(variationSeed: Int = Random.nextInt()) {
             kotlin.math.abs(interaction.driftX), kotlin.math.abs(interaction.driftY),
             kotlin.math.abs(raw.depth), interaction.catchReach).coerceAtMost(1f)
         val targetPose = variation.pose(base, now, style, context, intensity * (1f - directed) * context.attention)
-        val pose = HiResSculpt.orient(actor.id, targetPose.withRetreat(actor.id, interaction)).copy(orbitClock = (orbitMs * 0.001).toFloat())
+        val pose = body.orient(targetPose.withRetreat(body, interaction)).copy(orbitClock = (orbitMs * 0.001).toFloat())
         // 思考与工作切换时，性格动作可能和新目标同向叠加。按时间限制转头速度。
         val maxYawRate = when (action) {
             "thinking", "working", "read" -> kotlin.math.PI.toFloat()

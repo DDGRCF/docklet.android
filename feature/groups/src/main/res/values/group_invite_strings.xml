@@ -1,0 +1,14 @@
+<resources>
+    <string name="group_invite_existing">Invite from sessions</string>
+    <string name="group_invite_title">Select sessions</string>
+    <string name="group_invite_search">Search sessions, agents or folders</string>
+    <string name="group_invite_no_results">No matching sessions</string>
+    <string name="group_invite_empty">No live sessions to invite. To invite a past session, resume it in the session list first.</string>
+    <string name="group_invite_hint">Choose one session per agent type. Deselecting a session unlinks it and keeps the original session open.</string>
+    <string name="group_invite_replace_title">Switch sessions for %1$s?</string>
+    <string name="group_invite_replace_body">Once saved, %1$s will work in “%2$s” using its folder, context and model. The original session will stay open.</string>
+    <string name="group_invite_replace">Switch session</string>
+    <string name="group_invite_auto_hint">Members without a selected session start their own work session when they first receive a message.</string>
+    <string name="group_invite_auto">Dedicated work session</string>
+    <string name="group_invite_offline">Linked session offline</string>
+</resources>
