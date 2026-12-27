@@ -1444,6 +1444,7 @@ fun SessionContent(
                         modifier = Modifier
                             .fillMaxSize()
                             .testTag("session_canvas")
+                            .observeChatGaze(if (hasAvatar && chat) liveAvatarController?.chatGaze else null)
                             .nestedScroll(headerNestedScroll)
                             .pointerInput(viewMode) {
                                 awaitEachGesture {

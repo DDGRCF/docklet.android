@@ -18,7 +18,7 @@ data class CompanionInput(
         action == "stopped" || action == "sleep_yawn" -> CompanionState.SLEEPING
         action != "idle" || (motion?.clingPaws ?: 0) != 0 || gesture.dizzy || gesture.tapProgress > 0f ||
             gesture.sendProgress > 0f || gesture.enterProgress < 1f || gesture.typingEnergy > 0f ||
-            gesture.surprised -> CompanionState.ENGAGED
+            gesture.surprised || gesture.gazePriority > 0.05f -> CompanionState.ENGAGED
         else -> CompanionState.FREE
     }
 }

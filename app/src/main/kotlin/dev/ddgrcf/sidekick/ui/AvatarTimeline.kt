@@ -50,6 +50,11 @@ internal class AvatarTimeline(private val owner: AgentAvatarController) {
         val sleeping = action == "stopped" || action == "sleep_yawn"
         val grip = sensorEnabled && context != MotionContext.INSPECTOR && effects && !sleeping && supportsGrip(actor.id)
         val physics = if (grip) stepPhysics(motion, now) else null
+        if (context == MotionContext.CHAT && effects) {
+            owner.chatGaze.advance(now, base, director.hasRunningSequence() || sleeping, last?.pose?.animSec ?: 0f)
+        } else {
+            owner.chatGaze.clear()
+        }
         val input = if (effects) owner.sample(now) else StackInteraction()
         val cues = sceneInput(
             base, action, input, director.mind.feeling(now),

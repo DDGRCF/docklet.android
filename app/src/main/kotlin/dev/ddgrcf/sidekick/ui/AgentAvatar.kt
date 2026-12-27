@@ -73,6 +73,8 @@ internal class AgentAvatarController(
     private var lastTapMs = 0L
     private var comboCount = 0
     private val touch = AvatarTouch()
+    val chatGaze = ChatGaze()
+    private var focusWeight = 0f
     private var isDizzy = false
 
     private var lastStreamMs = 0L
@@ -246,8 +248,8 @@ internal class AgentAvatarController(
         wakeTick++
     }
 
-    private fun gazeX(now: Long) = touch.lookX(now, director.decisionLookX ?: if (now - lastTypeMs > 1700L) 0f else targetLookX)
-    private fun gazeY(now: Long) = touch.lookY(now, director.decisionLookY ?: if (now - lastTypeMs > 1700L) 0f else targetLookY)
+    private fun gazeX(now: Long) = touch.lookX(now, chatGaze.focus?.x ?: director.decisionLookX ?: if (now - lastTypeMs > 1700L) 0f else targetLookX)
+    private fun gazeY(now: Long) = touch.lookY(now, chatGaze.focus?.y ?: director.decisionLookY ?: if (now - lastTypeMs > 1700L) 0f else targetLookY)
 
     fun isActiveNow(nowMs: Long = SystemClock.uptimeMillis()): Boolean {
         val tapDur = if (isDizzy) 1350L else 680L
@@ -268,6 +270,9 @@ internal class AgentAvatarController(
         smoothLookX += (gazeX(nowMs) - smoothLookX) * 0.24f
         smoothLookY += (gazeY(nowMs) - smoothLookY) * 0.24f
 
+        val weight = if (chatGaze.focus != null) 1f else 0f
+        focusWeight += (weight - focusWeight) * 0.24f
+        if (focusWeight < 0.001f) focusWeight = 0f
         val velX = smoothLookX - prevLookX
         prevLookX = smoothLookX
         earLag = ((earLag - velX * 4.5f) * 0.78f).coerceIn(-1f, 1f)
@@ -296,6 +301,7 @@ internal class AgentAvatarController(
         return StackInteraction(
             lookX = smoothLookX,
             lookY = smoothLookY,
+            gazePriority = focusWeight,
             typingEnergy = energy,
             surprised = surprised,
             triggerIdea = idea,

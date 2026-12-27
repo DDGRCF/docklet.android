@@ -60,6 +60,8 @@ data class StackInteraction(
     val driftY: Float = 0f,
     val depth: Float = 0f,
     val catchReach: Float = 0f,
+    /** 跟随明确目标时淡出自主扫视，保留肢体动作与体感。 */
+    val gazePriority: Float = 0f,
 )
 
 /** 单帧实时驱动参数，时间由调用方提供。 */
@@ -919,6 +921,7 @@ object PixelStack {
             burstKind = "send"
         }
 
+        val autonomous = 1f - interaction.gazePriority.coerceIn(0f, 1f)
         val gazeX = when (effectiveAction) {
             "monitoring", "connecting" -> sin(t * 2.1f) * 0.85f
             "interrupting" -> -0.48f
@@ -930,7 +933,7 @@ object PixelStack {
             "dispatch" -> sin(t * 4.2f) * 1.3f
             "working", "summarizing" -> sin(t * 6.5f) * 0.7f
             else -> 0f
-        } + interaction.lookX.coerceIn(-1f, 1f) * 1.65f
+        } * autonomous + interaction.lookX.coerceIn(-1f, 1f) * 1.65f
 
         var gazeZ = when (effectiveAction) {
             "disconnected" -> -0.33f
@@ -938,7 +941,7 @@ object PixelStack {
             "thinking", "proud" -> 0.6f
             "working", "bow", "eat", "read", "cry" -> -0.4f
             else -> 0f
-        } + interaction.lookY.coerceIn(-1f, 1f) * 1.15f
+        } * autonomous + interaction.lookY.coerceIn(-1f, 1f) * 1.15f
         if (interaction.triggerIdea) gazeZ += 0.6f
 
         val fxMark = when (effectiveAction) {

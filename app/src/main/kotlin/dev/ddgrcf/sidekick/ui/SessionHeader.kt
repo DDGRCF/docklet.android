@@ -284,6 +284,9 @@ internal fun SessionAdaptiveHeader(
                                     phase = avatarPhase,
                                     controller = avatarController,
                                     shareFrame = true,
+                                    modifier = Modifier.onGloballyPositioned {
+                                        avatarController?.chatGaze?.center = it.boundsInWindow().center
+                                    },
                                 )
                             }
                         } else {
