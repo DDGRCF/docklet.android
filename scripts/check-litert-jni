@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# LiteRT-LM 直接从 JNI 查找类和方法。普通 JVM 测试无法覆盖 R8 处理后的名称。
+set -euo pipefail
+"$1" "$2" | LC_ALL=C awk -F"'" '
+  BEGIN {
+    need["InputData$Text.getText()Ljava/lang/String;"] = 1
+    need["InputData$Audio.getBytes()[B"] = 1
+    need["InputData$Image.getBytes()[B"] = 1
+    need["SamplerConfig.getTopK()I"] = 1
+    need["SamplerConfig.getTopP()D"] = 1
+    need["SamplerConfig.getTemperature()D"] = 1
+    need["SamplerConfig.getSeed()I"] = 1
+    need["LiteRtLmJniException.<init>(Ljava/lang/String;)V"] = 1
+    need["EmbeddingResponse.<init>([F)V"] = 1
+    need["BenchmarkInfo.<init>(DDIIDDLjava/util/Map;I)V"] = 1
+  }
+  /Class descriptor/ {
+    cls = $2
+    if (!sub(/^Lcom\/google\/ai\/edge\/litertlm\//, "", cls)) cls = ""
+    sub(/;$/, "", cls)
+    method = ""
+  }
+  cls && /name +:/ { method = $2 }
+  cls && /type +:/ { delete need[cls "." method $2] }
+  END {
+    for (key in need) {
+      print "LiteRT-LM JNI 缺少 " key > "/dev/stderr"
+      failed = 1
+    }
+    exit failed
+  }
+'

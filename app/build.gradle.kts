@@ -205,6 +205,16 @@ if (official) {
     val packageId = android.defaultConfig.applicationId!!
     val buildTools = android.buildToolsVersion
     val generator = rootProject.file("scripts/engine-pack.py")
+    val checkJni = rootProject.file("scripts/check-litert-jni")
+    val releaseApk = layout.buildDirectory.file("outputs/apk/release/app-release.apk")
+    tasks.matching { it.name == "assembleRelease" }.configureEach {
+        doLast {
+            val dexDump = sdk.get().asFile.resolve("build-tools/$buildTools/dexdump")
+            val result = ProcessBuilder("bash", checkJni.absolutePath, dexDump.absolutePath,
+                releaseApk.get().asFile.absolutePath).inheritIO().start().waitFor()
+            check(result == 0) { "正式包 LiteRT-LM JNI 接口校验失败" }
+        }
+    }
     android.sourceSets.getByName("release").assets.srcDir(engineAssets.get().asFile)
     androidComponents.onVariants(androidComponents.selector().withBuildType("release")) { variant ->
         // 主包与投屏分包均在安装时解压原生库，减小下载体积。

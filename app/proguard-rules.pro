@@ -44,6 +44,10 @@
 -dontwarn javax.annotation.**
 -dontwarn org.codehaus.mojo.animal_sniffer.IgnoreJRERequirement
 
+# LiteRT-LM uses FindClass and GetMethodID for inputs, sampling and exceptions.
+# Keeping only native declarations leaves these Kotlin getters unreferenced in R8.
+-keep class com.google.ai.edge.litertlm.** { *; }
+
 # The optional native video split resolves WebRTC classes and callbacks through JNI.
 -keep class org.webrtc.** { *; }
 # libjingle calls these entry points by name during JNI initialization.
