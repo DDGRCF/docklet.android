@@ -1,8 +1,8 @@
 // 2026-12-22 历史查找只摘录用户可见的正文。
 package dev.ddgrcf.sidekick.data
 
-/** 轻量结果只保留跳转依据与一个片段，不缓存整条消息。 */
-internal data class HistoryHit(val seq: Long, val id: String, val excerpt: String)
+/** 历史搜索只在结果行展示片段，不携带聊天页的滚动位置。 */
+internal data class HistoryHit(val excerpt: String)
 
 /** 在真实文本中复核匹配，避免工具参数、序列化字段或思考内容泄漏到预览。 */
 internal fun historyExcerpt(parts: List<UiPart>, term: String, user: Boolean = false): String? {

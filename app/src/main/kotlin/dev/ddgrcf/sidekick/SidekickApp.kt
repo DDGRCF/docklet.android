@@ -1,7 +1,6 @@
 package dev.ddgrcf.sidekick
 
 import dev.ddgrcf.sidekick.i18n.tr
-import dev.ddgrcf.sidekick.ui.chatReadingPositions
 import android.app.ActivityManager
 import android.app.Application
 import android.app.ApplicationExitInfo
@@ -45,7 +44,8 @@ class SidekickApp : Application() {
         // Warm up Tink/KeyStore and DataStore off the main thread so the first UI frame
         // does not stall waiting on SecretStore initialization.
         appScope.launch {
-            chatReadingPositions()
+            // 升级后清理旧版单聊的滚动位置。消息、草稿和历史列表偏好单独存储。
+            deleteSharedPreferences("chat_reading_positions")
             runCatching { secretStoreProvider.get().current() }
         }
         updateNotificationChannels()

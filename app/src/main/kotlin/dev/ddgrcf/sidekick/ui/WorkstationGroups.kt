@@ -7,7 +7,6 @@ import androidx.compose.material.icons.rounded.AlternateEmail
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import dev.ddgrcf.sidekick.groups.GroupLayout
 import dev.ddgrcf.sidekick.groups.GroupMessages
@@ -40,7 +39,6 @@ internal fun WorkstationGroups(
     projects: ConversationProjectsState = rememberConversationProjects(bridge),
     close: () -> Unit,
 ) {
-    val context = LocalContext.current.applicationContext
     val identities = LocalAgentIdentities.current ?: rememberAgentIdentities(bridge)
     val avatars = remember(bridge, identities) { WorkstationGroupAvatars(bridge, identities) }
     AgentGroups(
@@ -52,13 +50,6 @@ internal fun WorkstationGroups(
         }, avatars = avatars,
         messages = WorkstationGroupMessages,
         layout = GroupLayout(SessionHeaderHeight, ProjectInset, ProjectIconSlot, ProjectGap, SidekickThemeExtras.colors.hairline),
-        openLatest = { session ->
-            // 只有显式点击成员引用才跳到最新，资料页进入仍按原会话的阅读位置恢复。
-            chatReadingKey(bridge, session.conversation_id)?.let { key ->
-                context.chatReadingPositions().edit().remove(key).apply()
-            }
-            openSession(session)
-        },
         action = { running, ready, send, stop ->
             ComposerTrailingControls(
                 isRunning = running, hasPayload = ready, onSend = send, onInterrupt = stop,

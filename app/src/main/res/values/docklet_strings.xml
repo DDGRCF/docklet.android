@@ -690,7 +690,6 @@
     <string name="docklet_history">History</string>
     <string name="docklet_history_archived">History archived</string>
     <string name="docklet_history_archived_2">History archived</string>
-    <string name="docklet_history_has_changed_the_original_message">History has changed. The original message is no longer cached locally.</string>
     <string name="docklet_history_has_not_synced_yet_local">History has not synced yet. Local messages were kept.</string>
     <string name="docklet_history_is_incomplete_local_messages_were">History is incomplete. Local messages were kept.</string>
     <string name="docklet_history_is_too_large_to_restore">History is too large to restore at this time</string>

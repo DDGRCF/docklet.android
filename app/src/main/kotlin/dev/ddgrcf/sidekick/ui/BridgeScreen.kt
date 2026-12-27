@@ -132,7 +132,6 @@ fun BridgeScreen(
     onBack: () -> Unit,
     onOpenSession: (sid: String, tool: String, title: String, convId: String, structured: Boolean) -> Unit,
     onOpenHistory: (HistoryEntity) -> Unit,
-    onOpenHit: (HistoryEntity, Long, String) -> Unit,
 ) {
     val bridgeName by remember(vm, bridgeId) { vm.workstationName(bridgeId) }
         .collectAsStateWithLifecycle(initialValue = null)
@@ -237,7 +236,6 @@ fun BridgeScreen(
         },
         onClickHistory = onOpenHistory,
         searchBody = vm::searchHistoryText,
-        onOpenHit = onOpenHit,
         onStartNew = { tool, cwd, onStarted ->
             if (tool.equals("shell", ignoreCase = true)) {
                 vm.startShellTerminal(cwd) { sid, title ->
@@ -307,7 +305,6 @@ internal fun BridgeContent(
     onClickSession: (SessionEntity) -> Unit,
     onClickHistory: (HistoryEntity) -> Unit,
     searchBody: suspend (String, String) -> Map<String, HistoryHit> = { _, _ -> emptyMap() },
-    onOpenHit: (HistoryEntity, Long, String) -> Unit = { h, _, _ -> onClickHistory(h) },
     onStartNew: (tool: String, cwd: String, onStarted: (String, String?) -> Unit) -> Unit,
     onDeleteSession: (SessionEntity) -> Unit = {},
     onDeleteHistory: (HistoryEntity) -> Unit = {},
@@ -382,7 +379,7 @@ internal fun BridgeContent(
     var savedOrder by remember(bridgeId) {
         mutableStateOf(prefs.getString(orderKey, null)?.let { Json.decodeFromString<ConversationOrder>(it) } ?: ConversationOrder())
     }
-    // 首次排版就用正式对话标识，落盘时不再触发一次重排。
+    // 已中断的实例只参与工程和顺序的标识迁移，会话列表始终只用当前实例。
     val bindings = remember(sessions, previousSessions) { sessions + previousSessions }
     val projects = remember(savedProjects, bindings) { savedProjects.bindSessions(bindings) }
     val order = remember(savedOrder, bindings) { savedOrder.bind(bindings) }
@@ -449,19 +446,6 @@ internal fun BridgeContent(
         }
         active.sortedByDescending { it.pinKey() in pinned } to
             if (recent) past.sortedBy { visits[it.branchKey()] } else past.sortedByDescending { it.pinKey() in pinned }
-    }
-    // 工程归属和上次打开的对话不依赖存活实例。只通过历史入口打开，绝不沿用旧 sid。
-    val offline = remember(bridgeId, namedHistory, liveByKey, previousSessions, owners, archived, order, pinned, term) {
-        val previous = previousSessions.mapTo(mutableSetOf()) { it.memberKey() }
-        namedHistory.filter { h ->
-            h.bridgeId == bridgeId && h.historyKey() !in liveByKey && h.pinKey() !in archived &&
-                (h.memberKey() in owners || h.memberKey() in previous) &&
-                (term.isEmpty() || listOf(h.title, h.tool, h.cwd, h.preview, owners[h.memberKey()]?.name)
-                    .any { it?.contains(term, true) == true })
-        }.groupBy { if (term.isEmpty()) owners[it.memberKey()]?.id else null }
-            .mapValues { (folder, rows) ->
-                order.sorted(folder.orEmpty(), rows, { it.pinKey() in pinned }) { it.memberKey() }
-            }
     }
     val groups = remember(matches.second, term, filtered) {
         historyGroups(matches.second, searching = term.isNotBlank() || filtered)
@@ -603,13 +587,9 @@ internal fun BridgeContent(
             anchorIndex = i
             anchorY = historyListState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == anchor }?.offset ?: 0
         }
-        val hit = if (tabIdx == 1) hits[entry.convId] else null
         val live = liveByKey[entry.historyKey()]
-        when {
-            hit != null -> onOpenHit(entry, hit.seq, hit.id)
-            live != null && entry.relation != "subagent" -> onClickSession(live)
-            else -> onClickHistory(entry)
-        }
+        if (live != null && entry.relation != "subagent") onClickSession(live)
+        else onClickHistory(entry)
     }
     // 恢复时等待正文结果，避免先按不完整列表定位。只有主动修改条件才回顶。
     val conditions = listOf(tabIdx, showArchived, term, days, recent, project, tool, group)
@@ -877,7 +857,7 @@ internal fun BridgeContent(
             androidx.activity.compose.BackHandler(enabled = !searching && tabIdx == 1 && showArchived) { showArchived = false }
             if (searching) {
                 androidx.activity.compose.BackHandler { closeSearch() }
-                val onSessionsEmpty = tabIdx == 0 && matches.first.isEmpty() && offline.isEmpty() && (sessions.isNotEmpty() || !loading)
+                val onSessionsEmpty = tabIdx == 0 && matches.first.isEmpty() && (sessions.isNotEmpty() || !loading)
                 val onHistoryEmpty = tabIdx == 1 && matches.second.isEmpty() && (history.isNotEmpty() || (!loading && !syncingHistory))
                 if (!pending && !failed && query.isNotBlank() && error.isNullOrBlank() && (onSessionsEmpty || onHistoryEmpty)) {
                     val otherCount = if (tabIdx == 0) groups.size else matches.first.size
@@ -960,7 +940,7 @@ internal fun BridgeContent(
                             }
                         }
                         when {
-                            sessions.isEmpty() && projects.isEmpty() && offline.isEmpty() && query.isBlank() && error.isNullOrBlank() -> {
+                            sessions.isEmpty() && projects.isEmpty() && query.isBlank() && error.isNullOrBlank() -> {
                                 item {
                                     EmptyStateView(
                                         icon = TerminalIcon,
@@ -977,22 +957,7 @@ internal fun BridgeContent(
                                     )
                                 }
                             }
-                            sessions.isNotEmpty() || projects.isNotEmpty() || offline.isNotEmpty() -> {
-                                fun LazyListScope.historyLinks(folder: ConversationProject?, motion: FolderMotion? = null) {
-                                    val links = offline[folder?.id].orEmpty()
-                                    if (links.isEmpty()) return
-                                    if (folder == null) item {
-                                        Text(tr(if (term.isEmpty()) R.string.history_previous_sessions else R.string.docklet_history),
-                                            Modifier.fillMaxWidth().semantics { heading() }
-                                                .padding(start = 18.dp, top = 14.dp, bottom = 5.dp),
-                                            style = MaterialTheme.typography.labelLarge, fontSize = 13.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                    itemsIndexed(links, key = { _, h -> "past:${h.branchKey()}" }) { idx, h ->
-                                        Box(Modifier.revealMember(motion, idx)) { historyRow(h, null, null) }
-                                        if (idx == links.lastIndex) HairlineDivider()
-                                    }
-                                }
+                            sessions.isNotEmpty() || projects.isNotEmpty() -> {
                                 fun LazyListScope.conversations(rows: List<SessionEntity>, folder: ConversationProject? = null, motion: FolderMotion? = null) {
                                     itemsIndexed(
                                         rows,
@@ -1006,7 +971,7 @@ internal fun BridgeContent(
                                             fadeInSpec = if (motion == null) tween(210) else null,
                                             fadeOutSpec = if (motion == null) tween(200) else null,
                                         ).revealMember(motion, idx).departure(drag, s.sid).projectFrame(
-                                            drag, s.sid, folder, last = idx == rows.lastIndex && folder?.id !in offline,
+                                            drag, s.sid, folder, last = idx == rows.lastIndex,
                                         )) {
                                             SwipeRevealActionRow(
                                                 revealed = revealedKey == rowKey,
@@ -1072,7 +1037,7 @@ internal fun BridgeContent(
                                             continue
                                         }
                                         val motion = folding[folder.id]
-                                        val hasRows = rows.isNotEmpty() || folder.id in offline
+                                        val hasRows = rows.isNotEmpty()
                                         val open = hasRows && (folder.id in expanded || (preview && drag.group?.id == folder.id))
                                         val key = "folder:${folder.id}"
                                         item(key = key) {
@@ -1091,11 +1056,9 @@ internal fun BridgeContent(
                                         }
                                         if (motion != null || open) {
                                             conversations(rows, folder, motion)
-                                            historyLinks(folder, motion)
                                         }
                                     }
                                 }
-                                historyLinks(null)
                             }
                         }
                     }

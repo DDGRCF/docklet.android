@@ -1,4 +1,3 @@
-// 2026-12-22 历史查找支持返回定位和已同步正文跳转。
 package dev.ddgrcf.sidekick.data
 
 import dev.ddgrcf.sidekick.R
@@ -242,8 +241,8 @@ class SessionRepository @Inject constructor(
     fun observeHistory(bridgeId: String): Flow<List<HistoryEntity>> =
         db.historyDao().observeByBridge(bridgeId)
 
-    internal fun transcriptWindow(bridgeId: String, convId: String, bookmark: () -> Long?) =
-        TranscriptWindow(db.messageDao(), bridgeId, convId, bookmark)
+    internal fun transcriptWindow(bridgeId: String, convId: String) =
+        TranscriptWindow(db.messageDao(), bridgeId, convId)
 
     fun observeMessages(bridgeId: String, convId: String): Flow<List<MessageEntity>> =
         db.messageDao().observeMessages(bridgeId, convId)
@@ -261,7 +260,7 @@ class SessionRepository @Inject constructor(
                 for (row in page) {
                     if (row.convId in hits) continue
                     val snippet = historyExcerpt(json.decodeFromString<List<UiPart>>(row.partsJson), term, row.role == "ROLE_USER") ?: continue
-                    hits[row.convId] = HistoryHit(row.seq, row.messageId, snippet)
+                    hits[row.convId] = HistoryHit(snippet)
                 }
                 if (page.size < 32) break
                 cursor = page.last()

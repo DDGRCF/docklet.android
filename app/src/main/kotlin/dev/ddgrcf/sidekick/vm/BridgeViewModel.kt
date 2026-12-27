@@ -1,4 +1,3 @@
-// 2026-12-22 历史查找支持返回定位和已同步正文跳转。
 package dev.ddgrcf.sidekick.vm
 
 import dev.ddgrcf.sidekick.R

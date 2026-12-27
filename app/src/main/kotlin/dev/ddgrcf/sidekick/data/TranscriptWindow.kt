@@ -17,7 +17,6 @@ internal class TranscriptWindow(
     private val dao: MessageDao,
     val bridge: String,
     val conversation: String,
-    private val bookmark: () -> Long?,
 ) {
     private val through = MutableStateFlow<Long?>(null)
     @Volatile private var start = 0L
@@ -25,11 +24,10 @@ internal class TranscriptWindow(
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observe(): Flow<List<MessageEntity>> = through.flatMapLatest { request ->
         flow {
-            val bound = request ?: bookmark() ?: Long.MAX_VALUE
+            val bound = request ?: Long.MAX_VALUE
             val first = if (bound == 0L) 0L else {
-                val latest = if (request == null) Long.MAX_VALUE else bound
-                val floor = pageFloor(dao.recentSizes(bridge, conversation, latest))
-                if (bound < floor) floor else maxOf(floor, dao.windowStart(bridge, conversation, bound, 99))
+                val floor = pageFloor(dao.recentSizes(bridge, conversation, bound))
+                maxOf(floor, dao.windowStart(bridge, conversation, bound, 99))
             }
             start = first
             emitAll(dao.observeWindow(bridge, conversation, first))

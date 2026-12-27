@@ -1,4 +1,3 @@
-// 2026-12-22 历史查找支持返回定位和已同步正文跳转。
 package dev.ddgrcf.sidekick.nav
 
 import dev.ddgrcf.sidekick.ui.SidekickMotion
@@ -17,6 +16,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -144,6 +144,7 @@ fun SidekickNavHost(authViewModel: AuthViewModel = hiltViewModel()) {
     // PendingNavIntents; resolve the session row for route parameters and push
     // the session screen (or fall back to its bridge when the row is gone).
     val pendingNav by PendingNavIntents.sessionRequests.collectAsStateWithLifecycle()
+    var reopenSignal by remember { mutableIntStateOf(0) }
     LaunchedEffect(isLoggedIn) {
         val expected = BuildConfig.HANDOFF_SHA256
         if (isLoggedIn != true || expected.isEmpty()) return@LaunchedEffect
@@ -169,6 +170,8 @@ fun SidekickNavHost(authViewModel: AuthViewModel = hiltViewModel()) {
         PendingNavIntents.consume()
         val top = backStack.lastOrNull()
         if (top is AppRoute.SessionRoute && top.bridgeId == target.bridgeId && top.sid == target.sid) {
+            // 点当前会话的通知也算重新进入，复用现有页面和输入草稿。
+            reopenSignal++
             return@LaunchedEffect
         }
         val db = EntryPointAccessors.fromApplication(context, NavDeepLinkEntryPoint::class.java).database()
@@ -252,9 +255,6 @@ fun SidekickNavHost(authViewModel: AuthViewModel = hiltViewModel()) {
                             )
                         },
                         onOpenHistory = { backStack.add(historyPreview(it)) },
-                        onOpenHit = { entry, seq, id ->
-                            backStack.add(historyPreview(entry).copy(historySeq = seq, historyMessageId = id))
-                        },
                     )
                 }
             }
@@ -263,13 +263,12 @@ fun SidekickNavHost(authViewModel: AuthViewModel = hiltViewModel()) {
                     SessionScreen(
                         bridgeId = route.bridgeId,
                         sid = route.sid,
+                        reopenSignal = reopenSignal,
                         tool = route.tool,
                         title = route.title,
                         convId = route.convId,
                         structuredHistory = route.structuredHistory && !route.sid.isDesktopLink(),
                         historyOnly = route.historyOnly,
-                        historySeq = route.historySeq,
-                        historyMessageId = route.historyMessageId,
                         historyResumable = route.historyResumable,
                         parentId = route.parentId,
                         relation = route.relation,

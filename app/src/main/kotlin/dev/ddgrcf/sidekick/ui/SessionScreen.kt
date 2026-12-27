@@ -1,4 +1,3 @@
-// 2026-12-22 历史查找支持返回定位和已同步正文跳转。
 package dev.ddgrcf.sidekick.ui
 
 import dev.ddgrcf.sidekick.R
@@ -188,9 +187,8 @@ fun SessionScreen(
     convId: String,
     structuredHistory: Boolean,
     vm: SessionViewModel,
-    historySeq: Long = 0L,
-    historyMessageId: String = "",
     onBack: () -> Unit,
+    reopenSignal: Int = 0,
     onOpenSession: (sid: String, tool: String, title: String, convId: String, structured: Boolean) -> Unit = { _, _, _, _, _ -> },
     historyOnly: Boolean = false,
     historyResumable: Boolean = false,
@@ -219,7 +217,7 @@ fun SessionScreen(
             resumeCwd = resumeCwd,
             initialTerminalMode = initialTerminalMode,
         )
-        if (historySeq == 0L && historyOnly && historyResumable && relation != "subagent") {
+        if (historyOnly && historyResumable && relation != "subagent") {
             vm.resumeConversation(joinOnly = true) { id, cid -> onOpenSession(id, tool, title, cid, structuredHistory) }
         }
     }
@@ -390,8 +388,7 @@ fun SessionScreen(
             terminalFontSize = terminalFontSize,
             onTerminalFontSizeChange = vm::setTerminalFontSize,
             sessionId = sid,
-            historySeq = historySeq,
-            historyMessageId = historyMessageId,
+            reopenSignal = reopenSignal,
             historyOnly = historyOnly,
             live = !historyOnly && !sessionClosed,
             onEnterActive = previewOwner?.takeIf { historyOnly }?.let { owner ->
@@ -423,9 +420,6 @@ fun SessionScreen(
             liveActivity = liveActivity,
             avatarBridgeOnline = avatarBridgeOnline,
             messages = transcript.messages,
-            initialReadingKey = remember(bridgeId, parentConversation) {
-                chatReadingKey(bridgeId, parentConversation)
-            },
             precomputedTurns = transcript.turns,
             precomputedAttachments = precomputedAttachments,
             syncingHistory = syncingHistory,
@@ -611,8 +605,6 @@ fun SessionContent(
     loadingOlder: Boolean = false,
     onLoadOlder: () -> Unit = {},
     onExpandTranscript: () -> Boolean = { false },
-    historySeq: Long = 0L,
-    historyMessageId: String = "",
     connectionState: ConnectionState,
     messages: List<MessageEntity>,
     decodeParts: (String) -> List<UiPart>,
@@ -636,6 +628,7 @@ fun SessionContent(
     onSendKey: (Key) -> Unit,
     onFocusChanged: (Boolean) -> Unit,
     sessionId: String = "",
+    reopenSignal: Int = 0,
     convId: String = "",
     historyOnly: Boolean = false,
     live: Boolean = !historyOnly,
@@ -757,7 +750,6 @@ fun SessionContent(
     onDismissFileDownloadError: (String) -> Unit = {},
     onOpenDownloadedFile: (String) -> Unit = {},
     onHandoverSession: (targetTool: String, targetSid: String?, note: String, includeContext: Boolean) -> Unit = { _, _, _, _ -> },
-    initialReadingKey: String? = null,
     precomputedTurns: List<ChatTurn>? = null,
     precomputedAttachments: List<SessionAttachmentEntry>? = null,
     streamingDraftFlow: StateFlow<StreamingMessageState>? = null,
@@ -804,7 +796,10 @@ fun SessionContent(
     }
     var showWorkspaceSheet by rememberSaveable { mutableStateOf(false) }
     var workspaceSheetInitialTab by rememberSaveable { mutableStateOf("diff") }
-    var jumpToAttachmentRequest by remember(sessionId, viewMode) { mutableStateOf<Triple<Int, Int, String>?>(null) }
+    // 通知重入和后台返回都重置聊天列表及其未完成的跳转，独立保留输入和审批表单。
+    var backgroundStops by remember { mutableIntStateOf(0) }
+    val chatEntry = reopenSignal + backgroundStops
+    var jumpToAttachmentRequest by remember(sessionId, viewMode, chatEntry) { mutableStateOf<Triple<Int, Int, String>?>(null) }
     val turns = precomputedTurns ?: remember(messages, decodeParts) {
         groupMessagesIntoChatTurns(messages, decodeParts)
     }
@@ -994,6 +989,7 @@ fun SessionContent(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
+                backgroundStops++
                 avatarWentBg = true
             } else if (event == Lifecycle.Event.ON_RESUME) {
                 headerExpanded = true
@@ -1085,33 +1081,8 @@ fun SessionContent(
         }
     }
 
-    var searching by remember(sessionId, viewMode) { mutableStateOf(false) }
-    var searchTarget by remember(sessionId, viewMode) { mutableStateOf<String?>(null) }
-    var located by rememberSaveable(sessionId, historySeq) { mutableStateOf(false) }
-    // 仅在目标确实超出当前窗口时展开缓存，复用原有消息定位与高亮。
-    LaunchedEffect(historySeq, messages, turns) {
-        if (historySeq <= 0 || located || messages.isEmpty()) return@LaunchedEffect
-        val target = messages.firstOrNull {
-            if (historyMessageId.isBlank()) it.seq == historySeq else it.messageId == historyMessageId
-        }
-        if (target == null) {
-            if (historySeq !in messages.first().seq..messages.last().seq && onExpandTranscript()) return@LaunchedEffect
-            if (messages.last().seq >= historySeq) {
-                located = true
-                android.widget.Toast.makeText(context, tr(R.string.docklet_history_has_changed_the_original_message), android.widget.Toast.LENGTH_SHORT).show()
-            }
-            return@LaunchedEffect
-        }
-        val turn = turns.firstOrNull { target.seq in it.seq..it.lastSeq } ?: return@LaunchedEffect
-        located = true
-        searchTarget = turn.key
-    }
-    LaunchedEffect(searchTarget, searching) {
-        if (!searching && searchTarget != null) {
-            delay(1800)
-            searchTarget = null
-        }
-    }
+    var searching by remember(sessionId, viewMode, chatEntry) { mutableStateOf(false) }
+    var searchTarget by remember(sessionId, viewMode, chatEntry) { mutableStateOf<String?>(null) }
     val useImmersiveTerminal = viewMode == SessionViewMode.TERMINAL && !isRpcSession
     Scaffold(
         containerColor = if (useImmersiveTerminal) TerminalCanvasBg else MaterialTheme.colorScheme.background,
@@ -1532,7 +1503,8 @@ fun SessionContent(
                     onMediaSavedToPublic = onMediaSavedToPublic,
                     onCancelWorkspaceDownload = onCancelWorkspaceDownload,
                     scrollToBottomSignal = jumpToLatest,
-                    initialReadingKey = initialReadingKey,
+                    sessionId = sessionId,
+                    chatEntry = chatEntry,
                     precomputedTurns = turns,
                     searchTarget = searchTarget,
                     jumpToAttachmentRequest = jumpToAttachmentRequest,

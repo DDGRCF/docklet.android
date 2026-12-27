@@ -675,7 +675,6 @@
     <string name="docklet_history">历史记录</string>
     <string name="docklet_history_archived">历史已归档</string>
     <string name="docklet_history_archived_2">已归档历史</string>
-    <string name="docklet_history_has_changed_the_original_message">历史已更新，原消息不在本机缓存中</string>
     <string name="docklet_history_has_not_synced_yet_local">历史尚未同步，已保留本地消息</string>
     <string name="docklet_history_is_incomplete_local_messages_were">历史尾页不完整，已保留本地消息</string>
     <string name="docklet_history_is_too_large_to_restore">历史记录过大，暂时无法恢复</string>

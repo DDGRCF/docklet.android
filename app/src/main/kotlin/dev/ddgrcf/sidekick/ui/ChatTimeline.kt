@@ -135,6 +135,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
+// 超大偏移由 LazyColumn 限制到实际末尾，最后一条超过一屏时也能看到最新内容。
+private const val CHAT_END_OFFSET = 1_000_000
+
 internal sealed interface ChatItem {
     val key: String
     val contentType: String
@@ -419,7 +422,8 @@ internal fun ChatView(
     onExpandTranscript: () -> Boolean = { false },
     modifier: Modifier = Modifier,
     scrollToBottomSignal: Int = 0,
-    initialReadingKey: String? = null,
+    sessionId: String = "",
+    chatEntry: Int = 0,
     precomputedTurns: List<ChatTurn>? = null,
     searchTarget: String? = null,
     jumpToAttachmentRequest: Triple<Int, Int, String>? = null,
@@ -459,14 +463,9 @@ internal fun ChatView(
     val liveStreaming = resolvedDraft.active && (draftHasContent || hasAgentStatus)
 
     // 缓存尚未分组时，抢先到达的草稿或表单不能单独挂载一个从底部开始的列表。
-    val context = LocalContext.current
     val loadingCache = transcriptLoadState == TranscriptLoadState.LOADING_CACHE
-    // 本地为空且历史仍在同步时，只为有阅读记录的会话等待。主动发送和待答表单仍可直接显示。
-    val restoring = turns.isEmpty() && transcriptLoadState == TranscriptLoadState.SYNCING &&
-        pendingForm == null && scrollToBottomSignal == 0 && initialReadingKey != null &&
-        remember(initialReadingKey) { context.chatReadingPositions().contains(initialReadingKey) }
     val empty = pendingForm == null && optimisticUserMessages.isEmpty() && !resolvedDraft.active
-    if (turns.isEmpty() && (loadingCache || restoring || empty)) {
+    if (turns.isEmpty() && (loadingCache || empty)) {
         Box(modifier = modifier.fillMaxSize()) {
             when (transcriptLoadState) {
                 TranscriptLoadState.LOADING_CACHE -> {
@@ -579,22 +578,16 @@ internal fun ChatView(
     )
     val totalItems = chatItems.size + if (pendingForm != null) 1 else 0
 
-    // Restore before measurement. A saved LazyColumn index would point at another turn
-    // after history was prepended or optimistic bubbles were replaced.
-    val readingKey = remember(record?.bridgeId, record?.convId) {
-        record?.let { chatReadingKey(it.bridgeId, it.convId) }
+    // 每次进页或切换对话时，第一次测量就从最新一项开始。页内翻阅不随新消息重置。
+    val listState = remember(sessionId, chatEntry, record?.bridgeId, record?.convId) {
+        LazyListState((totalItems - 1).coerceAtLeast(0), CHAT_END_OFFSET)
     }
-    val start = remember(readingKey) {
-        chatStart(chatItems, totalItems, readingKey?.let { context.chatReadingPositions().getString(it, null) })
-    }
-    val listState = remember(readingKey) { LazyListState(start.index, start.offset) }
     val scope = rememberCoroutineScope()
-    var followBottom by remember(listState) { mutableStateOf(start.follow) }
+    var followBottom by remember(listState) { mutableStateOf(true) }
     val retainBody = !followBottom && hasLiveBody
     if (retainBody || followBottom) {
         SideEffect { pausedDraft = if (retainBody) incomingDraft else null }
     }
-    SaveChatPosition(readingKey, listState) { followBottom }
     // A single sample after a burst. Do not log on every draft token or scroll.
     val receivedSeq = messages.lastOrNull()?.seq
     LaunchedEffect(listState, receivedSeq, tail?.lastSeq, optimisticUserMessages.size, resolvedDraft.active) {
@@ -652,8 +645,7 @@ internal fun ChatView(
         }
     }
 
-    // Only local submissions should override a saved reading position. A history refresh
-    // can end in a user turn too, including one sent from a different device.
+    // 只有自己在页面内提交输入才会中断正在进行的上翻。
     var previousSignal by remember(listState) { mutableIntStateOf(scrollToBottomSignal) }
     LaunchedEffect(listState, scrollToBottomSignal) {
         if (previousSignal == scrollToBottomSignal) return@LaunchedEffect
@@ -684,14 +676,14 @@ internal fun ChatView(
         }
     }
 
-    var highlightedMediaId by remember { mutableStateOf<String?>(null) }
-    var highlightedTurnKey by remember { mutableStateOf<String?>(null) }
+    var highlightedMediaId by remember(listState) { mutableStateOf<String?>(null) }
+    var highlightedTurnKey by remember(listState) { mutableStateOf<String?>(null) }
     var jumpToQuotedTurnSeq by remember { mutableIntStateOf(0) }
-    var jumpToQuotedTurnRequest by remember { mutableStateOf<Pair<Int, String>?>(null) }
-    var mediaLinkJumpMediaId by remember { mutableStateOf<String?>(null) }
+    var jumpToQuotedTurnRequest by remember(listState) { mutableStateOf<Pair<Int, String>?>(null) }
+    var mediaLinkJumpMediaId by remember(listState) { mutableStateOf<String?>(null) }
 
-    var pendingQuote by remember(readingKey) { mutableStateOf<Pair<String, ParsedQuotedPrompt>?>(null) }
-    var fallbackQuote by remember(readingKey) { mutableStateOf<ParsedQuotedPrompt?>(null) }
+    var pendingQuote by remember(listState) { mutableStateOf<Pair<String, ParsedQuotedPrompt>?>(null) }
+    var fallbackQuote by remember(listState) { mutableStateOf<ParsedQuotedPrompt?>(null) }
     val latestItems by rememberUpdatedState(chatItems)
     LaunchedEffect(pendingQuote) {
         val (key, quote) = pendingQuote ?: return@LaunchedEffect
@@ -748,7 +740,7 @@ internal fun ChatView(
 
     val linkContext = LocalContext.current
     val outerLinkHandler = LocalMarkdownLinkHandler.current ?: DefaultMarkdownLinkHandler
-    val turnLinkClick: (String) -> Unit = remember(outerLinkHandler) {
+    val turnLinkClick: (String) -> Unit = remember(outerLinkHandler, listState) {
         { url ->
             if (url.startsWith("sidekick-media://")) {
                 mediaLinkJumpMediaId = url.removePrefix("sidekick-media://").substringBefore('/').trim()

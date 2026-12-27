@@ -12,6 +12,7 @@ import dev.ddgrcf.sidekick.data.SessionActivityState
 import dev.ddgrcf.sidekick.data.SessionLiveActivity
 import dev.ddgrcf.sidekick.ui.BridgeContent
 import dev.ddgrcf.sidekick.ui.theme.SidekickTheme
+import dev.ddgrcf.sidekick.ui.withPreviousHistory
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -108,7 +109,7 @@ class ConversationProjectUiTest {
         ui.onNodeWithText("工程分组").assertDoesNotExist()
     }
 
-    @Test fun restartKeepsProjectAndUngroupedHistoryWithoutReusingDeadSessions() {
+    @Test fun interruptedConversationsStayInHistoryUntilRestored() {
         val a = SessionEntity("restart", "sid1", "codex", "/", "Alpha", "a", true, 2, 2)
         val b = a.copy(sid = "sid2", title = "Beta", convId = "b")
         val live = androidx.compose.runtime.mutableStateOf(listOf(a, b))
@@ -127,18 +128,55 @@ class ConversationProjectUiTest {
         }
         createProject("Saved", "Alpha")
         ui.runOnIdle { live.value = emptyList() }
-        ui.onNodeWithText("上次打开").assertIsDisplayed()
+        ui.onNodeWithText("会话 (0)").assertIsSelected()
+        ui.onNodeWithText("上次打开").assertDoesNotExist()
+        ui.onNodeWithText("Alpha").assertDoesNotExist()
+        ui.onNodeWithText("Beta").assertDoesNotExist()
+        ui.onNodeWithText("全部历史 (2)").performClick()
+        ui.onNodeWithText("Alpha").assertIsDisplayed()
         ui.onNodeWithText("Beta").performClick()
         ui.runOnIdle { check(opened == "b") }
+        ui.onNodeWithText("会话 (0)").performClick()
         ui.onNodeWithText("Saved").performClick()
+        ui.onNodeWithText("全部历史 (1)").assertIsSelected()
+        ui.onNodeWithText("Beta").assertDoesNotExist()
         ui.onNodeWithText("Alpha").performClick()
         ui.runOnIdle {
             check(opened == "a")
             live.value = listOf(a.copy(sid = "new"))
         }
+        ui.onNodeWithText("会话 (1)").performClick()
+        ui.onNodeWithText("Saved").performClick()
+        ui.onNodeWithText("Beta").assertDoesNotExist()
         ui.onAllNodesWithText("Alpha").assertCountEquals(1)
         ui.onNodeWithText("Alpha").performClick()
         ui.runOnIdle { check(opened == "new") }
+    }
+
+    @Test fun interruptedSessionWithOnlyCachedMetadataIsSearchableOnlyInHistory() {
+        val old = SessionEntity("cache", "old", "codex", "/", "Cached title", "cached", false, 2, 2)
+        val previous = listOf(old)
+        val history = withPreviousHistory("cache", emptyList(), previous)
+        var opened: HistoryEntity? = null
+        ui.setContent {
+            SidekickTheme(darkTheme = false) {
+                BridgeContent(bridgeId = "cache", bridgeName = "Demo", sessions = emptyList(),
+                    previousSessions = previous, history = history, tools = emptyList(), workspaces = emptyList(),
+                    error = null, onBack = {}, onRefresh = {}, onClickSession = { error("旧实例不能打开") },
+                    onClickHistory = { opened = it }, onStartNew = { _, _, _ -> })
+            }
+        }
+        ui.onNodeWithText("暂无运行中会话").assertIsDisplayed()
+        ui.onNodeWithText("Cached title").assertDoesNotExist()
+        ui.onNodeWithContentDescription("搜索会话").performClick()
+        ui.onNode(hasSetTextAction()).performTextInput("Cached")
+        ui.onNodeWithText("Cached title").assertDoesNotExist()
+        ui.onNodeWithText("查看全部历史 (1)").performClick()
+        ui.onNodeWithText("Cached title").performClick()
+        ui.runOnIdle {
+            val row = requireNotNull(opened)
+            check(row.convId == "cached" && row.liveSid == null && !row.resumable)
+        }
     }
 
     @Test fun adjacentProjectsExpandIndependently() {
@@ -285,6 +323,7 @@ class ConversationProjectUiTest {
         ui.onNodeWithText("会话 (1)").performClick()
         ui.onNodeWithContentDescription("1 个当前会话 · 共 2 个对话", useUnmergedTree = true).assertIsDisplayed()
         ui.onNodeWithText("Shared").performClick()
+        ui.onNodeWithText("Past").assertDoesNotExist()
         ui.onNodeWithText("Live").performTouchInput { longClick() }
         ui.onNodeWithText("更改工程 · Shared").performClick()
         ui.onNodeWithText("移出工程").performClick()

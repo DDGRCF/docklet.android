@@ -3,7 +3,6 @@ package dev.ddgrcf.sidekick.vm
 import dev.ddgrcf.sidekick.R
 import dev.ddgrcf.sidekick.i18n.tr
 import android.os.Build
-import dev.ddgrcf.sidekick.ui.chatReadingPositions
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -114,7 +113,6 @@ class PairViewModel @Inject constructor(
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
-    @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
     private val downloads: dev.ddgrcf.sidekick.ui.Downloads,
     private val api: RelayApi,
     private val tokenManager: TokenManager,
@@ -291,7 +289,6 @@ class SettingsViewModel @Inject constructor(
             api.logout(cur.relayUrl, cur.refreshToken)
             downloads.clearAccount()
             dev.ddgrcf.sidekick.util.ChatTrace.clear()
-            context.chatReadingPositions().edit().clear().apply()
             coordinator.clearAll()
             socketManager.stop()
             secretStore.clearAuth()

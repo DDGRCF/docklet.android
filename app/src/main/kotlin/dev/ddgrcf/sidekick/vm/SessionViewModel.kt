@@ -37,8 +37,6 @@ import dev.ddgrcf.sidekick.ui.IncrementalTurnGrouper
 import dev.ddgrcf.sidekick.ui.SessionAttachmentEntry
 import dev.ddgrcf.sidekick.ui.ToolVisuals
 import dev.ddgrcf.sidekick.ui.AttachmentIndex
-import dev.ddgrcf.sidekick.ui.chatReadingKey
-import dev.ddgrcf.sidekick.ui.chatReadingPositions
 import dev.ddgrcf.sidekick.ui.hasNonQuestionToolCall
 import dev.ddgrcf.sidekick.util.ChatTrace
 import dev.ddgrcf.sidekick.vm.session.FirstOutput
@@ -159,12 +157,7 @@ class SessionViewModel @Inject constructor(
     }?.expandAll() == true
 
     private fun observeWindow(bridge: String, conversation: String) =
-        repo.transcriptWindow(bridge, conversation) {
-            chatReadingKey(bridge, conversation)?.let { key ->
-                appContext.chatReadingPositions().getString(key, null)?.substringBefore(':')
-                    ?.substringAfter('-')?.substringBefore('-')?.toLongOrNull()?.takeIf { it > 0L }
-            }
-        }.also { window = it }.observe()
+        repo.transcriptWindow(bridge, conversation).also { window = it }.observe()
 
     // null 表示还未读完缓存，空列表表示已确认本地没有消息。
     private val messageRows = MutableStateFlow<List<MessageEntity>?>(null)
