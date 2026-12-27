@@ -6,11 +6,11 @@
     <string name="decision_switch">React to conversations</string>
     <string name="decision_privacy">Uses recent visible text, speakers and mentions in individual and group chats to choose each companion’s gesture, focus and intensity. Runs on this device without replying, uploading or saving a copy of the chat.</string>
     <string name="decision_model">Model management</string>
-    <string name="decision_name">Docklet d1-2B · Social GGUF</string>
-    <string name="decision_details">llama.cpp · CPU · 1,024-token context\nOne shared model · 24 reactions · Unloads after 60 seconds idle</string>
-    <string name="decision_source">Download from Hugging Face or import the multi-agent model (%1$d MB). Old files are removed after verification.</string>
-    <string name="decision_download">Download in background</string>
-    <string name="decision_import">Import local GGUF</string>
+    <string name="decision_name">Docklet Social</string>
+    <string name="decision_details">LiteRT-LM · CPU · 24 reactions · Up to 8 messages\nUnloads after 60 seconds idle</string>
+    <string name="decision_source">About %1$d MB · Download from Hugging Face or import. Old files are cleared after verification.</string>
+    <string name="decision_download">Download</string>
+    <string name="decision_import">Import</string>
     <string name="decision_resume">Resume · %1$d MB downloaded</string>
     <string name="decision_progress">Transferring · %1$d / %2$d MB</string>
     <string name="decision_verifying">Verifying SHA-256</string>
@@ -22,10 +22,16 @@
     <string name="decision_running">Loading or running in the background…</string>
     <string name="decision_loaded">Loaded in memory</string>
     <string name="decision_failed">Engine error. Reactions are off. Check arm64 support, available memory and model files.</string>
-    <string name="decision_elapsed">Last inference took %1$d ms, excluding load time</string>
+    <string name="decision_elapsed">Last inference took %1$.2f ms, excluding load time</string>
     <string name="decision_test">Test speed</string>
     <string name="decision_unload">Unload</string>
     <string name="decision_delete">Delete files</string>
     <string name="decision_delete_title">Delete local model files?</string>
     <string name="decision_delete_note">Disables reactions and clears downloaded files. Chat history stays on this device.</string>
+    <string name="decision_manage">Manage</string>
+    <string name="decision_install">Download Docklet Social</string>
+    <string name="decision_official">Official</string>
+    <string name="decision_address">Model URL</string>
+    <string name="decision_url_note">Use a direct HTTPS link ending in .litertlm. The file must match the expected SHA-256.</string>
+    <string name="decision_start">Download now</string>
 </resources>

@@ -1,13 +1,12 @@
 # 伙伴本地模型
 
-单聊和群聊共用 [Docklet d1-2B Social](https://huggingface.co/DDGRCF/Docklet-d1-2B-Social-GGUF/tree/0663af81cadc778d5933f58903172de54c3d5175)。需要 arm64 Android 设备和约 1.18 GB 的模型存储空间。
+单聊和群聊共用 [Docklet Social](https://huggingface.co/DDGRCF/Docklet-Social-LiteRT-LM) 的 `social.litertlm`，约 5.1 MB。应用不自动下载或启用。
 
-1. 在「设置 → 外观 → 伙伴本地模型」点击「后台下载」，支持断点续传。已有 `Docklet-d1-2B-Social.gguf` 时也可以导入同一文件。
-2. 等待校验完成，打开「根据对话做动作」，为会话设置像素伙伴。应用不会自行下载或启用模型。
+1. 在「设置 → 外观 → 伙伴本地模型」点击「后台下载」。弹窗默认使用 Hugging Face，可切换到 HF-Mirror 或填写 HTTPS 直链。确认后由 WorkManager 后台下载，可取消和续传。已有同一文件时可用「本地导入」。
+2. 等待校验完成，点击「本机测速」测试合成消息。计时包括特征编码与会话推理，排除引擎加载。打开「根据对话做动作」，为会话设置像素伙伴。
+3. 在「管理详情」可查看摘要、释放内存或删除文件。安装只接受 [DecisionRelease.kt](../app/src/main/kotlin/dev/ddgrcf/sidekick/decision/DecisionRelease.kt) 固定的字节数和 SHA-256，通过后清理旧文件和旧断点。
 
-应用只接受长度为 1,181,190,816 字节、SHA-256 为 `9a9c19a7055663e6cc632e8a5ebf4544e77666a8890bfd8964ac15c3220283f1` 的文件。校验通过后清理旧文件和旧断点。
-
-所有伙伴共用一份内存映射和一个 llama.cpp 上下文。预加载、推理和卸载在后台串行执行。手动释放、关闭或空闲 60 秒后卸载。设置里的「本机测速」使用合成消息，从构造提示开始计时，不含模型加载。
+所有伙伴共用 LiteRT-LM 0.20.0 CPU 引擎。加载、推理和卸载在后台串行执行。每次决策新建独立 Session，防止串用其他会话的上下文。关闭或空闲 60 秒后卸载。
 
 ## 数据边界
 
@@ -33,17 +32,15 @@
 }
 ```
 
-JNI 从 GGUF 的 `docklet.questions` 读取选项，按训练顺序分别渲染两道 System One 单选题。每次请求总预算为 1,024 token，包含问题、选项和模板。超长时只删最早的完整消息，最后一句仍放不下时跳过。两道题使用同一段上下文。
+应用按成员视角将发言人、点名对象、场景、自身性格和工作状态以及字符片段编码为最多 1,018 个特征，另加边界和输出标记，预算共 1,024 token。按新到旧取最多 8 条消息，每条最多取末尾 128 个基本多文种平面字符。非 BMP 字符（含不少 emoji）不会进入分类器。两个分类头在模型内部选择意图与表现，返回一个决策码。
 
-| 选择题 | 语义 | 播放 |
+| 输出 | 语义 | 播放 |
 | --- | --- | --- |
 | intent | 24 个意图 | quiet 立即静默，其他 23 个意图各自对应一个已有动作 |
-| expression | none，或 4 种目标与 3 档幅度的组合 | user、self、peer1、peer2，幅度为 0.35、0.60 或 1.00 |
+| expression | 4 种目标与 3 档幅度的组合 | user、self、peer1、peer2，幅度为 0.35、0.60 或 1.00 |
 
-`peer1` 和 `peer2` 按本次输入的 peers 顺序绑定实际成员。目标无效或返回 none 时不播放，不改派给别人。朝向按席位表示，幅度控制视线偏移和循环片段时长。最终由各身体自己的动作能力适配片段。不会依据关键词修改模型意图。
+`peer1` 和 `peer2` 按本次输入的 peers 顺序绑定实际成员。目标无效或意图为 quiet 时不播放，不改派给别人。朝向按席位表示，幅度控制视线偏移和循环片段时长。最终由各身体自己的动作能力适配片段。不会依据关键词修改模型意图。
 
-## 构建和复验
+## 复验
 
-- 推理使用 llama.cpp b13718、JNI、CPU 4 线程，纯文本。目标为 arm64-v8a、API 26、16 KB 页对齐。
-- 在 Android 子仓库使用 NDK r28c 运行 `ANDROID_NDK_HOME=/path/to/ndk/28.2.13676358 ./scripts/build-decision` 重建动态库。
-- 训练子仓库的 `runs/d1-social/merged.json` 和 `jni.json` 分别保存独立服务与桌面 JNI 回放结果。更新模型时，在 `DecisionRelease.kt` 同步固定提交、文件大小和 SHA-256，再复验下载和本地导入。
+在训练仓库按 [训练手机模型](../../training/README.md) 的步骤回放合成留出集。更新版本时同步固定文件提交、大小和 SHA-256。Android 的 DecisionPromptTest 对照 Python 输入摘要和标签顺序，DecisionSettingsTest 检查下载来源、地址和取消行为。

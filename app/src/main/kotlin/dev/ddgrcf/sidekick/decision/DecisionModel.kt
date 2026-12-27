@@ -1,6 +1,7 @@
 package dev.ddgrcf.sidekick.decision
 
 import android.content.Context
+import com.google.ai.edge.litertlm.*
 import android.os.SystemClock
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,10 +45,11 @@ internal data class DecisionState(
     val busy: Boolean = false,
     val failed: Boolean = false,
     val partial: Long = 0,
-    val elapsedMs: Long? = null,
+    val elapsedMs: Double? = null,
 )
 
 /** 进程内只持有一个上下文。加载、推理和卸载在同一把锁内完成，不在 UI 线程等待。 */
+@OptIn(ExperimentalApi::class)
 internal class DecisionModel private constructor(private val app: Context) {
     companion object {
         @Volatile private var instance: DecisionModel? = null
@@ -62,15 +64,14 @@ internal class DecisionModel private constructor(private val app: Context) {
     val state = mutable.asStateFlow()
     private val directory by lazy { File(app.noBackupFilesDir, "decision").apply { mkdirs() } }
     internal val files by lazy { DecisionFiles(directory, decisionRelease) }
-    private var handle = 0L
+    private var engine: Engine? = null
     private var verified = false
     private var idle: Job? = null
-    private var prompt: DecisionPrompt? = null
 
     init { scope.launch { refresh() } }
 
     private fun managedFiles() = directory.listFiles().orEmpty().filter {
-        it.isFile && (it.name == "enabled" || it.extension in listOf("gguf", "part", "import", "enabled"))
+        it.isFile && (it.name == "enabled" || it.extension in listOf("litertlm", "gguf", "part", "import", "enabled"))
     }
 
     suspend fun refresh() = mutex.withLock {
@@ -130,23 +131,27 @@ internal class DecisionModel private constructor(private val app: Context) {
 
     private fun release() {
         idle?.cancel()
-        if (handle != 0L) NativeDecision.close(handle)
-        handle = 0L
-        prompt = null
+        val current = engine
+        engine = null
         mutable.update { it.copy(loaded = false) }
+        current?.close()
     }
 
     private suspend fun load(files: DecisionFiles) {
-        if (handle != 0L) return
-        System.loadLibrary("docklet_decision")
+        if (engine != null) return
         if (!verified) {
             check(files.verify(files.model))
             verified = true
         }
         currentCoroutineContext().ensureActive()
-        handle = NativeDecision.open(files.model.path)
-        check(handle != 0L)
-        prompt = DecisionPrompt(checkNotNull(NativeDecision.questions(handle)).decodeToString())
+        val runtime = Engine(EngineConfig(
+            modelPath = files.model.absolutePath,
+            backend = Backend.CPU(),
+            maxNumTokens = 1024,
+            cacheDir = app.cacheDir.absolutePath,
+        ))
+        runtime.initialize()
+        engine = runtime
         mutable.update { it.copy(loaded = true) }
     }
 
@@ -171,14 +176,18 @@ internal class DecisionModel private constructor(private val app: Context) {
                     load(files)
                     ensureActive()
                     if (input == null) return@withLock null
-                    val start = SystemClock.elapsedRealtime()
-                    val choice = checkNotNull(prompt).select(input) { bytes, count ->
-                        // 群聊切换目标或页面时，已经失效的请求不再启动第二次推理。
+                    val start = SystemClock.elapsedRealtimeNanos()
+                    if (!input.valid()) return@withLock null
+                    val prompt = DecisionPrompt.render(input)
+                    val config = SessionConfig(samplerConfig = SamplerConfig(
+                        topK = 1, topP = 1.0, temperature = 1.0, seed = 42,
+                    ))
+                    val choice = checkNotNull(engine).createSession(config).use { session ->
                         ensureActive()
-                        NativeDecision.choose(handle, bytes, count)
+                        DecisionPrompt.decode(input, session.generateContent(listOf(InputData.Text(prompt))))
                     }
                     ensureActive()
-                    val ms = SystemClock.elapsedRealtime() - start
+                    val ms = (SystemClock.elapsedRealtimeNanos() - start) / 1_000_000.0
                     mutable.update { it.copy(elapsedMs = ms) }
                     choice
                 } catch (e: CancellationException) {
@@ -189,7 +198,7 @@ internal class DecisionModel private constructor(private val app: Context) {
                     fail()
                 } finally {
                     mutable.update { it.copy(busy = false) }
-                    if (handle != 0L) idle = scope.launch {
+                    if (engine != null) idle = scope.launch {
                         delay(60_000)
                         mutex.withLock { release() }
                     }

@@ -176,6 +176,7 @@ dependencies {
     implementation(libs.camerax.lifecycle)
     implementation(libs.camerax.view)
     implementation(libs.mlkit.barcode)
+    implementation(libs.litertlm.android)
     implementation(libs.zxing.core)
     implementation(libs.markdown)
     implementation(libs.highlights)

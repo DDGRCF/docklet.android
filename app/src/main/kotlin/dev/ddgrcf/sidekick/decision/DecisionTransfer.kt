@@ -19,11 +19,18 @@ internal class DecisionTransfer(context: Context, params: WorkerParameters) : Co
         const val NAME = "companion-social"
         private val transfer = Mutex()
 
-        fun start(manager: WorkManager, uri: Uri? = null) {
+        fun validUrl(value: String) = value.length in 1..1024 && runCatching {
+            val uri = java.net.URI(value)
+            uri.scheme == "https" && !uri.host.isNullOrBlank() && uri.userInfo == null &&
+                uri.fragment == null && uri.query == null && uri.path.endsWith(".litertlm")
+        }.getOrDefault(false)
+
+        fun start(manager: WorkManager, uri: Uri? = null, url: String? = if (uri == null) decisionRelease.url else null) {
+            require(if (url == null) uri != null else uri == null && validUrl(url))
             val request = OneTimeWorkRequestBuilder<DecisionTransfer>()
-                .setInputData(workDataOf("uri" to uri?.toString(), "sha256" to decisionRelease.sha256))
+                .setInputData(workDataOf("url" to url, "uri" to uri?.toString(), "sha256" to decisionRelease.sha256))
                 .setConstraints(Constraints.Builder().apply {
-                    if (uri == null) setRequiredNetworkType(NetworkType.CONNECTED)
+                    if (url != null) setRequiredNetworkType(NetworkType.CONNECTED)
                 }.build()).build()
             manager.enqueueUniqueWork(NAME, ExistingWorkPolicy.KEEP, request)
         }
@@ -37,11 +44,14 @@ internal class DecisionTransfer(context: Context, params: WorkerParameters) : Co
             // 应用升级后，不接管旧任务的 URI、文件或断点。
             if (inputData.getString("sha256") != release.sha256) return@withLock Result.failure()
             val local = inputData.getString("uri")
-            val part = if (local == null) files.partial else files.importing
+            val url = inputData.getString("url")
+            if ((url == null) == (local == null)) return@withLock Result.failure()
+            if (url != null && !validUrl(url)) return@withLock Result.failure()
+            val part = if (url != null) files.partial else files.importing
             try {
                 if (files.installed) return@withLock Result.success()
-                if (local == null) {
-                    if (part.length() != release.bytes) download(part, release.url, release.bytes)
+                if (url != null) {
+                    if (part.length() != release.bytes) download(part, url, release.bytes)
                 } else {
                     val input = applicationContext.contentResolver.openInputStream(Uri.parse(local))
                         ?: return@withLock Result.failure()
@@ -56,11 +66,11 @@ internal class DecisionTransfer(context: Context, params: WorkerParameters) : Co
             } catch (e: CancellationException) {
                 throw e
             } catch (_: IOException) {
-                if (local == null && runAttemptCount < 3) Result.retry() else Result.failure()
+                if (url != null && runAttemptCount < 3) Result.retry() else Result.failure()
             } catch (_: Exception) {
                 Result.failure()
             } finally {
-                if (local != null) part.delete()
+                if (url == null) part.delete()
                 withContext(NonCancellable) { model.refresh() }
             }
         }
@@ -103,7 +113,7 @@ internal class DecisionTransfer(context: Context, params: WorkerParameters) : Co
                 output.write(buffer, 0, n)
                 if (count >= next) {
                     setProgress(workDataOf("bytes" to count))
-                    next = count + 4 * 1024 * 1024
+                    next = count + 256 * 1024
                 }
             }
         }

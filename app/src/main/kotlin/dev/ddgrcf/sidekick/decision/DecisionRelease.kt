@@ -1,19 +1,19 @@
 package dev.ddgrcf.sidekick.decision
 
-/** 单聊和群聊只用这一份 Social GGUF。发布版本和文件摘要同时固定。 */
+/** 官方下载、镜像和导入只接受同一个版本。 */
 internal data class DecisionRelease(val bytes: Long, val sha256: String, val revision: String) {
     init {
-        require(bytes > 0 && sha256.matches(Regex("[0-9a-f]{64}")))
         require(revision.matches(Regex("[0-9a-f]{40}")))
+        require(bytes > 0 && sha256.matches(Regex("[0-9a-f]{64}")))
     }
 
-    val url = "https://huggingface.co/DDGRCF/Docklet-d1-2B-Social-GGUF/resolve/$revision/Docklet-d1-2B-Social.gguf"
-    // 按内容隔离权重、断点和开关。升级后不能续写上一版的断点。
-    val filename = "$sha256.gguf"
+    val url = "https://huggingface.co/DDGRCF/Docklet-Social-LiteRT-LM/resolve/$revision/social.litertlm"
+    val mirror = url.replace("https://huggingface.co/", "https://hf-mirror.com/")
+    val filename = "$sha256.litertlm"
 }
 
 internal val decisionRelease = DecisionRelease(
-    bytes = 1_181_190_816L,
-    sha256 = "9a9c19a7055663e6cc632e8a5ebf4544e77666a8890bfd8964ac15c3220283f1",
-    revision = "0663af81cadc778d5933f58903172de54c3d5175",
+    revision = "7aac198b9f2ea3da5216e16f86e6faaff1ec2a36",
+    bytes = 5_095_445L,
+    sha256 = "0dd63603023678ac4a16d997ee88f2dcf2dd01bbd67fbec1cffc729271a549b1",
 )
