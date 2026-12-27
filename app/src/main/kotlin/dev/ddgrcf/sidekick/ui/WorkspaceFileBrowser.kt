@@ -66,6 +66,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -375,7 +376,7 @@ fun WorkspaceFileBrowser(
     changedFiles: List<ChangedFileUi> = emptyList(),
 ) {
     val changes = remember(changedFiles) { gitTreeStatus(changedFiles) }
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     val filtering = query.isNotBlank()
     val rows = remember(state.root, query) { flattenWorkspaceTree(state.root, query) }
 

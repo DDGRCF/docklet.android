@@ -3,14 +3,59 @@ package dev.ddgrcf.sidekick.motion
 import kotlin.test.*
 
 class DollRigTest {
-    private val dolls = listOf("cat", "dog", "fox", "bunny", "tiger", "lion", "robot")
+    private val dolls = RoomModels.dolls.map { PixelStack.character(it).id }
+    private val pets = RoomModels.pets.map { PixelStack.character(it).id }
+    private val paws = listOf("pawL", "pawR", "footL", "footR")
     private val preview = ModelPreview()
     private val points get() = preview.anchors
     private fun actor(id: String) = PixelStack.characters.first { it.id == id }
 
+    @Test fun homePetsStandOnFourPawsAndRaiseTheDiagonalPairWhileWalking() {
+        for (id in pets) {
+            val model = actor(id)
+            preview.render(model, StackPose(), ModelView.DEFAULT)
+            val ground = paws.associateWith { points.y(it) }
+            for (part in paws) {
+                assertTrue(points.x(part) in 0.01f..0.99f, "$id $part")
+                assertTrue(points.y(part) in (points.y("body") + 0.02f)..0.99f, "$id $part")
+            }
+            for (pair in listOf("paw", "foot", "ear")) {
+                assertTrue(points.x(pair + "L") < points.x(pair + "R"), "$id $pair")
+            }
+            // 同一迈步相位仅改变提脚方向，支撑的两脚继续落在各自的地面高度。
+            for (sign in listOf(-1f, 1f)) {
+                val lifted = if (sign > 0f) listOf("footR", "pawL") else listOf("footL", "pawR")
+                val step = StackPose(stride = sign * 0.42f, stepLift = sign * 0.9f)
+                preview.render(model, step, ModelView.DEFAULT)
+                for (part in paws) {
+                    val delta = ground.getValue(part) - points.y(part)
+                    val label = "$id stepLift=${step.stepLift} $part Δy=$delta"
+                    if (part in lifted) assertTrue(delta > 0.015f, label)
+                    else assertEquals(0f, delta, 0.003f, label)
+                }
+            }
+        }
+    }
+
+    @Test fun sleepingLowersTheHeadAndTorsoWithoutLiftingThePaws() {
+        for (id in pets) {
+            val model = actor(id)
+            preview.render(model, StackPose(), ModelView.DEFAULT)
+            val head = points.y("head")
+            val torso = points.y("body")
+            val ground = paws.associateWith { points.y(it) }
+            preview.render(model, StackPose(mood = "stopped", blink = true), ModelView.DEFAULT)
+            assertTrue(points.y("head") > head + 0.02f, "$id head")
+            assertTrue(points.y("body") > torso + 0.015f, "$id body")
+            for (part in paws) {
+                assertTrue(points.y(part) >= ground.getValue(part) - 0.01f, "$id $part")
+            }
+        }
+    }
+
     @Test fun draggingDownFoldsOnlyTheEarUnderTheFinger() {
         val still = StackPose()
-        for (id in dolls) {
+        for (id in dolls + pets) {
             val model = actor(id)
             preview.render(model, still, ModelView.DEFAULT)
             val x = points.x("earL")

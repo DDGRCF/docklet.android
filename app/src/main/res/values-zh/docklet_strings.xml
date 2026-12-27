@@ -463,12 +463,16 @@
     <string name="docklet_download_unsaved_items">下载未保存项 (%1$s)</string>
     <string name="docklet_downloaded">已下载</string>
     <string name="docklet_downloading">下载中</string>
+    <string name="docklet_downloading_file">正在下载 %1$s</string>
+    <string name="docklet_already_downloading">已经在下载了</string>
     <string name="docklet_downloading_2">正在下载…</string>
     <string name="docklet_downloading_3">正在下载</string>
     <string name="docklet_downloading_engine">正在下载引擎…</string>
     <string name="docklet_downloading_video">正在下载视频…</string>
     <string name="docklet_downloading_video_2">正在下载视频 %1$s%%</string>
     <string name="docklet_downloads">下载记录</string>
+    <string name="docklet_download_batch_actions">批量管理下载</string>
+    <string name="docklet_downloads_this_session_only">仅本会话</string>
     <string name="docklet_drag_onto_another_session_or_project">拖到其他会话或工程上</string>
     <string name="docklet_drag_sideways_out_of_the_project">横向拖出工程，或拖到其他工程</string>
     <string name="docklet_drag_to_reorder_projects">拖到目标位置调整工程顺序</string>

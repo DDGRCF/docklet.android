@@ -32,6 +32,7 @@ internal fun AgentVersionButton(
     }
     if (!open) return
     AlertDialog(
+        containerColor = MaterialTheme.colorScheme.surface,
         onDismissRequest = { open = false },
         title = { Text(tr(R.string.docklet_agent_version)) },
         text = {
@@ -76,6 +77,7 @@ internal fun AgentRestartDialog(
 ) {
     val update = version.isNotBlank()
     AlertDialog(
+        containerColor = MaterialTheme.colorScheme.surface,
         onDismissRequest = onDismiss,
         title = { Text(if (update) tr(R.string.docklet_update_to_3, tool, version) else tr(R.string.docklet_restart_current_session)) },
         text = {
@@ -95,6 +97,7 @@ internal fun AgentRestartDialog(
 @Composable
 internal fun AgentProgressDialog(phase: String) {
     AlertDialog(
+        containerColor = MaterialTheme.colorScheme.surface,
         onDismissRequest = {},
         text = {
             Row(verticalAlignment = Alignment.CenterVertically) {

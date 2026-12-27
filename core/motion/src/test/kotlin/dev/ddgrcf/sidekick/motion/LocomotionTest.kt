@@ -4,8 +4,8 @@ import dev.ddgrcf.sidekick.motion.growth.Growth
 import kotlin.test.*
 
 class LocomotionTest {
-    private val flyers = listOf("dragon", "azure_dragon", "ember_dragon", "frost_dragon", "storm_dragon", "phoenix", "cube_owl",
-        "cube_astro", "cube_core", "head_king")
+    private val flyers = listOf("azure_dragon", "ember_dragon", "frost_dragon", "storm_dragon", "phoenix", "cube_owl",
+        "cube_astro", "cube_core", "head_king", "leiyi", "muse", "puni", "hamoret", "mika")
     private val swimmers = listOf("star_jellyfish", "koi_fish", "head_slime")
 
     private fun assertNoSteps(pose: StackPose, id: String) {

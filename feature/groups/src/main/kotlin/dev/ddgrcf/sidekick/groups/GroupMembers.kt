@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource as tr
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -193,7 +194,7 @@ internal fun SessionChoice(
     val interaction = if (selected == null) Modifier.clickable(onClickLabel = action, onClick = select)
         else Modifier.toggleable(value = selected, role = Role.Checkbox) { select() }
     Surface(shape = RoundedCornerShape(12.dp),
-        color = if (selected == true) colors.primary.copy(alpha = 0.11f) else colors.surfaceContainerLow) {
+        color = if (selected == true) colors.primaryContainer else Color.Transparent) {
         Row(Modifier.fillMaxWidth().then(interaction).padding(horizontal = 12.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             avatars.SessionPortrait(session, 40.dp)

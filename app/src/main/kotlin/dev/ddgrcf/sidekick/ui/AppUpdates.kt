@@ -197,6 +197,7 @@ internal fun AppUpdateDialog() {
     val release = updates.available
     val busy = updates.downloading || updates.session != null
     AlertDialog(
+        containerColor = MaterialTheme.colorScheme.surface,
         onDismissRequest = { if (!busy) updates.visible = false },
         title = { Text(if (release == null) tr(R.string.docklet_app_update) else tr(R.string.docklet_update_to, release.tag)) },
         text = {

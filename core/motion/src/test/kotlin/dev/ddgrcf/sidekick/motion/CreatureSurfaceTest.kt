@@ -18,6 +18,7 @@ class CreatureSurfaceTest {
         c.reset(0f)
         c.scalePlate(Vec3(-12f, -10f), Vec3(-12f, 10f), Vec3(12f, 10f), Vec3(12f, -10f),
             0f, 0f, 3f, GOLD_ARGB, SKY_ARGB, WHITE_ARGB)
+        c.finishForInspection()
         fun depth(x: Int, y: Int) = buf.depth[(128 + y) * buf.side + 128 + x]
         for (x in -11..11) for (y in -9..9) assertTrue(depth(x, y) >= 0f, "$x, $y")
         assertTrue(depth(-16, 0) > 0f)
@@ -31,6 +32,7 @@ class CreatureSurfaceTest {
         fun render(gaze: Float, yaw: Float = 0f): List<Int> {
             buf.canvas.reset(yaw)
             buf.canvas.creatureEye(eye, 12f, 10f, SKY_ARGB, gaze, 0f, 0.36f)
+            buf.canvas.finishForInspection()
             return buf.out.indices.filter { buf.out[it] == PUPIL_DARK_ARGB }.map { it % buf.side }
         }
         val left = render(-1f)

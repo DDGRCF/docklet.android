@@ -34,7 +34,6 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
@@ -127,8 +126,16 @@ internal fun ColumnScope.GroupChat(
     val portraits = remember(room, active) { room.livePortraits(active) }
     val listeners = room.members.filter { it !in active && it !in portraits }
     val latestQuestion = room.posts.lastOrNull { it.kind == "question" }?.seq
-    val typingList = remember(room.members, active) { room.members.filter { it in active } }
-    val totalItems = maxOf(1, room.posts.size) + typingList.size
+    val links = room.profiles.mapNotNull { profile ->
+        profile.sessionIn(snapshot.sessions)?.let { profile.tool to it }
+    }.toMap()
+    // 等待用户操作的成员保留独立入口，其余活跃成员共用一个列表项。
+    val (waiting, responding) = room.members.filter { it in active }.partition {
+        val state = links[it]?.state
+        state == "approval" || state == "input"
+    }
+    val progressItems = waiting.size + if (responding.isEmpty()) 0 else 1
+    val totalItems = maxOf(1, room.posts.size) + progressItems
     val anchor = remember(reading) { room.posts.indexOfFirst { reading.seq > 0 && it.seq == reading.seq } }
     val list = remember(reading) {
         if (anchor >= 0) LazyListState(anchor, reading.offset) else LazyListState(totalItems - 1, GROUP_END_OFFSET)
@@ -137,7 +144,7 @@ internal fun ColumnScope.GroupChat(
     var unseen by rememberSaveable(room.id) { mutableStateOf(false) }
     var mentionTarget by remember { mutableStateOf<Pair<Long, String>?>(null) }
     var mentionSeq by remember { mutableLongStateOf(0L) }
-    val tailKey = (room.posts.lastOrNull()?.seq ?: 0L) to typingList.size
+    val tailKey = (room.posts.lastOrNull()?.seq ?: 0L) to progressItems
     var previousTail by remember(list) { mutableLongStateOf(if (anchor >= 0) reading.tail else tailKey.first) }
 
     LaunchedEffect(list, tailKey.first) {
@@ -171,9 +178,6 @@ internal fun ColumnScope.GroupChat(
     val settings = configure.takeIf {
         snapshot.profiles_supported && (room.run_id.isBlank() || snapshot.role_changes_supported) && !busy
     }
-    val links = room.profiles.mapNotNull { profile ->
-        profile.sessionIn(snapshot.sessions)?.let { profile.tool to it }
-    }.toMap()
     val notice = remember { SnackbarHostState() }
     val unavailable = tr(R.string.group_no_session)
     val latestRoom by rememberUpdatedState(room)
@@ -232,11 +236,13 @@ internal fun ColumnScope.GroupChat(
             question.seq to GroupMentions(uniqueMentionNames(roster), roster.filterKeys { it in names }, primary, jump)
         }
     }
+    val rowGap = if (responding.isEmpty()) 22.dp else 8.dp
     Box(Modifier.weight(1f).fillMaxWidth()) {
         LazyColumn(
             Modifier.fillMaxSize().dismissGroupInputOnGesture(list), state = list,
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(22.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp,
+                bottom = if (responding.isNotEmpty() && waiting.isEmpty()) 6.dp else 14.dp),
+            verticalArrangement = Arrangement.spacedBy(rowGap),
         ) {
             if (room.posts.isEmpty()) item(key = "empty") {
                 Column(Modifier.fillMaxWidth().padding(vertical = 40.dp),
@@ -256,7 +262,9 @@ internal fun ColumnScope.GroupChat(
                     if (highlight == post.seq) primary.copy(alpha = .09f) else androidx.compose.ui.graphics.Color.Transparent,
                     label = "mentionTarget",
                 )
-                Column(Modifier.fillMaxWidth().background(tint, RoundedCornerShape(12.dp))) {
+                // 消息之间仍留 22dp，末条消息和进度之间只留 8dp，另有透明的点击留白。
+                val gap = if (post.seq == room.posts.last().seq) 0.dp else 22.dp - rowGap
+                Column(Modifier.fillMaxWidth().padding(bottom = gap).background(tint, RoundedCornerShape(12.dp))) {
                     // 迟到的答复仍属于原问题。仅在它与补充交错时标记来源。
                     if (post.kind != "question" && post.topic_seq > 0L &&
                         room.posts.any { it.continues_topic > 0L && it.seq in (post.topic_seq + 1) until post.seq }) {
@@ -271,7 +279,7 @@ internal fun ColumnScope.GroupChat(
                         onMention = { tool -> mentionTarget = ++mentionSeq to tool },
                     )
                     // 还没有发言的旁听伙伴没有回复头像，先在最新问题下方显示。
-                    if (post.seq == latestQuestion && listeners.isNotEmpty()) {
+                    if (post.seq == latestQuestion && active.isEmpty() && listeners.isNotEmpty()) {
                         avatars.ListeningPortraits(room, post.seq, listeners)
                     }
                     if (room.stage == "idle" && room.run_id.isEmpty() && post.kind == "question" &&
@@ -281,8 +289,12 @@ internal fun ColumnScope.GroupChat(
                     }
                 }
             }
-            items(typingList, key = { "typing_$it" }) { tool ->
-                TypingRow(room, tool, avatars, links[tool], jump,
+            if (responding.isNotEmpty()) item(key = "group_progress") {
+                GroupReplyProgress(room, responding, avatars, jump,
+                    Modifier.animateItem(fadeInSpec = tween(190), placementSpec = tween(230), fadeOutSpec = tween(110)))
+            }
+            items(waiting, key = { "waiting_$it" }) { tool ->
+                WaitingMemberRow(room, tool, avatars, links.getValue(tool).state, jump,
                     Modifier.animateItem(fadeInSpec = tween(190), placementSpec = tween(230), fadeOutSpec = tween(110)))
             }
         }
@@ -377,53 +389,27 @@ private fun GroupMessage(
 }
 
 @Composable
-private fun TypingRow(
-    room: AgentGroup, tool: String, avatars: GroupAvatars,
-    session: AgentGroupSession?, jump: (String) -> Unit, modifier: Modifier,
+private fun WaitingMemberRow(
+    room: AgentGroup, tool: String, avatars: GroupAvatars, state: String, jump: (String) -> Unit, modifier: Modifier,
 ) {
     val label = tr(R.string.group_member_enter)
-    val action = if (session == null) Modifier else Modifier.clickable(onClickLabel = label) { jump(tool) }
-    val state = when (session?.state) {
-        "approval", "input", "working" -> session.state
-        else -> if (room.stage == "review") "review" else "thinking"
-    }
-    val needsUser = state == "approval" || state == "input"
     Row(
-        modifier.fillMaxWidth().then(action).padding(vertical = 2.dp),
+        modifier.fillMaxWidth().clickable(onClickLabel = label) { jump(tool) }.heightIn(min = 48.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        avatars.ReplyPortrait(room, tool, live = true, state = if (needsUser) state else "working")
+        avatars.ReplyPortrait(room, tool, live = true, state = state)
         Text(
             room.memberName(avatars, tool), modifier = Modifier.weight(1f, fill = false),
             style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
-        // 仅切换状态区域，头像和名字保持原位。等待用户时不继续播放回复动画。
-        Crossfade(state, animationSpec = tween(180), label = "replyStatus") { current ->
-            val waiting = current == "approval" || current == "input"
-            val tint = if (waiting) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
+        Crossfade(state, animationSpec = tween(180), label = "waitingStatus") { current ->
+            val tint = MaterialTheme.colorScheme.tertiary
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
-                    if (waiting) {
-                        Icon(if (current == "approval") Icons.Rounded.VerifiedUser else Icons.AutoMirrored.Rounded.Reply,
-                            contentDescription = null, tint = tint, modifier = Modifier.size(15.dp))
-                    } else {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(12.dp).testTag("group_reply_progress_$tool"),
-                            strokeWidth = 1.6.dp, color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
-                Text(
-                    when (current) {
-                        "review" -> tr(R.string.group_reviewing)
-                        "thinking" -> tr(R.string.group_thinking)
-                        else -> sessionState(current)
-                    },
-                    modifier = Modifier.weight(1f, fill = false),
-                    style = MaterialTheme.typography.bodySmall, color = tint,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+                Icon(if (current == "approval") Icons.Rounded.VerifiedUser else Icons.AutoMirrored.Rounded.Reply,
+                    contentDescription = null, tint = tint, modifier = Modifier.size(15.dp))
+                Text(sessionState(current), style = MaterialTheme.typography.bodySmall, color = tint,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

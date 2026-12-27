@@ -5,8 +5,8 @@ import androidx.compose.ui.unit.Dp
 import dev.ddgrcf.sidekick.proto.v1.AgentGroup
 import dev.ddgrcf.sidekick.proto.v1.AgentGroupSession
 
-/** 区分历史快照、群封面和当前发言，宿主按位置选择动作和绘制频率。 */
-enum class GroupPortraitSlot { STILL, COVER, MESSAGE }
+/** 进度行的头像沿用会话动作，宿主单独限制小尺寸下的活动范围。 */
+enum class GroupPortraitSlot { STILL, COVER, MESSAGE, PROGRESS }
 
 /** 头像和伙伴状态由宿主在本机维护。群组协议只使用原始工具 ID。 */
 interface GroupFaces {

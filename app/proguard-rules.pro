@@ -1,6 +1,17 @@
 # Keep Kotlin serialization metadata & generated serializers
 -keepattributes RuntimeVisibleAnnotations,AnnotationDefault,Signature,InnerClasses,EnclosingMethod
 
+-keep interface dev.ddgrcf.sidekick.motion.AvatarBackend { *; }
+-keep class dev.ddgrcf.sidekick.motion.AndroidAvatar { *; }
+
+# libdocklet_avatar.so exports the JNI entry point by class and method name.
+-keep class dev.ddgrcf.sidekick.motion.NativeAvatar {
+    native *** bind(...);
+    native *** draw(...);
+    native *** stage(...);
+    native *** solve(...);
+}
+
 -keep @kotlinx.serialization.Serializable class dev.ddgrcf.sidekick.**
 -keepclassmembers @kotlinx.serialization.Serializable class dev.ddgrcf.sidekick.** {
     static final *;

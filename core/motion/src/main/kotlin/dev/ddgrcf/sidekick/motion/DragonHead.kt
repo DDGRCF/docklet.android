@@ -87,6 +87,10 @@ internal object DragonHead {
         val fire = path == DragonFlight.EMBER
         val ice = path == DragonFlight.FROST
         val storm = path == DragonFlight.STORM
+        // 霜龙的晶角贴着头骨向后收，盘旋侧倾时角尖仍在画幅内。
+        val antler = if (ice) with(b) {
+            Basis3(ox, oy, oz, fx, fy, fz, dx, dy, dz, rx, ry, rz, sc = 0.86f)
+        } else b
         for (sd in -1..1 step 2) {
             for (i in 0..4) {
                 val sway = sin(t * 4.1f - i * 0.6f + sd) * pose.motionScale * 3f
@@ -114,29 +118,29 @@ internal object DragonHead {
             val z = zs + sd * (14f + form.reach * 3f)
             c.polished {
                 val amber = mix(horn, pal[8], 0.48f)
-                localLine(b, -3f, -11f, zs, -18f, -21f, zs + sd * 5f, 5.0f, 3.4f, amber, horn)
-                localLine(b, -18f, -21f, zs + sd * 5f, -34f, -35f, zs + sd * 9f, 3.4f, 2.4f, horn)
-                localLine(b, -34f, -35f, zs + sd * 9f, x, y, z, 2.4f + form.strength, 0.55f, horn, WHITE_ARGB)
+                localLine(antler, -3f, -11f, zs, -18f, -21f, zs + sd * 5f, 5.0f, 3.4f, amber, horn)
+                localLine(antler, -18f, -21f, zs + sd * 5f, -34f, -35f, zs + sd * 9f, 3.4f, 2.4f, horn)
+                localLine(antler, -34f, -35f, zs + sd * 9f, x, y, z, 2.4f + form.strength, 0.55f, horn, WHITE_ARGB)
                 // 角根的骨环沿主枝收细。雷龙分枝折向外，赤龙回弯，霜龙晶簇成对生长。
                 for (i in 0..2) {
                     val u = i * 0.25f
-                    localLine(b, -8f - 15f * u, -14f - 10f * u, zs + sd * (1.6f + 5f * u),
+                    localLine(antler, -8f - 15f * u, -14f - 10f * u, zs + sd * (1.6f + 5f * u),
                         -10f - 15f * u, -15.4f - 10f * u, zs + sd * (2.3f + 5f * u),
                         4.95f - 1.68f * u, 4.65f - 1.68f * u, amber, mix(horn, WHITE_ARGB, 0.47f))
                 }
                 val fork = if (storm) 20f else if (ice) 14f else 9f
-                localLine(b, -18f, -21f, zs + sd * 5f, -16f, -29f, zs + sd * fork,
+                localLine(antler, -18f, -21f, zs + sd * 5f, -16f, -29f, zs + sd * fork,
                     if (ice) 3.6f else 2.6f, 1.72f, horn, fin)
-                localLine(b, -16f, -29f, zs + sd * fork, if (fire) -23f else -12f,
+                localLine(antler, -16f, -29f, zs + sd * fork, if (fire) -23f else -12f,
                     if (storm) -40f else -36f, zs + sd * (fork - 1.6f), 1.72f, 0.29f, fin, WHITE_ARGB)
-                if (!fire) localLine(b, -34f, -35f, zs + sd * 9f, -27f, -48f,
+                if (!fire) localLine(antler, -34f, -35f, zs + sd * 9f, -27f, -48f,
                     zs + sd * 11f, 2.15f, 0.42f, horn, WHITE_ARGB)
             }
             if (form.crest > 0f) {
                 val branch = form.crest * (0.7f + form.study * 0.7f)
-                c.localLine(b, -34f, -35f, zs + sd * 9f, -34f - 19f * branch, -35f - 4f * branch,
+                c.localLine(antler, -34f, -35f, zs + sd * 9f, -34f - 19f * branch, -35f - 4f * branch,
                     zs + sd * (9f + 10f * branch), 2.6f * branch, 0.52f * branch, horn, eye)
-                c.localSph(b, x, y, z, form.crest * (1.4f + 2.4f * form.study), eye)
+                c.localSph(antler, x, y, z, form.crest * (1.4f + 2.4f * form.study), eye)
                 for (i in 0..2) {
                     val span = form.crest * (0.76f + form.bond * 0.62f)
                     val ay = 3f + 4f * i
@@ -158,7 +162,14 @@ internal object DragonHead {
             localLine(b, -8f, -15f, 0f, 13f, -11.8f, 0f, 3.7f, 1.2f, horn, hi)
             localLine(b, -6f, -15f, 0f, -15f, -25f, 0f, 4.3f, 0.3f, hi, fin)
             localSph(b, 6.2f, -14.6f, 0f, 3.8f, mix(horn, body, 0.31f))
-            localSph(b, 8.4f, -15.2f, 0f, 2.5f, eye)
+            // 额晶嵌入角质底座，沿眉骨斜面朝前上方，俯冲、侧倾时随头骨转动。
+            val brow = Basis3(b.wx(8.8f, -16.55f, 0f), b.wy(8.8f, -16.55f, 0f), b.wz(8.8f, -16.55f, 0f),
+                -b.rx, -b.ry, -b.rz,
+                0.6f * b.fx + 0.8f * b.dx, 0.6f * b.fy + 0.8f * b.dy, 0.6f * b.fz + 0.8f * b.dz,
+                0.8f * b.fx - 0.6f * b.dx, 0.8f * b.fy - 0.6f * b.dy, 0.8f * b.fz - 0.6f * b.dz, b.sc)
+            val w = if (storm) 3.8f else if (ice) 3.32f else 2.94f
+            val h = if (ice) 2.76f else if (fire) 3.24f else 3.86f
+            facet(detail, 0f, 0f, 0f, w, h, 1.93f, eye, mix(eye, WHITE_ARGB, 0.88f), brow)
         }
         for (sd in -1..1 step 2) {
             for (i in 0..2) {
@@ -198,9 +209,9 @@ internal object DragonHead {
                 c.localLine(socket, 0f, 1.8f, 1.4f, 6f, -0.91f, 1.2f, 1.35f, 0.7f, OUTLINE_ARGB)
             } else {
                 val gx = pose.gazeX + 0.62f * sd
-                c.creatureEye(socket, 7.1f, 6.1f - 0.75f * pose.focus, eye, gx, -pose.gazeZ, 0.42f)
+                c.creatureEye(socket, 7.2f, 6.55f - 0.75f * pose.focus, eye, gx, -pose.gazeZ, 0.49f)
             }
-            val ridge = if (pose.angryEyes) -8.5f else -10.6f
+            val ridge = if (pose.angryEyes) -8.5f else -12.4f
             c.localLine(b, 15f, ridge, ze, 2f, -15.6f, ze + sd * 1.6f, 2f, 3.2f, fin, horn)
             c.localLine(b, 2f, -15.6f, ze + sd * 1.6f, -14f, -20.5f + sin(t * 5.2f + sd) * 1.8f,
                 ze + sd * 7.8f, 3.2f, 0.36f, horn, fin)

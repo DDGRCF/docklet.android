@@ -9,6 +9,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -26,6 +27,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -106,9 +109,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -414,6 +419,7 @@ internal fun ChatView(
     onExpandTranscript: () -> Boolean = { false },
     modifier: Modifier = Modifier,
     scrollToBottomSignal: Int = 0,
+    initialReadingKey: String? = null,
     precomputedTurns: List<ChatTurn>? = null,
     searchTarget: String? = null,
     jumpToAttachmentRequest: Triple<Int, Int, String>? = null,
@@ -452,7 +458,15 @@ internal fun ChatView(
     val hasAgentStatus = resolvedDraft.status.isNotBlank()
     val liveStreaming = resolvedDraft.active && (draftHasContent || hasAgentStatus)
 
-    if (pendingForm == null && turns.isEmpty() && optimisticUserMessages.isEmpty() && !resolvedDraft.active) {
+    // 缓存尚未分组时，抢先到达的草稿或表单不能单独挂载一个从底部开始的列表。
+    val context = LocalContext.current
+    val loadingCache = transcriptLoadState == TranscriptLoadState.LOADING_CACHE
+    // 本地为空且历史仍在同步时，只为有阅读记录的会话等待。主动发送和待答表单仍可直接显示。
+    val restoring = turns.isEmpty() && transcriptLoadState == TranscriptLoadState.SYNCING &&
+        pendingForm == null && scrollToBottomSignal == 0 && initialReadingKey != null &&
+        remember(initialReadingKey) { context.chatReadingPositions().contains(initialReadingKey) }
+    val empty = pendingForm == null && optimisticUserMessages.isEmpty() && !resolvedDraft.active
+    if (turns.isEmpty() && (loadingCache || restoring || empty)) {
         Box(modifier = modifier.fillMaxSize()) {
             when (transcriptLoadState) {
                 TranscriptLoadState.LOADING_CACHE -> {
@@ -567,7 +581,6 @@ internal fun ChatView(
 
     // Restore before measurement. A saved LazyColumn index would point at another turn
     // after history was prepended or optimistic bubbles were replaced.
-    val context = LocalContext.current
     val readingKey = remember(record?.bridgeId, record?.convId) {
         record?.let { chatReadingKey(it.bridgeId, it.convId) }
     }
@@ -1521,7 +1534,7 @@ private fun InteractiveQuestionCard(
                                 },
                             ),
                         shape = RoundedCornerShape(12.dp),
-                        color = if (isPicked) extras.successContainer else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.45f),
+                        color = if (isPicked) extras.successContainer else Color.Transparent,
                         border = BorderStroke(
                             width = if (isPicked) 1.dp else 0.5.dp,
                             color = if (isPicked) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else extras.hairline,
@@ -1593,7 +1606,7 @@ private fun InteractiveQuestionCard(
                             selectedIdx = -1
                         },
                     shape = RoundedCornerShape(12.dp),
-                    color = if (customActive) extras.successContainer else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.45f),
+                    color = if (customActive) extras.successContainer else Color.Transparent,
                     border = BorderStroke(
                         width = if (customActive) 1.dp else 0.5.dp,
                         color = if (customActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else extras.hairline,
@@ -1813,8 +1826,7 @@ internal fun InteractiveDialogOverlay(
             .fillMaxWidth()
             .testTag("interactive_dialog_overlay"),
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 3.dp,
+        color = MaterialTheme.colorScheme.surface,
         shadowElevation = 6.dp,
         border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
@@ -2033,7 +2045,7 @@ private fun UploadedFileRow(path: String) {
             Icon(if (image) AttachmentIcons.Image else DocumentIcon, null,
                 tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
             Column(Modifier.weight(1f, fill = false)) {
-                Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                 Text(if (image) tr(R.string.docklet_image) else tr(R.string.docklet_attachment), style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -2143,6 +2155,7 @@ private fun UserPromptTurn(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MessageActionRow(
     shareText: String,
@@ -2152,26 +2165,23 @@ internal fun MessageActionRow(
     onQuote: (() -> Unit)?,
     afterCopy: (@Composable () -> Unit)? = null,
 ) {
-    var copiedRecently by remember { mutableStateOf(false) }
-    LaunchedEffect(copiedRecently) {
-        if (copiedRecently) {
-            delay(1500)
-            copiedRecently = false
-        }
-    }
+    val scope = rememberCoroutineScope()
+    var confirmation by remember { mutableStateOf<Job?>(null) }
 
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         MessageActionItem(
-            icon = if (copiedRecently) Icons.Rounded.Check else ActionIcons.Copy,
-            label = if (copiedRecently) tr(R.string.docklet_copied) else tr(R.string.docklet_copy),
+            icon = ActionIcons.Copy,
+            label = tr(R.string.docklet_copy),
             contentDescription = copyContentDescription,
-            highlighted = copiedRecently,
+            highlighted = confirmation != null,
+            confirmation = tr(R.string.docklet_copied),
             onClick = {
                 onCopy()
-                copiedRecently = true
+                confirmation?.cancel()
+                confirmation = scope.launch {
+                    delay(1500)
+                    confirmation = null
+                }
             },
         )
         afterCopy?.invoke()
@@ -2204,7 +2214,44 @@ internal fun MessageActionItem(
     label: String,
     contentDescription: String,
     highlighted: Boolean,
+    confirmation: String? = null,
     onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .defaultMinSize(minWidth = 60.dp, minHeight = 48.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { this.contentDescription = contentDescription }
+            .padding(horizontal = 4.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        if (confirmation == null) {
+            MessageActionLabel(icon, label, highlighted)
+        } else {
+            // 两种文案按实际字体一起测量，固定图标和相邻按钮的位置，只朗读当前状态。
+            val progress = animateFloatAsState(
+                if (highlighted) 1f else 0f, tween(SidekickMotion.Control), label = "copyConfirmation",
+            )
+            val hidden = Modifier.clearAndSetSemantics {}
+            MessageActionLabel(
+                icon, label, false,
+                (if (highlighted) hidden else Modifier).graphicsLayer { alpha = 1f - progress.value },
+            )
+            MessageActionLabel(
+                Icons.Rounded.Check, confirmation, true,
+                (if (highlighted) Modifier else hidden).graphicsLayer { alpha = progress.value },
+            )
+        }
+    }
+}
+
+@Composable
+private fun MessageActionLabel(
+    icon: ImageVector,
+    label: String,
+    highlighted: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     val tint = if (highlighted) {
         MaterialTheme.colorScheme.primary
@@ -2212,23 +2259,20 @@ internal fun MessageActionItem(
         MaterialTheme.colorScheme.onSurfaceVariant
     }
     Row(
-        modifier = Modifier
-            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 4.dp),
+        modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Icon(
             imageVector = icon,
-            contentDescription = contentDescription,
+            contentDescription = null,
             tint = tint,
             modifier = Modifier.size(15.dp),
         )
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Normal,
             color = tint,
             maxLines = 1,
         )

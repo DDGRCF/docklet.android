@@ -14,6 +14,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.test.core.app.ApplicationProvider
 import dev.ddgrcf.sidekick.proto.v1.*
 import dev.ddgrcf.sidekick.vm.MediaKind
@@ -38,6 +39,7 @@ class GroupConversationUiTest {
     private val codex = AgentGroupSession(tool = "codex", session_id = "s-c", conversation_id = "c1", model = "demo-c")
     private var linked = pi
     private var sessions = listOf(codex, pi)
+    private var members = listOf("codex", "pi")
     private var speakers = listOf("pi")
     private val opened = mutableListOf<AgentGroupSession>()
     private val sent = mutableListOf<AgentGroupRequest>()
@@ -67,7 +69,7 @@ class GroupConversationUiTest {
                         opened += it
                         away.value = navigate
                     }, request = { command ->
-                        val room = AgentGroup(id="test-room", name="版本验收", members=listOf("codex", "pi"),
+                        val room = AgentGroup(id="test-room", name="版本验收", members=members,
                             stage=if (active.isBlank()) "idle" else "answer", run_id=active,
                             speakers=if (active.isBlank()) emptyList() else speakers, revision=revision, profiles=listOf(
                                 AgentGroupMember(tool="codex", session_id=codex.session_id, conversation_id=codex.conversation_id, role="监督员"),
@@ -172,41 +174,133 @@ class GroupConversationUiTest {
         ui.onNodeWithTag("composer_stop_button").assertIsDisplayed()
     }
 
-    @Test fun twoMembersKeepTheirOwnReplyMotionAndTapTarget() {
+    private fun progressRow() = ui.onNodeWithTag("group_reply_row")
+    private fun face(tool: String) = ui.onNodeWithTag("group_reply_face_$tool", useUnmergedTree = true)
+    private fun progress() = ui.onNodeWithTag("group_reply_progress", useUnmergedTree = true)
+
+    @Test fun activeMembersStackThenExpandInPlaceBeforeOpening() {
         sessions = listOf(codex.copy(state = "working"), pi)
-        speakers = listOf("codex", "pi")
+        members = listOf("codex", "pi", "claude")
+        speakers = members
+        val identities = AgentIdentities(context, station)
+        identities.save(AvatarSession("codex", codex.conversation_id, codex.session_id).key, AgentIdentity("codex", 18, "Codex"))
+        identities.save(AvatarSession("pi", pi.conversation_id, pi.session_id).key, AgentIdentity("pi", 3, "Pi"))
+        identities.save(AvatarSession.member("test-room", "claude"), AgentIdentity("claude", 28, "Claude"))
         posts = listOf(posts.first().copy(text = "请一起检查登录页，看看还有哪些地方需要调整。", mentions = emptyList()))
         val recording = System.getenv("DOCKLET_REPLY_FRAMES") == "1" && System.getenv("DOCKLET_GROUP_PREVIEW_DIR") != null
-        show(active = "run", freezeClock = recording)
-        if (recording) {
-            ui.waitForIdle()
-            ui.mainClock.advanceTimeBy(640)
-        }
+        show(active = "run", freezeClock = true)
+        ui.waitForIdle()
+        ui.mainClock.advanceTimeBy(640)
         ui.captureGroupPreview("reply-active")
-        ui.onNodeWithText("执行中", useUnmergedTree = true).assertIsDisplayed()
-        ui.onNodeWithText("思考中", useUnmergedTree = true).assertIsDisplayed()
-        val first = ui.onNodeWithTag("group_reply_progress_codex", useUnmergedTree = true)
-        val second = ui.onNodeWithTag("group_reply_progress_pi", useUnmergedTree = true)
-        val spinning = hasProgressBarRangeInfo(androidx.compose.ui.semantics.ProgressBarRangeInfo.Indeterminate)
-        first.assert(spinning).assertIsDisplayed()
-        second.assert(spinning)
-        val bounds = second.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        ui.mainClock.advanceTimeBy(360)
-        assertEquals(bounds, second.fetchSemanticsNode().boundsInRoot)
-        if (recording) {
-            try {
-                // 按测试时钟每三帧采集一张，观察转圈时成员名是否移动。
-                repeat(30) { frame ->
-                    ui.captureGroupPreview("reply-frame-$frame")
-                    ui.mainClock.advanceTimeBy(48)
-                }
-            } finally {
-                ui.mainClock.autoAdvance = true
+        val folded = progressRow().assertIsDisplayed().assertHasClickAction()
+            .assertHeightIsEqualTo(48.dp).fetchSemanticsNode().boundsInRoot
+        progress().assert(hasProgressBarRangeInfo(androidx.compose.ui.semantics.ProgressBarRangeInfo.Indeterminate))
+            .assertIsDisplayed().assertWidthIsEqualTo(12.dp)
+        for (label in listOf("思考中", "正在判断", "执行中", "在看大家发言")) {
+            ui.onNodeWithText(label, useUnmergedTree = true).assertDoesNotExist()
+        }
+        fun gap() = face("pi").fetchSemanticsNode().boundsInRoot.left -
+            face("codex").fetchSemanticsNode().boundsInRoot.right
+        val first = face("codex").fetchSemanticsNode().boundsInRoot
+        val overlap = gap()
+        assertTrue(overlap < 0f)
+        var frame = 0
+        fun advance(steps: Int) {
+            repeat(steps) {
+                if (recording) ui.captureGroupPreview("reply-frame-${frame++}")
+                ui.mainClock.advanceTimeBy(48)
             }
         }
-        ui.onNodeWithText("执行中", useUnmergedTree = true).performTouchInput { click() }
+        advance(8)
+        face("pi").performTouchInput { click() }
+        advance(2)
+        val opening = gap()
+        face("codex").performTouchInput { click() }
+        advance(12)
+        val spread = gap()
+        assertTrue(opened.isEmpty())
+        assertTrue(spread > 0f && opening > overlap && opening < spread)
+        val unfolded = progressRow().fetchSemanticsNode().boundsInRoot
+        assertTrue(unfolded.width > folded.width)
+        assertEquals(folded.top, unfolded.top, 0f)
+        assertEquals(folded.height, unfolded.height, 0f)
+        assertEquals(first, face("codex").fetchSemanticsNode().boundsInRoot)
+        for (tool in members) {
+            ui.onNodeWithTag("group_reply_member_$tool").assertHasClickAction().assertHeightIsEqualTo(48.dp)
+            face(tool).assertWidthIsEqualTo(24.dp).assertHeightIsEqualTo(24.dp)
+        }
+        ui.captureGroupPreview("reply-expanded")
+        progress().performTouchInput { click() }
+        advance(2)
+        val closing = gap()
+        assertTrue(closing > overlap && closing < spread)
+        advance(12)
+        assertEquals(folded, progressRow().fetchSemanticsNode().boundsInRoot)
+        assertEquals(overlap, gap(), 0f)
+        ui.mainClock.autoAdvance = true
+        progressRow().performClick()
+        ui.mainClock.advanceTimeBy(480)
+        face("codex").performTouchInput { click() }
         ui.waitForIdle()
         assertEquals(listOf("codex"), opened.map { it.tool })
+    }
+
+    @Test @Config(qualifiers = "zh-rCN-w320dp-h640dp")
+    fun overflowShowsTheHiddenCountAndOpensEveryMember() {
+        // 未来扩容后的列表快照，不改变现有建群上限。
+        members = listOf("codex", "pi", "claude", "omp", "opencode", "grok", "devin", "antigravity")
+        speakers = members
+        show(active = "run", dark = true)
+        progressRow().assertHeightIsEqualTo(48.dp)
+        face("grok").assertIsDisplayed()
+        face("devin").assertDoesNotExist()
+        progress().assertIsDisplayed()
+        ui.captureGroupPreview("reply-overflow-stacked")
+        ui.onNodeWithText("+2", useUnmergedTree = true).performTouchInput { click() }
+        ui.mainClock.advanceTimeBy(480)
+        ui.onNodeWithText("Antigravity").assertDoesNotExist()
+        ui.captureGroupPreview("reply-overflow")
+        ui.onNodeWithText("+2", useUnmergedTree = true).performTouchInput { click() }
+        ui.mainClock.advanceTimeBy(320)
+        ui.onNodeWithText("Antigravity").assertIsDisplayed()
+        ui.onNode(hasText("小派") and hasAnyAncestor(isPopup())).performClick()
+        ui.waitForIdle()
+        assertEquals(listOf("pi"), opened.map { it.tool })
+    }
+
+    @Test @Config(qualifiers = "zh-rCN-w348dp-h720dp")
+    fun singleWorkingMemberUsesASmallIconBelowTheLastReply() {
+        posts = listOf(posts.first(), posts.last().copy(text = """
+            ## 登录页检查结果
+
+            已检查常用设备和深色模式，小屏幕下还有两处需要调整。
+
+            - 错误提示和输入框之间需要留白
+            - 键盘打开时要能看到提交按钮
+
+            请 @小派 再检查一遍。
+        """.trimIndent()))
+        show(active = "run")
+        face("pi").assertIsDisplayed().assertWidthIsEqualTo(24.dp)
+        ui.onNodeWithTag("group_reply_member_pi").assertHasClickAction()
+        progress().assertIsDisplayed()
+        ui.captureGroupPreview("reply-single")
+        face("pi").performTouchInput { click() }
+        ui.waitForIdle()
+        assertEquals(listOf("pi"), opened.map { it.tool })
+    }
+
+    @Test fun approvalStaysSeparateAndSingleMemberOpensDirectly() {
+        speakers = members
+        sessions = listOf(codex.copy(state = "approval"), pi.copy(state = "working"))
+        show(active = "run")
+        ui.onNodeWithText("等待审批", useUnmergedTree = true).assertIsDisplayed()
+        face("codex").assertDoesNotExist()
+        face("pi").assertIsDisplayed()
+        progress().assertIsDisplayed()
+        face("pi").performTouchInput { click() }
+        ui.waitForIdle()
+        assertEquals(listOf("pi"), opened.map { it.tool })
     }
 
     @Test fun approvalAndQuestionsPauseTheReplyMotion() {
@@ -215,9 +309,8 @@ class GroupConversationUiTest {
         show(dark = true, active = "run")
         ui.onNodeWithText("等待审批", useUnmergedTree = true).assertIsDisplayed()
         ui.onNodeWithText("等待你回答", useUnmergedTree = true).assertIsDisplayed()
-        for (member in speakers) {
-            ui.onNodeWithTag("group_reply_progress_$member", useUnmergedTree = true).assertDoesNotExist()
-        }
+        progressRow().assertDoesNotExist()
+        progress().assertDoesNotExist()
         ui.captureGroupPreview("reply-waiting")
     }
 
@@ -261,7 +354,14 @@ class GroupConversationUiTest {
 
     @Test fun repliesUseSessionSizesAndNoRepeatedMetadata() {
         show()
+        progressRow().assertDoesNotExist()
         ui.onNodeWithTag("group_profile_pi").assertWidthIsEqualTo(22.dp)
+        fun fontSize(text: String) = mutableListOf<TextLayoutResult>().also { layouts ->
+            ui.onNodeWithText(text, useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
+        }.single().layoutInput.style.fontSize
+        assertEquals(15.sp, fontSize("小派"))
+        assertEquals(16.sp, fontSize(posts[1].text))
         ui.onNodeWithText("demo-pi").assertDoesNotExist()
         ui.onNodeWithText("监督员", substring=true).assertDoesNotExist()
         ui.onNodeWithText("接话").assertDoesNotExist()

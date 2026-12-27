@@ -47,69 +47,115 @@ private class Gesture(val t: Float) {
     }
 
     fun applyTo(base: StackPose, weight: Float, facing: Float, turnLimit: Float): StackPose {
-        // 取景、默认机身偏角和手机姿态占用一部分可见转角。只收敛同方向的自主转动。
-        val delta = weight * (turn + neck)
-        val remaining = if (delta > 0f) turnLimit - facing else turnLimit + facing
-        val turnWeight = weight * (remaining / abs(delta).coerceAtLeast(0.001f)).coerceIn(0f, 1f)
-
-        // 保留伸爪和急停已有的受力。耳、颈和视线只使用剩余活动范围。
-        fun add(from: Float, delta: Float, limit: Float = 1f) =
-            boundedOffset(from, weight * delta, limit)
-        fun raise(from: Float, target: Float) = if (target > 0f) maxOf(from, weight * target) else from
+        val d = SculptCanvas.acquireBuffer().jointMix
+        d[0] = base.yaw
+        d[1] = base.roll
+        d[2] = base.pitch
+        d[3] = base.bobY
+        d[4] = base.gazeX
+        d[5] = base.gazeZ
+        d[6] = base.neck
+        d[7] = base.earLeft
+        d[8] = base.earRight
+        d[9] = base.earLag
+        d[10] = base.pawL
+        d[11] = base.pawR
+        d[12] = base.pawIn
+        d[13] = base.reach
+        d[14] = base.compress
+        d[15] = base.focus
+        d[16] = base.excitement
+        d[17] = turn
+        d[18] = bank
+        d[19] = pitch
+        d[20] = rise
+        d[21] = gaze
+        d[22] = up
+        d[23] = neck
+        d[24] = earL
+        d[25] = earR
+        d[26] = lag
+        d[27] = left
+        d[28] = right
+        d[29] = close
+        d[30] = reach
+        d[31] = crouch
+        d[32] = focus
+        d[33] = energy
+        d[34] = weight
+        d[35] = facing
+        d[36] = turnLimit
+        NativeRig.solve(6, d)
         return base.copy(
-            yaw = base.yaw + turnWeight * turn,
-            roll = base.roll + weight * bank,
-            pitch = 0.28f + add(base.pitch - 0.28f, pitch, 0.24f),
-            bobY = base.bobY - weight * rise,
-            gazeX = add(base.gazeX, gaze, 1.4f),
-            gazeZ = add(base.gazeZ, up, 1.4f),
-            neck = (base.neck + turnWeight * neck).coerceIn(minOf(-0.4f, base.neck), maxOf(0.4f, base.neck)),
-            earLeft = add(base.earLeft, earL),
-            earRight = add(base.earRight, earR),
-            earLag = add(base.earLag, lag),
-            pawL = raise(base.pawL, left),
-            pawR = raise(base.pawR, right),
-            pawIn = raise(base.pawIn, close),
-            reach = raise(base.reach, reach),
-            compress = raise(base.compress, crouch),
-            focus = raise(base.focus, focus),
-            excitement = raise(base.excitement, energy),
+            yaw = d[0],
+            roll = d[1],
+            pitch = d[2],
+            bobY = d[3],
+            gazeX = d[4],
+            gazeZ = d[5],
+            neck = d[6],
+            earLeft = d[7],
+            earRight = d[8],
+            earLag = d[9],
+            pawL = d[10],
+            pawR = d[11],
+            pawIn = d[12],
+            reach = d[13],
+            compress = d[14],
+            focus = d[15],
+            excitement = d[16],
         )
     }
 }
 
 // 每段都用本地时间驱动。抬爪、翅展、天线、尾摆等交给原模型的关节解算。
 internal enum class CharacterPlan(vararg clips: Pair<SceneAction, Gesture.() -> Unit>) {
-    DINO(
+    PANDA(
         FORAGE {
-            follow(1.65f, 0.78f)
-            lower(0.65f + 0.33f * beat(4f))
-            left = 2.6f * beat(3.3f, 0.15f)
-            reach = left * 0.23f
-            lag = -neck
+            // 探头寻找竹笋，一爪拨叶，另一爪稍后收拢。
+            follow(1.35f, 0.74f)
+            val brush = beat(2.7f, 0.15f)
+            val gather = beat(2.7f, 0.53f)
+            lower(0.52f + 0.43f * brush)
+            left = 2.8f * brush
+            right = 2.1f * gather
+            close = 1.8f * gather
+            reach = 0.65f * brush
+            crouch = 0.35f * brush
+            earL = -0.32f * beat(5.4f)
+            earR = 0.34f * beat(5.4f, 0.21f)
         },
         STRETCH {
-            val lift = 0.58f + 0.42f * sin(1.6f * t)
+            val lift = 0.5f - 0.5f * cos(1.42f * t)
             up = lift
-            pitch = 0.16f * lift
-            left = 3.1f * lift
-            right = 1.9f + 1.3f * sin(1.6f * t - 0.52f)
-            lag = 0.25f * cos(1.6f * t)
+            pitch = 0.13f * lift
+            rise = 1.6f * lift
+            left = 3.5f * lift
+            right = 3.5f * (0.5f - 0.5f * cos(1.42f * t - 0.35f))
+            earL = -0.46f * lift
+            earR = 0.46f * lift
+            lag = 0.2f * sin(1.42f * t)
         }),
-    DRAGON(
-        GLIDE {
-            follow(1.25f, 0.67f)
-            reach = 0.72f + 0.18f * cos(2.2f * t)
-            rise = 1.7f * sin(2.2f * t)
-            bank = 0.12f * sin(1.25f * t)
-            energy = 0.35f
+    CAPYBARA(
+        LOOKOUT {
+            // 耳尖先动，抬鼻探听，再缓缓转身。
+            follow(0.94f, 0.86f)
+            val sniff = beat(3.76f, 0.22f)
+            pitch = 0.08f + 0.035f * sniff
+            up = 0.22f + 0.32f * sniff
+            earL = -0.42f * beat(3.76f)
+            earR = 0.46f * beat(3.76f, 0.11f)
+            lag = -0.3f * neck
         },
-        BANK {
-            follow(1.68f)
-            bank = 0.28f * cos(1.68f * t)
-            rise = 1.2f * sin(3.36f * t)
-            reach = 0.55f * beat(3.36f)
-            energy = 0.78f
+        STRETCH {
+            val stretch = beat(1.12f)
+            lower(0.66f * stretch)
+            crouch = 0.58f * stretch
+            reach = 0.76f * stretch
+            left = 1.6f * stretch
+            right = 1.6f * beat(1.12f, 0.16f)
+            earL = 0.32f * stretch
+            earR = -0.32f * stretch
         }),
     TIGER(
         LOOKOUT {
@@ -502,7 +548,7 @@ internal enum class CharacterPlan(vararg clips: Pair<SceneAction, Gesture.() -> 
             lag = 0.58f * sin(2.1f * t - 0.47f)
         });
 
-    val profile = SceneProfile(clips.map { it.first })
+    val profile = SceneProfile(avatarActions(name))
     private val gestures = clips.toMap()
 
     fun animate(body: CompanionBody, pose: StackPose, frame: SceneFrame): StackPose {
@@ -520,21 +566,78 @@ internal fun StackPose.headGesture(id: String, action: String): StackPose {
     val body = CompanionBody.requireBody(id)
     val model = (body.rig as? BodyRig.Joints)?.dynamics as? HeadDynamics ?: return this
     val t = elapsedSec
-    val beat = when (action) {
-        "wave" -> sin(t * 12f)
-        "clap" -> (pawIn / 2.8f).coerceIn(0f, 1f)
-        "salute" -> 1f
-        "stretch" -> sin(t * 1000f * kotlin.math.PI.toFloat() / PixelStack.clipDurationMs(action))
-        "coffee" -> 0.5f + 0.5f * sin(t * 2.2f)
+    val progress = when (action) {
+        body.signature, "wave", "clap", "salute", "stretch" -> t * 1000f / PixelStack.clipDurationMs(action)
+        "coffee" -> 0.5f
         else -> return this
     }
-    val weight = if (action == "coffee") 1f else {
-        val progress = t * 1000f / PixelStack.clipDurationMs(action)
-        val fade = (minOf(progress, 1f - progress) * 6f).coerceIn(0f, 1f)
-        fade * fade * (3f - 2f * fade)
-    }
-    if (weight == 0f) return this
+    val fade = (minOf(progress, 1f - progress) * 6f).coerceIn(0f, 1f)
+    if (fade == 0f) return this
+    val weight = fade * fade * (3f - 2f * fade)
     val gesture = Gesture(t).apply {
+        if (action == body.signature) {
+            // 原片段已有转头和升降，只补头部附件的节拍。触摸和体感仍由关节混合器限幅。
+            val phase = progress * (2f * kotlin.math.PI.toFloat())
+            when (model) {
+                HeadDynamics.BOT -> {
+                    // 起势与两次发射由主片段驱动，方头只补左右灯头的先后差。
+                    earR = 0.12f * sin(phase)
+                    earL = -earR
+                    lag = 0.16f * sin(phase)
+                }
+                HeadDynamics.KITTY -> {
+                    val press = sin(t * 10f)
+                    earL = -0.86f * press
+                    earR = -earL
+                    lower(0.47f * abs(press))
+                }
+                HeadDynamics.TV -> {
+                    earL = 0.78f * sin(phase * 2f)
+                    earR = 0.78f * sin(phase * 2f - 0.84f)
+                    gaze = 0.72f * cos(phase * 2f)
+                }
+                HeadDynamics.SHIBA -> {
+                    earL = 0.85f * sin(phase * 4f - 0.65f)
+                    earR = -earL
+                    lag = -0.48f * cos(phase * 4f)
+                }
+                HeadDynamics.FROG -> {
+                    // 着地时眼座下沉，升空时向外展开。
+                    crouch = 0.74f * (1f - airborne)
+                    reach = 0.87f * airborne
+                    up = 0.65f * airborne
+                }
+                HeadDynamics.PANDA -> {
+                    earL = 0.74f * cos(phase * 2f - 0.4f)
+                    earR = earL
+                    lag = 0.56f * sin(phase * 2f)
+                    up = -0.6f * abs(sin(phase))
+                }
+                HeadDynamics.DEV -> {
+                    earL = 0.86f * sin(phase)
+                    earR = -earL
+                    up = 0.48f * cos(phase * 2f)
+                }
+                HeadDynamics.SLIME -> {
+                    // 游动时让叶片和表面高光随水流摆动，不触发落地压缩。
+                    lag = -0.82f * sin(phase)
+                    gaze = 0.56f * cos(phase)
+                }
+                HeadDynamics.KING -> {
+                    reach = 0.92f * sin(phase * 0.5f)
+                    up = 0.72f * reach
+                    lag = -0.8f * sin(phase)
+                }
+            }
+            return@apply
+        }
+        val beat = when (action) {
+            "wave" -> sin(t * 12f)
+            "clap" -> (pawIn / 2.8f).coerceIn(0f, 1f)
+            "salute" -> 1f
+            "stretch" -> sin(progress * kotlin.math.PI.toFloat())
+            else -> 0.5f + 0.5f * sin(t * 2.2f)
+        }
         when (action) {
             "wave" -> {
                 bank = 0.19f * beat

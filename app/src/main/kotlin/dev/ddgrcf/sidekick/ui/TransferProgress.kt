@@ -207,6 +207,7 @@ internal fun ConfirmCancelTransferDialog(
     onConfirm: () -> Unit,
 ) {
     AlertDialog(
+        containerColor = MaterialTheme.colorScheme.surface,
         onDismissRequest = onDismiss,
         title = { Text(tr(R.string.pref_cancel_download_title)) },
         text = { Text(tr(R.string.pref_cancel_download_detail, formatByteSize(bytes))) },

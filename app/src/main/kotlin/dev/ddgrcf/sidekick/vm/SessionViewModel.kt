@@ -90,6 +90,13 @@ private const val RUNNING_WATCHDOG_TICK_MS = 5_000L
 /** PTY output this recent means the terminal agent is still working. */
 private const val PTY_BUSY_WINDOW_MS = 3_000L
 
+/** 列表的会话标识、原始消息和分组必须来自同一次缓存读取。 */
+internal data class SessionTranscript(
+    val messages: List<MessageEntity> = emptyList(),
+    val turns: List<ChatTurn> = emptyList(),
+    val loadState: TranscriptLoadState = TranscriptLoadState.READY,
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class SessionViewModel @Inject constructor(
@@ -159,24 +166,17 @@ class SessionViewModel @Inject constructor(
             }
         }.also { window = it }.observe()
 
-    private val _messages = MutableStateFlow<List<MessageEntity>>(emptyList())
-    val messages: StateFlow<List<MessageEntity>> = _messages.asStateFlow()
+    // null 表示还未读完缓存，空列表表示已确认本地没有消息。
+    private val messageRows = MutableStateFlow<List<MessageEntity>?>(null)
+    private val cachedMessages get() = messageRows.value.orEmpty()
 
-    // StateFlow already conflates snapshots. Finish the current render even
-    // when tool updates arrive faster than a long transcript can be grouped.
-    val turns: StateFlow<List<ChatTurn>> = flow {
+    // 首批分组完成前保持加载态。后续更新继续显示上一次完整结果，避免流式更新打断分组。
+    private val groupedTranscript = flow {
         val grouper = IncrementalTurnGrouper(repo::decodeParts)
-        _messages.collect { rows -> emit(grouper.group(rows)) }
-    }
-        .flowOn(Dispatchers.Default)
-        .conflate()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(2_000L, 30_000L), emptyList())
-
-    val sessionAttachments: StateFlow<List<SessionAttachmentEntry>> = flow {
-        val index = AttachmentIndex()
-        turns.collect { emit(index.update(it, ToolVisuals.label(tool))) }
+        messageRows.collect { rows ->
+            emit(rows?.let { SessionTranscript(it, grouper.group(it)) })
+        }
     }.flowOn(Dispatchers.Default).conflate()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(2_000L, 30_000L), emptyList())
 
     private val _streamingDraft = MutableStateFlow(StreamingMessageState())
     val streamingDraft: StateFlow<StreamingMessageState> = _streamingDraft.asStateFlow()
@@ -274,7 +274,6 @@ class SessionViewModel @Inject constructor(
     private val _syncingHistory = MutableStateFlow(false)
     val syncingHistory: StateFlow<Boolean> = _syncingHistory.asStateFlow()
 
-    private val _cacheLoaded = MutableStateFlow(false)
     private val _pendingConvAwaiting = MutableStateFlow(false)
     private val _livePtyStreamEnabled = MutableStateFlow(false)
 
@@ -293,21 +292,27 @@ class SessionViewModel @Inject constructor(
     val ptyOutputEvents: SharedFlow<PtyOutputChunk> = _ptyOutputEvents.asSharedFlow()
     private var lastSentPtyResize: Triple<Int, Int, Boolean>? = null
 
-    val transcriptLoadState: StateFlow<TranscriptLoadState> = combine(
-        _cacheLoaded,
+    internal val transcript = combine(
+        groupedTranscript,
         connectionState,
         _syncingHistory,
         _pendingConvAwaiting,
-        _messages,
-    ) { cacheLoaded, conn, syncing, awaitingConv, msgs ->
+    ) { snapshot, conn, syncing, awaitingConv ->
         when {
-            msgs.isNotEmpty() -> TranscriptLoadState.READY
-            !cacheLoaded -> TranscriptLoadState.LOADING_CACHE
-            conn != ConnectionState.CONNECTED -> TranscriptLoadState.CONNECTING
-            syncing || awaitingConv -> TranscriptLoadState.SYNCING
-            else -> TranscriptLoadState.READY
+            snapshot == null -> SessionTranscript(loadState = TranscriptLoadState.LOADING_CACHE)
+            snapshot.messages.isNotEmpty() -> snapshot
+            conn != ConnectionState.CONNECTED -> snapshot.copy(loadState = TranscriptLoadState.CONNECTING)
+            syncing || awaitingConv -> snapshot.copy(loadState = TranscriptLoadState.SYNCING)
+            else -> snapshot
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), TranscriptLoadState.LOADING_CACHE)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(2_000L, 30_000L),
+        SessionTranscript(loadState = TranscriptLoadState.LOADING_CACHE))
+
+    val sessionAttachments: StateFlow<List<SessionAttachmentEntry>> = flow {
+        val index = AttachmentIndex()
+        transcript.collect { emit(index.update(it.turns, ToolVisuals.label(tool))) }
+    }.flowOn(Dispatchers.Default).conflate()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(2_000L, 30_000L), emptyList())
 
     private val _loadingOlder = MutableStateFlow(false)
     val loadingOlder: StateFlow<Boolean> = _loadingOlder.asStateFlow()
@@ -375,8 +380,8 @@ class SessionViewModel @Inject constructor(
     private var resumeError: String? = null
     private var fileSearchJob: Job? = null
     private val _compactingInFlight = MutableStateFlow(false)
-    val isCompacting: StateFlow<Boolean> = combine(_compactingInFlight, _messages, _sessionConfig) { inFlight, msgs, cfg ->
-        inFlight || (isCompactingTail(msgs) && cfg?.isRunning != false)
+    val isCompacting: StateFlow<Boolean> = combine(_compactingInFlight, messageRows, _sessionConfig) { inFlight, msgs, cfg ->
+        inFlight || (isCompactingTail(msgs.orEmpty()) && cfg?.isRunning != false)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     private var compactGuardUntilMs: Long = 0L
     private var compactSawRunning: Boolean = false
@@ -589,7 +594,7 @@ class SessionViewModel @Inject constructor(
         }
         _sessionConfig.value = incoming.resolveQuota(tool, _sessionConfig.value?.quota, latestToolQuota)
         if (incoming.isRunning && !_streamingDraft.value.active && !_compactingInFlight.value && !isCompactingTail()) {
-            val fallbackModel = _messages.value
+            val fallbackModel = cachedMessages
                 .lastOrNull { it.role.contains("ASSISTANT", ignoreCase = true) && !it.model.isNullOrBlank() }
                 ?.model
             _streamingDraft.value = reconcileDraftWithRunningConfig(
@@ -861,7 +866,7 @@ class SessionViewModel @Inject constructor(
             return
         }
         // Every attach starts fresh collectors. Without cancelling the previous ones they piled
-        // up per session switch, each still writing `_messages` for its own conversation, so the
+        // up per session switch, each still writing `messageRows` for its own conversation, so the
         // transcript could be overwritten by a stale observer.
         resumeJob?.cancel()
         resumeJob = null
@@ -907,8 +912,8 @@ class SessionViewModel @Inject constructor(
         // session (rotation, resume, notification deep link) used to blank the whole conversation
         // and then wait a full relay round trip before anything reappeared; keeping the cached
         // rows makes the screen paint immediately and the network only has to top it up.
+        if (previousSid != sid || cachedMessages.isEmpty()) messageRows.value = null
         if (previousSid != sid) {
-            _messages.value = emptyList()
             _historyExhausted.value = false
             btw.reset()
             clearCompaction()
@@ -945,7 +950,6 @@ class SessionViewModel @Inject constructor(
         pendingTerminalSwitchJob?.cancel()
         pendingTerminalSwitchJob = null
         _pendingTerminalSwitch.value = false
-        _cacheLoaded.value = false
         _livePtyStreamEnabled.value = false
         _viewMode.value = if (initialTerminalMode || tool.equals("shell", ignoreCase = true)) {
             SessionViewMode.TERMINAL
@@ -985,8 +989,7 @@ class SessionViewModel @Inject constructor(
                 }
                 messagesJob = launch {
                     observeWindow(bridgeId, convId).conflate().collect { rows ->
-                        _cacheLoaded.value = true
-                        _messages.value = rows
+                        messageRows.value = rows
                     }
                 }
                 checkHistory(convId)
@@ -1118,7 +1121,7 @@ class SessionViewModel @Inject constructor(
             if (structuredHistory) {
                 messagesJob = observeTranscript(bridgeId, sid)
             } else {
-                _cacheLoaded.value = true
+                messageRows.value = cachedMessages
             }
             eventsJob = observeSessionEvents(bridgeId, tool, structuredHistory)
             if (!pendingResume) launch { publishWorkPhase(bridgeId, sid, tool) }
@@ -1252,8 +1255,7 @@ class SessionViewModel @Inject constructor(
                 // transcript froze, and only re-entering the session (fresh collector)
                 // showed them again.
                 try {
-                    _cacheLoaded.value = true
-                    _messages.value = msgs
+                    messageRows.value = msgs
                     reconcileStreamingWithMessages(msgs)
                 } catch (c: kotlinx.coroutines.CancellationException) {
                     throw c
@@ -1423,7 +1425,7 @@ class SessionViewModel @Inject constructor(
                                 "conv=${_activeConvId.value}",
                         )
                         val previousTurn = cursor.turn
-                        val latestUser = _messages.value.lastOrNull { it.role.contains("USER", ignoreCase = true) }?.seq ?: 0L
+                        val latestUser = cachedMessages.lastOrNull { it.role.contains("USER", ignoreCase = true) }?.seq ?: 0L
                         if (!cursor.draft(d.turn_id, d.revision, latestUser)) {
                             ChatTrace.w("vm.draft", "drop turn=${d.turn_id} rev=${d.revision} latest=$latestUser")
                             return@collect
@@ -1463,7 +1465,7 @@ class SessionViewModel @Inject constructor(
                             // Self-heal: if the local transcript tail is still stuck on `compact_started`
                             // while the bridge reports idle outside our launch guard window, pull the tail
                             // once so the in-place `compact_completed`/`compact_failed` update overwrites it.
-                            val staleTailSeq = pendingCompactTailSeq(_messages.value)
+                            val staleTailSeq = pendingCompactTailSeq(cachedMessages)
                             if (staleTailSeq != null &&
                                 !_compactingInFlight.value &&
                                 nowMs >= compactGuardUntilMs &&
@@ -1557,7 +1559,7 @@ class SessionViewModel @Inject constructor(
                         val compactEvent = msg.parts.firstNotNullOfOrNull { it.system_event?.kind }
                         when (compactEvent) {
                             "compact_started" -> {
-                                val cached = _messages.value.lastOrNull { it.seq == msg.seq }
+                                val cached = cachedMessages.lastOrNull { it.seq == msg.seq }
                                 if (cached != null && cached.convId == msgConv && cached.messageId == msg.id &&
                                     cached.role == "ROLE_SYSTEM" && repo.decodeParts(cached.partsJson).any {
                                         it is UiPart.SystemEvent && (it.kind == "compact_completed" || it.kind == "compact_failed")
@@ -1860,7 +1862,7 @@ class SessionViewModel @Inject constructor(
 
     private fun enqueueOptimisticTurnIfSubmitted(text: String, submit: Boolean, delivery: String): String? {
         if (!submit || !structured || text.isBlank() || isInteractiveSlashCommand(text)) return null
-        val afterSeq = maxOf(lastPromptMaxSeq, _messages.value.lastOrNull()?.seq ?: 0L)
+        val afterSeq = maxOf(lastPromptMaxSeq, cachedMessages.lastOrNull()?.seq ?: 0L)
         lastPromptMaxSeq = afterSeq
         lastCommittedTurnAssistantText = null
         val optId = UUID.randomUUID().toString()
@@ -1886,7 +1888,7 @@ class SessionViewModel @Inject constructor(
         if (queued) return optId
         val curDraft = _streamingDraft.value
         val speakerModel = curDraft.model
-            ?: _messages.value
+            ?: cachedMessages
                 .lastOrNull { it.role.contains("ASSISTANT", ignoreCase = true) && !it.model.isNullOrBlank() }
                 ?.model
         _streamingDraft.value = if (curDraft.active) {
@@ -1925,15 +1927,15 @@ class SessionViewModel @Inject constructor(
         }
     }
 
-    private fun isCompactingTail(msgs: List<MessageEntity> = _messages.value): Boolean {
+    private fun isCompactingTail(msgs: List<MessageEntity> = cachedMessages): Boolean {
         return pendingCompactTailSeq(msgs) != null
     }
 
-    private fun pendingCompactTailSeq(msgs: List<MessageEntity> = _messages.value): Long? =
+    private fun pendingCompactTailSeq(msgs: List<MessageEntity> = cachedMessages): Long? =
         compactionTail(msgs, repo::decodeParts)?.takeIf { it.second == "compact_started" }?.first
 
     private fun isJustCompactedTail(): Boolean =
-        compactionTail(_messages.value, repo::decodeParts)?.second == "compact_completed"
+        compactionTail(cachedMessages, repo::decodeParts)?.second == "compact_completed"
 
     fun openBtwSheet(quote: QuotedMessage? = null, autoSubmitQuestion: String? = null) = btw.openBtwSheet(quote, autoSubmitQuestion)
     fun dismissBtwSheet() = btw.dismissBtwSheet()
@@ -2094,7 +2096,7 @@ class SessionViewModel @Inject constructor(
             }
         }
         val effectiveModel = model.ifBlank {
-            _streamingDraft.value.model ?: _messages.value
+            _streamingDraft.value.model ?: cachedMessages
                 .lastOrNull { it.role.contains("ASSISTANT", ignoreCase = true) && !it.model.isNullOrBlank() }
                 ?.model
         }

@@ -60,7 +60,7 @@ class AvatarWorkTest {
         var day = 21000L
         val store = AgentIdentities(app, "growing") { day }
         val session = AvatarSession("pi", "final", "draft")
-        val first = AgentIdentity("pi", 1, "龙")
+        val first = AgentIdentity("pi", 1, "卡皮巴拉")
         store.save(session.pending, first)
         day += 13
         store.promote(session)

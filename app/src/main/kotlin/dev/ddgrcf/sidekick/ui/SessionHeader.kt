@@ -141,7 +141,7 @@ private fun SessionOverflowMenu(
     ) {
         Surface(
             shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.surfaceContainer,
+            color = MaterialTheme.colorScheme.surface,
             shadowElevation = 6.dp,
         ) {
             Column(
@@ -761,7 +761,7 @@ internal fun ScrollToBottomButton(
         targetValue = when {
             pressed && hasLiveActivity -> MaterialTheme.colorScheme.primary
             pressed || hasLiveActivity -> MaterialTheme.colorScheme.primaryContainer
-            else -> MaterialTheme.colorScheme.surfaceContainerHigh
+            else -> MaterialTheme.colorScheme.surface
         },
         animationSpec = tween(durationMillis = 90),
         label = "scroll_to_bottom_container_color",

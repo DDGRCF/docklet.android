@@ -19,12 +19,16 @@ private const val RING_SIDES = 16
 internal class PhoenixBuffer {
     val rows = Array(2 * RING_SIDES) { Vec3() }
     val colors = IntArray(2 * RING_SIDES)
+    val joints = FloatArray(PhoenixMotion.SIZE)
     val plume = Array(6) { Vec3() }
 }
 
 /** 赤凤。骨架、飞羽、尾羽共用连续时钟，动作混合只改变振幅和姿势。 */
 internal class PhoenixRig(private val c: Canvas, ch: PixelCharacter, private val pose: StackPose) {
     private companion object {
+        // 冠羽和双翼保留原来的活动范围，额头、颊羽、喙和眼窝共用局部尺度。
+        const val HEAD_SCALE = 1.22f
+        const val HEAD_HEIGHT = 14f * HEAD_SCALE
         val cosRing = FloatArray(RING_SIDES) { cos(it * 2.0 * kotlin.math.PI / RING_SIDES).toFloat() }
         val sinRing = FloatArray(RING_SIDES) { sin(it * 2.0 * kotlin.math.PI / RING_SIDES).toFloat() }
     }
@@ -41,28 +45,17 @@ internal class PhoenixRig(private val c: Canvas, ch: PixelCharacter, private val
     private val rows = c.phoenix.rows
     private val colors = c.phoenix.colors
     private val form = ch.form
-    private val t = pose.animSec
     private val rest = pose.rest
-    private val motion = PhoenixMotion(pose, form)
+    private val motion = PhoenixMotion(pose, form, c.phoenix.joints)
     private val y = motion.y
-    private val facing = pose.scene?.facing ?: 0f
-    private val glance = -sin(facing) * (-cos(facing)).coerceAtLeast(0f) *
-        (0.45f + 0.92f * sin(1.64f * t).coerceAtLeast(0f)) * (1f - rest)
-    private val head = Vec3(
-        pose.gazeX * 2.4f + sin(t * 2f) * 2f + 16f * motion.bank + 4f * glance,
-        y - 43f + rest * 17f + pose.focus * 5f - pose.gazeZ * 3f + pose.balanceY * 5f +
-            motion.lift * 3f - pose.excitement * 4f + 4f * motion.recoil - motion.reach * 3f,
-        20f + pose.focus * 6f + motion.glide * 4f + 12f * pose.depth + 5f * motion.reach + 8f * motion.cruise,
-    )
+    private val head = motion.head
 
     fun draw() {
         // 外侧短尾羽从尾综骨向两侧展开，随主尾同相位摆动。
         val k = form.crest
         if (k > 0f) for (s in -1..1 step 2) for (i in 0..1) {
-            val sway = sin(t * 3.3f + s * 0.8f - i * 0.6f)
             val root = Vec3(0f, y + 16f, -18f)
-            val tip = root.offset((s * (85f - i * 12f + 6f * sway) - 9f * motion.rudder(0.6f)) * k,
-                (20f + i * 24f + sway * 6f - rest * 10f + motion.tailLift(0.6f)) * k, -24f * k)
+            val tip = motion.sideTail(s, i)
             plume(root, tip, 12f * k, -s * k * 18f, red, gold, true)
             plume(root, tip, 5f * k, -s * k * 18f, orange, cream)
         }
@@ -232,27 +225,13 @@ internal class PhoenixRig(private val c: Canvas, ch: PixelCharacter, private val
 
     private fun tail(index: Int) {
         val side = index.toFloat()
-        val rank = abs(side)
-        val fan = side * (23f + form.softness * 7f - 8f * rest + 4f * pose.excitement + 3f * motion.reach + 2f * cos(motion.phase - 1.4f) * motion.power)
-        val length = 65f + form.softness * 10f - rank * 10f - 6f * motion.recoil
-        val rhythm = t * 3.3f + side * 0.34f
-        // 从尾综骨到羽眼逐段延迟，根部随躯干升降，末端保留上一拍的惯性。
-        fun axis(u: Float, out: Vec3): Vec3 {
-            val rudder = motion.rudder(u)
-            val sway = ((14f - 8f * rest) * pose.motionScale * sin(rhythm - u * 5.6f) + 15f * pose.earLag - 18f * rudder) * u
-            return out.set(
-                side * 3f + fan * u + sway,
-                y + 18f + length * u + u * (motion.tailLift(u) + 4f * cos(rhythm - 4.5f * u) - 14f * motion.cruise - side * 4f * rudder),
-                -9f - (24f + 6f * rank + 14f * motion.glide + 12f * pose.depth + 18f * motion.cruise) * u + u * 7f * sin(rhythm - 4f * u),
-            )
-        }
-        var l = axis(0f, rows[1])
+        var l = motion.tail(index, 0, rows[1])
         var m = l
         var r = l
         for (i in 1..10) {
             val u = i / 12f
             val row = (i % 2) * 3
-            val a = axis(u, rows[row + 1])
+            val a = motion.tail(index, i, rows[row + 1])
             val w = 7f - 4f * sin(2.5f * u)
             val left = rows[row].place(a, -w, 0f, -w * 0.24f)
             val right = rows[row + 2].place(a, w, 0f, -w * 0.24f)
@@ -267,11 +246,8 @@ internal class PhoenixRig(private val c: Canvas, ch: PixelCharacter, private val
             m = a
             r = right
         }
-        // 羽眼使用 rows[0..21]，两端点保持独立。
-        val end = axis(1f, rows[22])
-        val root = axis(0.74f, rows[23])
-        val drift = side * 5f + sin(rhythm - 5.8f) * 7f
-        val tip = rows[24].place(end, drift, 25f - rank * 2f, -6f)
+        val root = motion.tail(index, 12, rows[23])
+        val tip = motion.tail(index, 13, rows[24])
         eyeFeather(root, tip, side * 2f)
         if (form.radiance > 0f) c.glowSph(tip.x, tip.y, tip.z, 10f * form.radiance, gold)
     }
@@ -333,7 +309,7 @@ internal class PhoenixRig(private val c: Canvas, ch: PixelCharacter, private val
     private fun torso() {
         val n = RING_SIDES
         for (i in 0 until n) {
-            rows[i].place(head, 0f, -14f, 0f)
+            rows[i].place(head, 0f, -HEAD_HEIGHT, 0f)
             colors[i] = orange
         }
         var previous = 0
@@ -369,12 +345,12 @@ internal class PhoenixRig(private val c: Canvas, ch: PixelCharacter, private val
             previous = row
         }
         val shoulder = Vec3(0f, y - 6f, 5f)
-        val throat = head.offset(-1.8f, 9f, -1f)
-        ring(head.offset(-2f, -11f, -1f), 10f, 9f, red, orange)
-        ring(head.offset(0f, -6f, 0f), 14.5f, 13.6f, ember, red)
-        ring(head, 16f, 14.4f, ember, red)
-        ring(head.offset(0f, 5f, 0f), 14.5f, 13.6f, ember, red)
-        ring(throat, 11.6f, 11.6f, wine, orange, 1.48f)
+        val throat = head.offset(-1.8f, 9f * HEAD_SCALE, -1f)
+        ring(head.offset(-2f, -11f * HEAD_SCALE, -1f), 10f * HEAD_SCALE, 9f * HEAD_SCALE, red, orange)
+        ring(head.offset(0f, -6f * HEAD_SCALE, 0f), 14.5f * HEAD_SCALE, 13.6f * HEAD_SCALE, ember, red)
+        ring(head, 16f * HEAD_SCALE, 14.4f * HEAD_SCALE, ember, red)
+        ring(head.offset(0f, 5f * HEAD_SCALE, 0f), 14.5f * HEAD_SCALE, 13.6f * HEAD_SCALE, ember, red)
+        ring(throat, 13.8f, 13.4f, wine, orange, 1.48f)
         ring(throat + (shoulder - throat) * 0.36f + Vec3(-5.5f, 0f, 0f), 9f, 10f, ember, gold, 1.21f)
         ring(throat + (shoulder - throat) * 0.74f + Vec3(-3f, 0f, 0f), 12.3f, 13.6f, ember, orange, 1.04f)
         ring(shoulder, 17f, 16.6f, ember, orange, 1.11f)
@@ -383,9 +359,9 @@ internal class PhoenixRig(private val c: Canvas, ch: PixelCharacter, private val
         ring(Vec3(0f, y + 23f, -7f), 11f, 10f, wine, ember)
         ring(Vec3(0f, y + 30f, -10f), 2f, 2f, wine, ember)
         c.jewel(0f, y + 2f, 24f, 4.6f, 7.6f, gold)
-        c.jewel(0f, y + 2f, 25.9f, 2.8f, 5f, red)
+        c.facet(c.detail, 0f, y + 2f, 26.1f, 3.45f, 5.74f, 1.72f, red, mix(orange, cream, 0.46f))
         c.anchors.place(c, "body", 0f, y, 2f)
-        c.anchors.place(c, "feet", 0f, y + 33f - 3f * motion.lift + 3f * rest, 6f)
+        c.anchors.place(c, "feet", 0f, motion.feetY, 6f)
         for (side in -1..1 step 2) {
             val s = side.toFloat()
             // 两排肩背覆羽贴住后颈和尾综骨，转到背面能看清羽流汇入长尾。
@@ -399,10 +375,10 @@ internal class PhoenixRig(private val c: Canvas, ch: PixelCharacter, private val
                 val a = Vec3(s * (4f + i * 4f), y - 13f + i * 3f, 22f - i * 2f)
                 plume(a, a.offset(-s * 4f, 19f - 2f * i, 1f - i), 5.8f, -s * 3f, orange, gold)
             }
-            val a = Vec3(s * 7f, y + 16f, 3f)
-            val tuck = motion.cruise + 0.6f * motion.circling
-            val ankle = a.offset(s * 3f, 12f - 3f * motion.lift - 5f * tuck, -2f - 7f * tuck)
-            val foot = ankle.offset(s * 2f, 5f + rest * 3f, 5f)
+            val a = motion.leg(s, 0)
+            val tuck = motion.tuck
+            val ankle = motion.leg(s, 1)
+            val foot = motion.leg(s, 2)
             stroke(a, ankle, 3.2f, 1.7f, ember, GOLD_ARGB)
             stroke(ankle, foot, 1.9f, 1.4f, GOLD_ARGB)
             for (digit in -1..1) {
@@ -416,27 +392,21 @@ internal class PhoenixRig(private val c: Canvas, ch: PixelCharacter, private val
     }
 
     private fun face() {
-        val yaw = pose.gazeX * 0.16f + pose.neck * 0.36f + 0.13f * sin(t * 1.8f) +
-            0.17f * motion.cruise * sin(motion.air) + 0.36f * motion.turn + 0.31f * motion.steering + glance
-        val pitch = pose.balanceY * 0.13f + rest * 0.32f - pose.gazeZ * 0.14f +
-            0.08f * sin(motion.phase - 1.4f) * motion.power + pose.focus * 0.16f
-        val front = Vec3(cos(pitch) * sin(yaw), sin(pitch), cos(pitch) * cos(yaw))
-        val down = Vec3(-sin(pitch) * sin(yaw), cos(pitch), -sin(pitch) * cos(yaw))
-        val across = Vec3(cos(yaw), 0f, -sin(yaw))
-        fun local(x: Float, y: Float, z: Float) = Vec3(
-            head.x + front.x * x + down.x * y + across.x * z,
-            head.y + front.y * x + down.y * y,
-            head.z + front.z * x + down.z * y + across.z * z,
+        val front = motion.front
+        val down = motion.down
+        val across = motion.across
+        fun local(x: Float, y: Float, z: Float, scale: Float = HEAD_SCALE) = Vec3(
+            head.x + (front.x * x + down.x * y + across.x * z) * scale,
+            head.y + (front.y * x + down.y * y) * scale,
+            head.z + (front.z * x + down.z * y + across.z * z) * scale,
         )
         val mouth = local(26f, 3f, 0f)
         c.anchors.place(c, "mouth", mouth.x, mouth.y, mouth.z)
-        c.anchors.place(c, "head", head.x, head.y - 14f, head.z)
+        c.anchors.place(c, "head", head.x, head.y - HEAD_HEIGHT, head.z)
         for (i in 0..2) {
-            val flex = sin(t * 4.2f - i * 0.82f) * 3.8f + motion.lift * 3f + pose.earLag * 7f
             val a = local(-1f, -7f + i, 0f)
-            val spread = (i - 1) * (18f + form.reach * 3f)
-            val tip = local(-30f - i * 8f - form.reach * 15f,
-                -40f - 7f * form.crest + abs(i - 1) * 11f + flex + rest * 10f, spread - 7f * motion.steering)
+            val crest = motion.crest(i)
+            val tip = local(crest.x, crest.y, crest.z, scale = 1f)
             if (form.radiance > 0f) c.glowSph(tip.x, tip.y, tip.z, 8f * form.radiance, gold)
             plume(a, tip, 6.5f - i * 0.6f, 6f - i, if (i == 1) red else orange,
                 if (i == 0) cream else gold, true)
@@ -476,7 +446,7 @@ internal class PhoenixRig(private val c: Canvas, ch: PixelCharacter, private val
                 val y = front.y * f + down.y * d
                 val z = front.z * f + across.z * r + down.z * d
                 val radius = sqrt(x * x / (16f * 16f) + y * y / (14f * 14f) + z * z / (14.4f * 14.4f))
-                val scale = (1.024f + height * 0.065f) / radius
+                val scale = (1.024f + height * 0.065f) * HEAD_SCALE / radius
                 return out.set(head.x + x * scale, head.y + y * scale, head.z + z * scale)
             }
             fun oval(x: Float, y: Float, w: Float, h: Float, height: Float, color: Int) {
@@ -497,7 +467,7 @@ internal class PhoenixRig(private val c: Canvas, ch: PixelCharacter, private val
                 stroke(eye(-4.8f, -1.2f), e, 0.8f, 1.4f, PUPIL_DARK_ARGB)
                 stroke(e, eye(4.8f, -1.2f), 1.4f, 0.8f, PUPIL_DARK_ARGB)
             } else {
-                val height = 4.92f - pose.focus * 0.82f
+                val height = 5.35f - pose.focus * 0.82f
                 val gx = 0.5f - s * pose.gazeX.coerceIn(-1.4f, 1.4f) * 0.74f
                 val gy = -pose.gazeZ.coerceIn(-1.4f, 1.4f) * 0.42f
                 stroke(eye(-8.9f, -4.1f), eye(-1f, -1.6f), 0.36f, 2.8f, midnight)
@@ -505,7 +475,7 @@ internal class PhoenixRig(private val c: Canvas, ch: PixelCharacter, private val
                 val hue = if (pose.loveEyes) SculptCanvas.HEART_ARGB else GOLD_ARGB
                 oval(gx, gy, 5.1f, height * 0.86f, 0.28f, orange)
                 oval(gx, gy + 0.8f, 4.45f, height * 0.70f, 0.46f, hue)
-                oval(gx, gy, 3.25f, height * 0.59f, 0.67f, PUPIL_DARK_ARGB)
+                oval(gx, gy, 3.7f, height * 0.64f, 0.67f, PUPIL_DARK_ARGB)
                 oval(gx + 0.9f * s, gy - 1.15f, 1.38f, 1.38f, 0.77f, WHITE_ARGB)
                 oval(gx - 1.87f * s, gy + 1.26f, 0.69f, 0.76f, 0.82f, cream)
                 stroke(eye(-6f, -6.4f), eye(5.9f, -4.25f), 1.65f, 0.77f, cream, gold)

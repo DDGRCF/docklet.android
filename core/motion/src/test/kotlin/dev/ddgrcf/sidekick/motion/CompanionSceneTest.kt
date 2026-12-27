@@ -31,7 +31,7 @@ class CompanionSceneTest {
             assertEquals(clips.toSet(), seen, id)
             count += seen.size
         }
-        assertEquals(73, count)
+        assertEquals(PixelStack.characters.sumOf { it.body.profile.actions.size }, count)
     }
 
     @Test fun phoneStillMovesEveryStateWhileProtectedPhasesStopLeisure() {

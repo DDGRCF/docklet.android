@@ -18,6 +18,7 @@ class SculptMaterialTest {
             reset(yaw)
             part = 5
             solidOval(0f, 0f, 0f, 20f, 12f, 5f, GOLD_ARGB, basis)
+            finishForInspection()
             assertEquals(5.toByte(), parts!![center])
         }
         sample(0f)
@@ -41,15 +42,18 @@ class SculptMaterialTest {
         for (design in Relief.entries) {
             reset(0f)
             relief(design, 0f, 0f, 0f, 28f, 25f, 5f, GOLD_ARGB, MINT_ARGB)
+            finishForInspection()
             surfaces += buffer.out.contentHashCode()
             assertTrue(buffer.depth.max() >= 4.98f)
             assertTrue(buffer.depth.any { it in 0.5f..4.5f })
             val bound = buffer.mask.count { it }
             assertTrue(bound > 500)
             solidOval(0f, 0f, 7f, 52f, 50f, 1f, MINT_ARGB, flat = true)
+            finishForInspection()
             assertEquals(MINT_ARGB, buffer.out[center])
             reset(PI.toFloat() / 2)
             relief(design, 0f, 0f, 0f, 28f, 25f, 5f, GOLD_ARGB, MINT_ARGB)
+            finishForInspection()
             assertTrue(buffer.mask.count { it } in 30 until bound / 2, design.name)
         }
         assertEquals(Relief.entries.size, surfaces.size)
@@ -66,12 +70,15 @@ class SculptMaterialTest {
             assertEquals(SurfaceFinish.POLISHED, finishType)
         }
         assertEquals(SurfaceFinish.MATTE, finishType)
+        finishForInspection()
         assertEquals(MINT_ARGB, buffer.out[center])
         assertFails { satin { error("stop") } }
         assertEquals(SurfaceFinish.MATTE, finishType)
     }
 
     @Test fun scanlineKeepsThinTrianglesAndSubpixelEdgesInEitherWinding() = with(canvas) {
+        // GPU 可融合乘加。仅对归一深度允许舍入误差，两个方向的覆盖掩码仍须逐像素一致。
+        val gpu = System.getProperty("docklet.avatar.backend") == "vulkan"
         val cases = listOf(
             floatArrayOf(-19.01f, -38.25f, 7.25f, 15.4f, 20.75f, 44.8f),
             floatArrayOf(-101.4f, 0f, 10.75f, -1.02f, 83.22f, 0.98f),
@@ -84,6 +91,7 @@ class SculptMaterialTest {
             val j = 6 - i
             tri(p[0], p[1], 0f, GOLD_ARGB, p[i], p[i + 1], 1f, MINT_ARGB,
                 p[j], p[j + 1], 2f, GOLD_ARGB, flat = true)
+            finishForInspection()
             val ax = 128f + p[0]; val ay = 128f + p[1]
             val ux = 128f + p[i] - ax; val uy = 128f + p[i + 1] - ay
             val vx = 128f + p[j] - ax; val vy = 128f + p[j + 1] - ay
@@ -94,7 +102,10 @@ class SculptMaterialTest {
                 val inside = b >= -0.002f && c >= -0.002f && 1f - b - c >= -0.002f
                 val at = y * 256 + x
                 if (inside != buffer.mask[at]) fail("边界变化 ($x, $y)，反向=$reverse")
-                if (inside) assertEquals(b + 2f * c, buffer.depth[at])
+                if (!inside) continue
+                val expected = b + 2f * c
+                if (gpu) assertEquals(expected, buffer.depth[at], 0.00001f)
+                else assertEquals(expected, buffer.depth[at])
             }
         }
     }

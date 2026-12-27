@@ -403,7 +403,10 @@ private fun PreviewControls(
                         }
                         Box {
                             button(Icons.Rounded.DesktopWindows, tr(R.string.docklet_shared_source)) { showMenu(true) }
-                            DropdownMenu(expanded = menu, onDismissRequest = { showMenu(false) }) {
+                            DropdownMenu(
+                                expanded = menu, onDismissRequest = { showMenu(false) },
+                                containerColor = MaterialTheme.colorScheme.surface,
+                            ) {
                                 fun pick(action: PreviewAction) {
                                     showMenu(false)
                                     onSource(action)

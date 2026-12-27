@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.ddgrcf.sidekick.R
 import dev.ddgrcf.sidekick.i18n.tr
@@ -30,8 +31,8 @@ import dev.ddgrcf.sidekick.motion.RoomModels
 import dev.ddgrcf.sidekick.ui.theme.SidekickThemeExtras
 
 private fun avatarCharacterLabel(id: String): String = when (id) {
-    "dino" -> tr(R.string.agent_avatar_dino)
-    "dragon" -> tr(R.string.agent_avatar_dragon)
+    "panda" -> tr(R.string.agent_avatar_panda)
+    "capybara" -> tr(R.string.agent_avatar_capybara)
     "tiger" -> tr(R.string.agent_avatar_tiger)
     "lion" -> tr(R.string.agent_avatar_lion)
     "robot" -> tr(R.string.agent_avatar_robot)
@@ -66,6 +67,24 @@ private fun avatarCharacterLabel(id: String): String = when (id) {
     "head_dev" -> tr(R.string.agent_avatar_head_dev)
     "head_slime" -> tr(R.string.agent_avatar_head_slime)
     "head_king" -> tr(R.string.agent_avatar_head_king)
+    "leiyi" -> tr(R.string.agent_avatar_leiyi)
+    "gaia" -> tr(R.string.agent_avatar_gaia)
+    "cassius" -> tr(R.string.agent_avatar_cassius)
+    "blake" -> tr(R.string.agent_avatar_blake)
+    "muse" -> tr(R.string.agent_avatar_muse)
+    "puni" -> tr(R.string.agent_avatar_puni)
+    "hamoret" -> tr(R.string.agent_avatar_hamoret)
+    "mika" -> tr(R.string.agent_avatar_mika)
+    "blazing_ape" -> tr(R.string.agent_avatar_blazing_ape)
+    "pet_panda" -> tr(R.string.agent_avatar_pet_panda)
+    "pet_capybara" -> tr(R.string.agent_avatar_pet_capybara)
+    "pet_tiger" -> tr(R.string.agent_avatar_pet_tiger)
+    "pet_lion" -> tr(R.string.agent_avatar_pet_lion)
+    "pet_robot" -> tr(R.string.agent_avatar_pet_robot)
+    "pet_cat" -> tr(R.string.agent_avatar_pet_cat)
+    "pet_dog" -> tr(R.string.agent_avatar_pet_dog)
+    "pet_bunny" -> tr(R.string.agent_avatar_pet_bunny)
+    "pet_fox" -> tr(R.string.agent_avatar_pet_fox)
     else -> id
 }
 
@@ -84,29 +103,36 @@ private val groups = listOf(
     AvatarSection(R.string.agent_avatar_group_creatures, RoomModels.animals, listOf(14, 15, 16)),
     AvatarSection(R.string.agent_avatar_group_blocks, RoomModels.blocks, listOf(18, 20, 25)),
     AvatarSection(R.string.agent_avatar_group_heads, RoomModels.cubeDolls, listOf(28, 30, 32)),
+    AvatarSection(R.string.agent_avatar_group_sprites, RoomModels.sprites, listOf(36, 39, 41)),
+    AvatarSection(R.string.agent_avatar_group_pets, RoomModels.pets, listOf(45, 46, 48)),
 )
 
 internal fun avatarGroup(slot: Int) = RoomModels.section(slot)
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AvatarGallery(
     identity: AgentIdentity, group: Int, changeGroup: (Int) -> Unit, choose: (Int) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     var expanded by rememberSaveable { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().selectableGroup()) {
-        groups.forEachIndexed { index, section ->
-            val active = group == index
-            Box(
-                Modifier.weight(1f).heightIn(min = 48.dp)
-                    .selectable(active, role = Role.Tab) { changeGroup(index) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(tr(section.title), Modifier.padding(vertical = 10.dp),
-                    color = if (active) colors.primary else colors.onSurfaceVariant,
-                    style = if (active) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium)
-                if (active) Spacer(Modifier.align(Alignment.BottomCenter).size(24.dp, 3.dp)
-                    .background(colors.primary, CircleShape))
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // 正常字号平分可用宽度，窄屏和大字号下滚动到当前选中的分类。
+        PrimaryScrollableTabRow(
+            selectedTabIndex = group, edgePadding = 0.dp, minTabWidth = maxOf(48.dp, maxWidth / groups.size),
+            containerColor = Color.Transparent, divider = {},
+        ) {
+            groups.forEachIndexed { index, section ->
+                val active = group == index
+                Tab(
+                    selected = active, onClick = { changeGroup(index) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    selectedContentColor = colors.primary, unselectedContentColor = colors.onSurfaceVariant,
+                ) {
+                    Text(tr(section.title), Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
+                        maxLines = 1,
+                        style = if (active) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium)
+                }
             }
         }
     }
@@ -120,19 +146,27 @@ internal fun AvatarGallery(
                     for (slot in row) {
                         val actor = PixelStack.character(slot)
                         val label = avatarCharacterLabel(actor.id)
+                        val showLabel = slot in RoomModels.sprites || slot in RoomModels.pets
                         val selected = slot == identity.portrait
                         val base = lerp(colors.surface, Color(actor.bgArgb), if (SidekickThemeExtras.colors.isDark) 0.09f else 0.62f)
                         val shape = RoundedCornerShape(16.dp)
                         Box(
-                            Modifier.size(tile).clip(shape).background(if (selected) colors.primaryContainer else base)
+                            Modifier.width(tile).heightIn(min = tile).clip(shape).background(if (selected) colors.primaryContainer else base)
                                 .then(if (selected) Modifier.border(2.dp, colors.primary, shape) else Modifier)
                                 .selectable(selected, role = Role.RadioButton) { choose(slot) }
                                 .semantics { contentDescription = label },
                             contentAlignment = Alignment.Center,
                         ) {
-                            AgentAvatar(identity.copy(portrait = slot), tile * 0.9f)
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                AgentAvatar(identity.copy(portrait = slot), tile * 0.9f, thumbnail = true)
+                                if (showLabel) Text(
+                                    label, Modifier.padding(horizontal = 4.dp).padding(bottom = 6.dp).clearAndSetSemantics {},
+                                    color = if (selected) colors.onPrimaryContainer else colors.onSurface,
+                                    style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                             if (selected) Icon(Icons.Rounded.Check, null,
-                                Modifier.align(Alignment.BottomEnd).padding(4.dp).size(16.dp)
+                                Modifier.align(if (showLabel) Alignment.TopEnd else Alignment.BottomEnd).padding(4.dp).size(16.dp)
                                     .background(colors.primary, CircleShape).padding(2.dp),
                                 tint = colors.onPrimary)
                         }

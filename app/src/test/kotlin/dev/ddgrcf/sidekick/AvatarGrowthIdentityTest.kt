@@ -32,8 +32,8 @@ class AvatarGrowthIdentityTest {
             .putString("$target/growth", growth.encode()).putLong("$target/born", 20100L)
             .putInt("$pending/avatar", 36).putString("$pending/instance", "123")
             .putInt("$member/avatar", 36).putInt("5:other:conv:2:invalid/avatar", 36)
-            .putInt("${key("other", "unknown")}/avatar", 37)
-        for (slot in PixelStack.characters.indices) setup.putInt("${key("other", "user$slot")}/avatar", slot)
+            .putInt("${key("other", "unknown")}/avatar", 54)
+        for (slot in 0..35) setup.putInt("${key("other", "user$slot")}/avatar", slot)
         setup.apply()
 
         val notification = checkNotNull(AgentIdentities.lookup(app, "a:b", "conv", "sid", "pi"))
@@ -47,12 +47,30 @@ class AvatarGrowthIdentityTest {
         assertEquals(36, prefs.getInt("5:other:conv:2:invalid/avatar", -1))
         val other = AgentIdentities(app, "other")
         assertNull(other.getOrNull("unknown"))
-        for (slot in PixelStack.characters.indices) assertEquals(slot, other.getOrNull("user$slot")?.portrait)
+        for (slot in 0..35) assertEquals(slot, other.getOrNull("user$slot")?.portrait)
         val store = AgentIdentities(app, "a:b")
         assertEquals(notification, store.getOrNull(session.key, "pi"))
-        store.save(session.key, notification.copy(portrait = 5))
         store.save(session.key, notification.copy(portrait = 36))
-        assertEquals(5, AgentIdentities.lookup(app, "a:b", "conv", "sid", "pi")?.portrait)
+        assertEquals(36, AgentIdentities.lookup(app, "a:b", "conv", "sid", "pi")?.portrait)
+        assertEquals(36, AgentIdentities(app, "a:b").getOrNull(session.key)?.portrait)
+    }
+
+    @Test fun allSlotsSurvivePromotionAndNotificationReadsAndRejectOutOfRangeWrites() {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val store = AgentIdentities(app, "catalog")
+        assertEquals(54, PixelStack.characters.size)
+        for (slot in PixelStack.characters.indices) {
+            val session = AvatarSession("pi", "conv-$slot", "sid-$slot")
+            val identity = AgentIdentity("pi", slot, PixelStack.character(slot).id)
+            store.save(session.pending, identity)
+            store.promote(session)
+            assertNull(store.getOrNull(session.pending))
+            assertEquals(slot, AgentIdentities(app, "catalog").getOrNull(session.key)?.portrait)
+            for (invalid in listOf(-1, 54)) store.save(session.key, identity.copy(portrait = invalid))
+            val read = AgentIdentities.lookup(app, "catalog", "conv-$slot", "sid-$slot", "pi")
+            assertEquals(slot, read?.portrait)
+            assertEquals(identity.name, read?.name)
+        }
     }
 
     @Test fun growthSurvivesSessionKeyMigrationAndInvalidatesNotification() {

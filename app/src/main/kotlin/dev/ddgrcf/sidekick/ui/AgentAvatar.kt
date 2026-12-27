@@ -19,9 +19,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -29,8 +31,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
+import dev.ddgrcf.sidekick.BuildConfig
 import dev.ddgrcf.sidekick.motion.TouchZone
 import dev.ddgrcf.sidekick.motion.AvatarAnchors
+import dev.ddgrcf.sidekick.motion.AvatarMargins
+import dev.ddgrcf.sidekick.motion.AvatarResolution
 import dev.ddgrcf.sidekick.motion.PixelCharacter
 import dev.ddgrcf.sidekick.motion.Cue
 import dev.ddgrcf.sidekick.motion.behavior.CompanionMind
@@ -39,9 +44,12 @@ import dev.ddgrcf.sidekick.motion.MotionTrack
 import dev.ddgrcf.sidekick.motion.ModelPreview
 import dev.ddgrcf.sidekick.motion.ModelView
 import dev.ddgrcf.sidekick.motion.PixelStack
+import dev.ddgrcf.sidekick.motion.RoomModels
 import dev.ddgrcf.sidekick.motion.StackInteraction
 import dev.ddgrcf.sidekick.motion.StackPose
 import dev.ddgrcf.sidekick.motion.MotionContext
+import dev.ddgrcf.sidekick.motion.scaledMotion
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -411,25 +419,45 @@ internal fun AgentIconOrAvatar(
 }
 
 internal object PixelStackCache {
-    class Still(val frame: AvatarTimeline.Frame, val image: ImageBitmap)
-    private val stills = LruCache<Pair<PixelCharacter, String>, Still>(16)
+    class Still(val frame: AvatarTimeline.Frame, val image: ImageBitmap, val anchors: AvatarAnchors)
+    private data class Key(val character: PixelCharacter, val phase: String, val resolution: AvatarResolution)
+    private val stills = LruCache<Key, Still>(16)
 
-    @Synchronized
-    fun still(character: PixelCharacter, phase: String = "still"): Still {
-        val key = character to phase
+    /** 首次显示精灵时在列表线程解码并绘制。换位、换成长阶段或换尺寸时立即丢弃旧图。 */
+    @Composable
+    fun thumbnail(character: PixelCharacter, resolution: AvatarResolution): Still? {
+        val key = Key(character, "still", resolution)
+        var frame by remember(key) { mutableStateOf<Still?>(stills.get(key)) }
+        if (frame == null) LaunchedEffect(key) {
+            frame = withContext(rowRenderer) { still(character, resolution = resolution) }
+        }
+        return frame
+    }
+
+    fun still(
+        character: PixelCharacter, phase: String = "still", resolution: AvatarResolution = AvatarResolution.FULL,
+    ): Still {
+        val key = Key(character, phase, resolution)
         stills.get(key)?.let { return it }
-        val n = PixelStack.RESOLUTION
+        val n = resolution.side
         val frame = AvatarTimeline.Frame(PixelStack.pose(phase, 0L, reduced = true))
-        val pixels = PixelStack.renderFrame(character, frame.pose)
+        val anchors = AvatarAnchors()
+        val pixels = PixelStack.renderFrame(character, frame.pose, resolution, anchors)
         val bitmap = Bitmap.createBitmap(pixels, n, n, Bitmap.Config.ARGB_8888).asImageBitmap()
         // 阴影与头像共享一次姿态计算。键保留配色快照，避免外部修改数组后误用旧图。
         val snapshot = character.copy(paletteArgb = character.paletteArgb.copyOf())
-        return Still(frame, bitmap).also { stills.put(snapshot to phase, it) }
+        // 只锁定发布过程，主线程读取其他缓存时无需等待后台的蒙皮和光栅化。
+        return synchronized(stills) {
+            stills.get(key) ?: Still(frame, bitmap, anchors).also { stills.put(key.copy(character = snapshot), it) }
+        }
     }
 }
 
-internal class PixelFrameBuffer(private val inspector: ModelPreview?) {
-    private val n = PixelStack.RESOLUTION
+internal class PixelFrameBuffer(
+    private val inspector: ModelPreview?, private val resolution: AvatarResolution = AvatarResolution.FULL,
+) {
+    // 检查器的像素、深度反投影和关节命中表共用同一边长。
+    private val n = if (inspector == null) resolution.side else ModelPreview.SIZE
     val anchors = inspector?.anchors ?: AvatarAnchors()
     private val bitmap: Bitmap = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
     private var actor: PixelCharacter? = null
@@ -437,19 +465,24 @@ internal class PixelFrameBuffer(private val inspector: ModelPreview?) {
     private var lastPose: StackPose? = null
     private var lastImage: ImageBitmap? = null
 
+    private fun sameActor(character: PixelCharacter) =
+        character === actor && character.paletteArgb.contentEquals(palette)
+
+    fun cached(character: PixelCharacter, pose: StackPose): ImageBitmap? =
+        if (pose == lastPose && sameActor(character)) lastImage else null
+
     fun render(character: PixelCharacter, pose: StackPose, camera: ModelView): ImageBitmap {
         // 仅复用此缓冲最后写入的完整姿态，不跨缓冲借用仍会变化的位图或锚点。
         // 检查器的关节拖动与命中表独立于姿态，即使视角相同也必须重绘。
         val cacheable = inspector == null && camera == ModelView.DEFAULT
-        val sameActor = character === actor && character.paletteArgb.contentEquals(palette)
-        if (cacheable && sameActor && pose == lastPose) lastImage?.let { return it }
+        if (cacheable) cached(character, pose)?.let { return it }
         // 手动转动时只展示模型，命中检测和拖动始终使用同一视角。
         val pixels = inspector?.render(character, if (camera == ModelView.DEFAULT) pose else pose.copy(scene = null), camera)
-            ?: PixelStack.renderFrame(character, pose, anchors)
+            ?: PixelStack.renderFrame(character, pose, resolution, anchors)
         bitmap.setPixels(pixels, 0, n, 0, 0, n, n)
         // 复用像素缓冲，用新的轻量引用通知 Canvas 更新这一帧。
         val image = bitmap.asImageBitmap()
-        if (cacheable && !sameActor) {
+        if (cacheable && !sameActor(character)) {
             actor = character
             palette = character.paletteArgb.copyOf()
         }
@@ -472,7 +505,7 @@ internal fun GravitySample.applyTo(input: StackInteraction, grip: AvatarPhysicsO
 private fun StackPose.withoutDuplicateBurst(controller: AgentAvatarController?) =
     if (controller?.director?.hasParticles() == true) copy(burstProgress = 0f) else this
 
-// 限制在一条后台线程，复用 384 像素绘制器的线程缓冲。列表离开后线程和缓冲自动释放。
+// 列表和 Vulkan 标题共用先进先出的队列，每个头像最多占一项。空闲后释放线程和画布。
 private val rowRenderer = ThreadPoolExecutor(
     0, 1, 10L, TimeUnit.SECONDS, LinkedBlockingQueue(),
     { task -> Thread(task, "AvatarRow").apply { isDaemon = true } },
@@ -489,11 +522,12 @@ private data class RowFrame(
 @Composable
 private fun rememberRowFrame(
     controller: AgentAvatarController, actor: PixelCharacter, phase: String, offset: Long, sensorEnabled: Boolean,
+    resolution: AvatarResolution,
 ): RowFrame? {
-    var current by remember(controller, actor) { mutableStateOf<RowFrame?>(null) }
+    var current by remember(controller, actor, resolution) { mutableStateOf<RowFrame?>(null) }
     val latestPhase by rememberUpdatedState(phase)
-    LaunchedEffect(controller, actor, sensorEnabled) {
-        var back = PixelFrameBuffer(null)
+    LaunchedEffect(controller, actor, sensorEnabled, resolution) {
+        var back = PixelFrameBuffer(null, resolution)
         var front: PixelFrameBuffer? = null
         while (true) {
             val now = SystemClock.uptimeMillis()
@@ -508,7 +542,7 @@ private fun rememberRowFrame(
             current = RowFrame(frame, now, image, back.anchors)
             val old = front
             front = back
-            back = old ?: PixelFrameBuffer(null)
+            back = old ?: PixelFrameBuffer(null, resolution)
             val interval = when {
                 sensor.moving || controller.isActiveNow(now) -> 48L
                 controller.director.activeAction == "stopped" -> 250L
@@ -527,6 +561,52 @@ private fun rememberRowFrame(
     return current
 }
 
+private data class HeaderRequest(
+    val phase: String, val wake: Int, val frame: AvatarTimeline.Frame, val pose: StackPose,
+    val time: Long, val response: AvatarResponse?,
+) {
+    fun picture(actor: PixelCharacter, buffer: PixelFrameBuffer, image: ImageBitmap) =
+        AvatarPicture(actor, image, frame, buffer.anchors, time, response, shadow = true)
+
+    fun render(actor: PixelCharacter, buffer: PixelFrameBuffer) =
+        picture(actor, buffer, buffer.render(actor, pose, ModelView.DEFAULT))
+}
+
+/** 首帧直接显示。新图被 Compose 接收后才交还前一张图的位图和锚点。 */
+@Composable
+internal fun rememberHeaderPicture(
+    actor: PixelCharacter, controller: AgentAvatarController, phase: String, frame: AvatarTimeline.Frame,
+    time: Long, response: AvatarResponse?, renderer: CoroutineDispatcher = rowRenderer,
+): AvatarPicture {
+    // 动作、粒子、体感都在主线程采样。排队期间只保留最新的不可变姿态。
+    val request = HeaderRequest(phase, controller.wakeTick, frame, frame.pose.withoutDuplicateBurst(controller), time, response)
+    val latest by rememberUpdatedState(request)
+    val buffers = remember(controller, actor) { arrayOf(PixelFrameBuffer(null), PixelFrameBuffer(null)) }
+    var index by remember(buffers) { mutableIntStateOf(0) }
+    var picture by remember(buffers) { mutableStateOf(request.render(actor, buffers[0])) }
+    val front = buffers[index]
+    val back = buffers[1 - index]
+    LaunchedEffect(front, renderer) {
+        while (true) {
+            snapshotFlow { latest }.first { front.cached(actor, it.pose) == null }
+            val (drawn, ready) = withContext(renderer) {
+                val input = latest
+                if (front.cached(actor, input.pose) != null) null else input to input.render(actor, back)
+            } ?: continue
+            // 切换动作或重新交互时丢弃过期结果。普通时钟推进仍展示最近完成的帧。
+            if (drawn.phase != latest.phase || drawn.wake != latest.wake || front.cached(actor, latest.pose) != null) continue
+            index = 1 - index
+            picture = ready
+            controller.headerFrame = ready
+            break
+        }
+    }
+    return front.cached(actor, request.pose)?.let { request.picture(actor, front, it) } ?: picture
+}
+
+// 小头像只保留四分之一的动作和体感位移，标题和消息仍读取原始帧。
+internal const val CompactMotionScale = .25f
+
 @Composable
 internal fun AgentAvatar(
     identity: AgentIdentity,
@@ -540,6 +620,8 @@ internal fun AgentAvatar(
     controller: AgentAvatarController? = null,
     badgeTool: String? = null,
     shareFrame: Boolean = false,
+    thumbnail: Boolean = false,
+    compactMotion: Boolean = false,
 ) {
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val reduced = lifecycle != Lifecycle.State.RESUMED || !ValueAnimator.areAnimatorsEnabled()
@@ -555,7 +637,19 @@ internal fun AgentAvatar(
         controller.director.speciesAccentColor = androidx.compose.ui.graphics.Color(character.paletteArgb.getOrElse(7) { 0xFFFFE56B.toInt() })
     }
     val wake = controller?.wakeTick ?: 0
-    val inList = motionContext == MotionContext.LIST
+    val inList = motionContext == MotionContext.LIST && inspector == null
+    val resolution = when {
+        inList -> AvatarResolution.LIST
+        thumbnail && inspector == null && !shareFrame -> {
+            val pixels = with(LocalDensity.current) { size.roundToPx() }
+            when {
+                pixels <= AvatarResolution.THUMBNAIL.side -> AvatarResolution.THUMBNAIL
+                pixels <= AvatarResolution.LIST.side -> AvatarResolution.LIST
+                else -> AvatarResolution.FULL
+            }
+        }
+        else -> AvatarResolution.FULL
+    }
     var visible by remember { mutableStateOf(false) }
     val visibility = if (inList) Modifier.onVisibilityChanged(minFractionVisible = 0.1f) { visible = it } else Modifier
     val visibleRow = inList && visible && LocalWindowInfo.current.isWindowFocused
@@ -592,7 +686,7 @@ internal fun AgentAvatar(
     }
     val phaseOffset = remember(identity.tool) { PixelStack.phaseOffsetMs(identity.tool) }
     val row = if (inList && !staticOnly && controller != null) {
-        rememberRowFrame(controller, character, baseAction, phaseOffset, sensorActive)
+        rememberRowFrame(controller, character, baseAction, phaseOffset, sensorActive, resolution)
     } else null
     val sensor = if (!inList && sensorActive) AvatarSensorHub.sample else AvatarSensorHub.neutral
     var nowUptimeMs by remember(controller, character, baseAction, staticOnly, wake) {
@@ -613,10 +707,25 @@ internal fun AgentAvatar(
             }
         }
     }
-    val buffer = if (staticOnly || inList) null else remember(inspector) { PixelFrameBuffer(inspector) }
-    val fallback = if (row == null && buffer == null) PixelStackCache.still(character, baseAction) else null
+    val asyncHeader = BuildConfig.AVATAR_VULKAN && shareFrame && !staticOnly && !inList &&
+        controller != null && inspector == null && camera == ModelView.DEFAULT
+    val buffer = if (staticOnly || inList || asyncHeader) null else remember(inspector, resolution) {
+        PixelFrameBuffer(inspector, resolution)
+    }
+    val fallback = when {
+        row != null || buffer != null || asyncHeader -> null
+        thumbnail && still && !shareFrame && controller == null && identity.portrait in RoomModels.sprites -> {
+            val image = PixelStackCache.thumbnail(character, resolution)
+            if (image == null) {
+                Spacer(modifier.size(size))
+                return
+            }
+            image
+        }
+        else -> PixelStackCache.still(character, baseAction, resolution)
+    }
     val response = controller?.response ?: remember(character) { AvatarResponse(kotlin.random.Random.nextInt()) }
-    val frame = when {
+    val sampled = when {
         row != null -> row.frame
         fallback != null -> fallback.frame
         reduced -> remember(baseAction) { AvatarTimeline.Frame(PixelStack.pose(baseAction, 0L, reduced = true)) }
@@ -632,16 +741,21 @@ internal fun AgentAvatar(
             ), motion = motion)
         }
     }
-    val renderPose = frame.pose
-    // 合成时取最新位置，不等待可见行依次完成 384 像素的模型绘制。
-    val follow = sensorActive && inspector == null && !staticOnly
-    val liveImage = row?.image ?: fallback?.image
-        ?: checkNotNull(buffer).render(character, renderPose.withoutDuplicateBurst(controller), camera)
-
-    val picture = AvatarPicture(
-        character, liveImage, frame, if (reduced) null else row?.anchors ?: buffer?.anchors,
-        row?.time ?: nowUptimeMs, if (follow) response else null, camera == ModelView.DEFAULT,
-    )
+    val frame = if (compactMotion && (buffer != null || asyncHeader)) {
+        sampled.copy(pose = sampled.pose.scaledMotion(CompactMotionScale))
+    } else sampled
+    // 合成时取最新位置，不等待可见行依次完成模型绘制。
+    val follow = if (sensorActive && inspector == null && fallback == null) response else null
+    val picture = if (asyncHeader) {
+        rememberHeaderPicture(character, checkNotNull(controller), baseAction, frame, nowUptimeMs, follow)
+    } else {
+        val liveImage = row?.image ?: fallback?.image
+            ?: checkNotNull(buffer).render(character, frame.pose.withoutDuplicateBurst(controller), camera)
+        AvatarPicture(
+            character, liveImage, frame, if (reduced) null else row?.anchors ?: buffer?.anchors ?: fallback?.anchors,
+            row?.time ?: nowUptimeMs, follow, camera == ModelView.DEFAULT,
+        )
+    }
     if (shareFrame && controller != null) {
         // 只有标题发布。离开会话或进入搜索时立刻解除位图引用。
         DisposableEffect(controller) {
@@ -649,7 +763,7 @@ internal fun AgentAvatar(
         }
         SideEffect { controller.headerFrame = picture }
     }
-    AvatarPictureView(picture, controller, modifier.size(size).then(visibility), badgeTool)
+    AvatarPictureView(picture, controller, modifier.size(size).then(visibility), badgeTool, compactMotion)
 }
 
 /** 标题和本轮回复共享像素、锚点、粒子时间和体感位移。回复不申请帧时钟或传感器。 */
@@ -680,9 +794,16 @@ internal fun MirroredAgentAvatar(
     }
 }
 
+internal fun AvatarMargins.projectShift(shift: DpOffset, compact: Boolean): Offset {
+    // 物理位移基于 44dp 标题头像，先按当前姿态的安全边距限幅。
+    val offset = Offset(horizontal(shift.x.value / 44f), vertical(shift.y.value / 44f))
+    return if (compact) offset * CompactMotionScale else offset
+}
+
 @Composable
 private fun AvatarPictureView(
     picture: AvatarPicture, controller: AgentAvatarController?, modifier: Modifier, badgeTool: String?,
+    compactMotion: Boolean = false,
 ) {
     val frame = picture.frame
     val renderPose = frame.pose
@@ -692,8 +813,7 @@ private fun AvatarPictureView(
         if (margins == null) return Offset.Zero
         val shift = if (frame.grip != null) frame.motion.sessionOffset(frame.grip)
             else response.liveOffset(AvatarSensorHub.sessionSample, frame.motion, null)
-        // 物理位移基于 44dp 标题头像。各处共享同一比例，按实际图层尺寸投影。
-        return Offset(margins.horizontal(shift.x.value / 44f), margins.vertical(shift.y.value / 44f))
+        return margins.projectShift(shift, compactMotion)
     }
     val shadowTint = if (MaterialTheme.colorScheme.background.red < 0.5f) {
         Color.Black.copy(alpha = 0.42f)

@@ -82,6 +82,7 @@ private fun ChoiceRow(
         )
         Box(Modifier.align(Alignment.BottomEnd)) {
             DropdownMenu(expanded = open, onDismissRequest = { open = false },
+                containerColor = MaterialTheme.colorScheme.surface,
                 modifier = Modifier.widthIn(min = 184.dp), shape = SettingsTokens.ControlShape) {
                 for ((key, label) in choices) {
                     val active = key == current

@@ -84,6 +84,11 @@ internal fun GroupInvites(
                 value = search, enabled = !busy, onValueChange = { search = it }, singleLine = true, shape = shape,
                 placeholder = { Text(tr(R.string.group_invite_search)) },
                 leadingIcon = { Icon(Icons.Rounded.Search, null, Modifier.size(20.dp)) },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = colors.surfaceContainerLow,
+                    unfocusedContainerColor = colors.surfaceContainerLow,
+                    unfocusedBorderColor = colors.outlineVariant,
+                ),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
@@ -129,6 +134,7 @@ internal fun GroupInvites(
         val agent = agentName(next.tool)
         AlertDialog(
             onDismissRequest = { replacing = null },
+            containerColor = colors.surface,
             title = { Text(tr(R.string.group_invite_replace_title, agent)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

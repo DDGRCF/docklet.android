@@ -561,6 +561,7 @@ private fun NewWorkspaceFolderDialog(
     val validName = trimmed.isNotEmpty() && validationError == null
 
     AlertDialog(
+        containerColor = MaterialTheme.colorScheme.surface,
         onDismissRequest = onDismiss,
         title = { Text(tr(R.string.docklet_new_folder)) },
         text = {

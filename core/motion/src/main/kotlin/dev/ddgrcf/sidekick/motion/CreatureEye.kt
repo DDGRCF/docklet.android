@@ -10,6 +10,7 @@ import dev.ddgrcf.sidekick.motion.SculptCanvas.mix
 /** 眼眶保留在颅骨上，虹膜、瞳孔、角膜反射分别在眼球弧面的不同深度。 */
 internal fun Canvas.creatureEye(
     frame: Basis3, rx: Float, ry: Float, color: Int, gazeX: Float, gazeY: Float, slit: Float,
+    glint: Facet? = null,
 ) {
     val depth = rx * 0.55f
     fun lens(x: Float, y: Float, height: Float, w: Float, h: Float, d: Float, tint: Int) {
@@ -22,7 +23,12 @@ internal fun Canvas.creatureEye(
     lens(x * 0.7f, y, 0.63f, 0.79f, 0.84f, 0.5f, upper)
     lens(x * 0.7f, y + 0.19f, 0.83f, 0.72f, 0.63f, 0.41f, color)
     lens(x, y - 0.09f, 1.04f, slit, 0.63f, 0.28f, PUPIL_DARK_ARGB)
-    lens(x - 0.23f, y - 0.36f, 1.32f, 0.229f, 0.25f, 0.12f, WHITE_ARGB)
+    if (glint == null) {
+        lens(x - 0.23f, y - 0.36f, 1.32f, 0.229f, 0.25f, 0.12f, WHITE_ARGB)
+    } else {
+        facet(glint, (x - 0.23f) * rx, (y - 0.36f) * ry, 1.32f * depth,
+            0.28f * rx, 0.31f * ry, 0.16f * depth, mix(color, WHITE_ARGB, 0.8f), WHITE_ARGB, frame)
+    }
     lens(x + 0.32f, y + 0.38f, 1.2f, 0.111f, 0.135f, 0.11f, mix(color, WHITE_ARGB, 0.67f))
 }
 

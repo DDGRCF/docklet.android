@@ -10,11 +10,10 @@ class CharacterScenesTest {
     private fun StackPose.characterScene(id: String, frame: SceneFrame) =
         plan(id).animate(CompanionBody.requireBody(id), this, frame)
 
-    // 人偶、九尾狐、方块和方头。
-    private val slots = (0..8) + 16 + (18..35)
+    private val slots = RoomModels.slots.filter { PixelStack.character(it).body.rig is BodyRig.Joints }
 
     @Test fun everyCharacterHasDistinctAnimatedClipsThatReachItsOwnRig() {
-        val signatures = mutableSetOf<List<StackPose>>()
+        val signatures = mutableMapOf<List<StackPose>, Pair<CharacterPlan, SceneAction>>()
         for (slot in slots) {
             val actor = PixelStack.character(slot)
             val profile = plan(actor.id).profile
@@ -29,7 +28,8 @@ class CharacterScenesTest {
                 val poses = listOf(0.9f, 1.75f, 2.6f).map { t ->
                     base.characterScene(actor.id, clip.copy(seconds = t))
                 }
-                assertTrue(signatures.add(poses), "重复动作 $label")
+                val key = plan(actor.id) to action
+                assertEquals(key, signatures.getOrPut(poses) { key }, "不同方案重复动作 $label")
                 assertTrue(poses.distinct().size > 1, "姿态未更新 $label")
                 assertTrue(poses.any { !PixelStack.renderFrame(actor, it).contentEquals(neutral) }, label)
                 assertSame(base, base.characterScene(actor.id, clip.copy(intensity = 0f)))
@@ -83,7 +83,7 @@ class CharacterScenesTest {
     }
 
     @Test fun autonomousTurnIncludesTheCameraAndKeepsDollEyesOnTheFace() {
-        for (slot in 0..8) {
+        for (slot in RoomModels.dolls + RoomModels.pets) {
             val id = PixelStack.character(slot).id
             for (action in plan(id).profile.actions) {
                 for (step in 0..60) {

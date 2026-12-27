@@ -1,48 +1,56 @@
 package dev.ddgrcf.sidekick.motion
 
-import kotlin.math.abs
-import kotlin.math.sign
+import dev.ddgrcf.sidekick.motion.SculptCanvas.Basis3
+import dev.ddgrcf.sidekick.motion.SculptCanvas.Vec3
+import kotlin.math.PI
 
-/** 以实际转过的弧度推进对角步。步相不依赖帧率、动作时钟或绘制顺序。 */
-internal class DeerPivot(travel: Float, turning: Float) {
-    companion object {
-        const val STEP = 0.40f
-        // 每对蹄摆动不到半个周期。交接时有一小段四蹄同时着地。
-        private const val SWING = 0.45f
+/** 转身步长按弧度。躯干和四肢在 deer.rs 内使用同一帧的触地相位。 */
+internal class DeerPivot {
+    companion object { const val STEP = 0.40f }
+    val data = FloatArray(76)
+    fun update(p: StackPose, rig: HeadRig) {
+        val scene = p.scene
+        val d = data
+        d[0] = p.animSec
+        d[1] = p.stride
+        d[2] = p.stepLift
+        d[3] = p.airborne
+        d[4] = p.rest
+        d[5] = p.feeding.coerceIn(0f, 1f)
+        d[6] = if (p.feeding > 0f) p.elapsedSec else scene?.seconds ?: 0f
+        d[7] = (scene?.intensity ?: 0f).coerceIn(0f, 1f)
+        d[8] = scene?.facing ?: (PI.toFloat() * 0.5f)
+        d[9] = scene?.turning ?: 0f
+        d[10] = scene?.turnLag ?: 0f
+        d[11] = scene?.turnTravel ?: 0f
+        d[12] = p.idleWeight
+        d[13] = p.depth
+        d[14] = p.reach
+        d[15] = p.balanceX
+        d[16] = p.balanceY
+        d[17] = p.compress
+        d[18] = p.focus
+        d[19] = p.gazeX
+        d[20] = p.gazeZ
+        d[21] = p.neck
+        d[22] = when (scene?.action) {
+            SceneAction.GRAZE -> 1f
+            SceneAction.FORAGE -> 2f
+            SceneAction.LOOKOUT -> 3f
+            else -> 0f
+        }
+        d[23] = STEP
+        d[24] = p.earLeft
+        d[25] = p.earRight
+        d[26] = p.earLag
+        d[27] = rig.side.toFloat()
+        d[28] = rig.pullX
+        d[29] = rig.pullUp
+        NativeRig.solve(4, d)
     }
 
-    private val phase = (travel % (2f * STEP)) / STEP
-    private val direction = sign(turning)
-    // 极小的方向调整只转头和移重心，减速后逐渐收蹄。
-    val weight = smooth(abs(turning) / 0.42f)
+    fun head() = Basis3.fromForward(Vec3(data[13], data[14], data[15]),
+        Vec3(data[16], data[17], data[18]), bankRad = data[19])
 
-    private fun smooth(x: Float): Float {
-        val u = x.coerceIn(0f, 1f)
-        return u * u * (3f - 2f * u)
-    }
-
-    // 零点为该对蹄抬到最高处，前右后左与前左后右相差一步。
-    private fun distance(diagonal: Int) = when {
-        diagonal < 0 -> phase - 1f
-        phase > 1f -> phase - 2f
-        else -> phase
-    }
-
-    /** 只有摆动期才更换地面目标。支撑期的局部反向转角刚好抵消躯干的转角。 */
-    fun contactYaw(diagonal: Int): Float {
-        val d = distance(diagonal)
-        val transfer = smooth(0.5f + d / (2f * SWING))
-        return direction * weight * STEP * (2f * transfer - 1f - d)
-    }
-
-    fun lift(diagonal: Int): Float {
-        val d = distance(diagonal) / SWING
-        val h = (1f - d * d).coerceAtLeast(0f)
-        return weight * h * h
-    }
-
-    private val transfer = lift(-1) - lift(1)
-
-    /** 肩部向承重前蹄靠拢，骨盆向对侧后蹄靠拢。 */
-    fun lateral(x: Float): Float = transfer * (0.7f + 1.6f * ((x + 4f) / 28f).coerceIn(-1f, 1f))
+    fun lateral(x: Float) = data[3] * (0.7f + 1.6f * ((x + 4f) / 28f).coerceIn(-1f, 1f))
 }

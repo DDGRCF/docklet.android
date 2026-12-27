@@ -21,26 +21,6 @@ internal enum class BlockDynamics(
     OWL(CharacterPlan.CUBE_OWL, 0.56f, 0.23f, 0.41f, 0.38f),     // 先转颈再压翼
     CORE(CharacterPlan.CUBE_CORE, 0.39f, 0.08f, 0.08f, 1.26f);    // 外围子块沿原轨道追赶
 
-    override fun apply(pose: StackPose, frame: SceneFrame): StackPose {
-        val awake = (1f - pose.rest).coerceIn(0f, 1f)
-        if (awake == 0f || (frame.turning == 0f && frame.turnBank == 0f && frame.turnLag == 0f)) return pose
-        val turn = frame.turning * awake
-        val bank = frame.turnBank * awake
-        val lag = frame.turnLag * awake
-        val listen = when (this) {
-            // 机甲的直灯杆和电视的 V 形天线转轴相反。尖耳随注视方向先行。
-            BOT -> 0.11f * bank
-            TV -> -0.09f * bank
-            CAT -> -0.25f * turn
-            OWL -> -0.18f * turn
-            else -> 0f
-        }
-        return pose.offsetJoints(
-            gaze = turn * gazeLead,
-            swivel = turn * neckLead,
-            trail = -bank * bankDrag - lag * trailDrag,
-            left = listen,
-            right = -listen,
-        )
-    }
+    override fun apply(pose: StackPose, frame: SceneFrame, body: CompanionBody?) =
+        NativeRig.turn(pose, frame, body, 1, ordinal, gazeLead, neckLead, bankDrag, trailDrag)
 }

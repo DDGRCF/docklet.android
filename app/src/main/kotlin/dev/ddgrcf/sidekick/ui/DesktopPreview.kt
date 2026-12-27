@@ -55,6 +55,26 @@ internal fun VideoInstallDialog(dismiss: () -> Unit) {
     }
 }
 
+internal data class DesktopPreviewOptions(
+    val pointer: Boolean = true,
+    val chooseAgain: Boolean = false,
+    val softwareRetry: Boolean = false,
+    val restoring: Boolean = false,
+    val selected: Int = 1,
+) {
+    fun resume() = copy(chooseAgain = false, restoring = true)
+
+    // 重选只继承本次请求的访问范围，不能把只读会话提升为键鼠控制。
+    fun reselect() = DesktopPreviewOptions(pointer = pointer, chooseAgain = true)
+
+    fun retry(preparing: Boolean, viewOnly: Boolean = false) = copy(
+        pointer = pointer && !viewOnly,
+        chooseAgain = false,
+        restoring = false,
+        softwareRetry = preparing || !pointer,
+    )
+}
+
 @Composable
 internal fun DesktopPreview(
     bridgeId: String,
@@ -64,14 +84,10 @@ internal fun DesktopPreview(
 ) {
     val owner = LocalLifecycleOwner.current
     var attempt by remember { mutableIntStateOf(0) }
-    var pointer by remember { mutableStateOf(true) }
-    var chooseAgain by remember { mutableStateOf(false) }
-    var softwareRetry by remember { mutableStateOf(false) }
+    var options by remember(bridgeId) { mutableStateOf(DesktopPreviewOptions()) }
     val recovery = remember(bridgeId) { DesktopRecovery() }
     var background by remember(bridgeId) { mutableStateOf(false) }
-    var restoring by remember(bridgeId) { mutableStateOf(false) }
     var mouseEnabled by remember(bridgeId) { mutableStateOf(true) }
-    var selected by remember(bridgeId) { mutableIntStateOf(1) }
     var streamJob by remember(bridgeId) { mutableStateOf<Job?>(null) }
     val close by rememberUpdatedState(dismiss)
     DisposableEffect(owner, bridgeId) {
@@ -97,8 +113,7 @@ internal fun DesktopPreview(
                     owner.lifecycle.currentState == Lifecycle.State.RESUMED && window.isWindowFocused
                 } ?: return@LaunchedEffect
                 if (resume) {
-                    chooseAgain = false
-                    restoring = true
+                    options = options.resume()
                     attempt++
                     background = false
                 } else close()
@@ -108,7 +123,9 @@ internal fun DesktopPreview(
     }
     key(bridgeId, attempt) {
         var activeReceiver by remember { mutableStateOf<DesktopReceiver?>(null) }
-        var label by remember { mutableStateOf(if (restoring) tr(R.string.docklet_restoring_screen_share) else tr(R.string.docklet_connecting_to_computer)) }
+        var label by remember {
+            mutableStateOf(tr(if (options.restoring) R.string.docklet_restoring_screen_share else R.string.docklet_connecting_to_computer))
+        }
         var failure by remember { mutableStateOf<String?>(null) }
         var live by remember { mutableStateOf(false) }
         var sources by remember { mutableStateOf(PreviewSources()) }
@@ -136,27 +153,24 @@ internal fun DesktopPreview(
         LaunchedEffect(ready) {
             var restart = false
             streamJob = currentCoroutineContext().job
-            val receiver = DesktopReceiver(ready.await(), pointer) { layout.aspect = it }
+            val receiver = DesktopReceiver(ready.await(), options.pointer) { layout.aspect = it }
             try {
                 val h264 = receiver.open()
                 activeReceiver = receiver
                 val result = receiver.watchDesktop(
-                    h264 && !softwareRetry, chooseAgain, pointer, actions, budgets,
-                    restoring, selected, startup,
+                    h264 && !options.softwareRetry, options, actions, budgets, startup,
                     sources = { sources = it }, request = { request(bridgeId, it) },
                 ) { message, playing ->
                     label = message
                     live = playing
                     if (playing && !ending && sources.count > 0) {
                         recovery.playing(sources.remembered)
-                        selected = sources.current
+                        if (options.selected != sources.current) options = options.copy(selected = sources.current)
                     }
                 }
                 recovery.playing(false)
                 if (result == PreviewAction.Choose) {
-                    restoring = false
-                    selected = 1
-                    chooseAgain = true
+                    options = options.reselect()
                     restart = true
                 } else dismiss()
             } catch (e: LinkageError) {
@@ -164,8 +178,7 @@ internal fun DesktopPreview(
             } catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
                 if (recovery.retry(SystemClock.elapsedRealtime(), e)) {
-                    chooseAgain = false
-                    restoring = true
+                    options = options.resume()
                     restart = true
                 } else {
                     recovery.playing(false)
@@ -272,11 +285,8 @@ internal fun DesktopPreview(
                         color = if (failure == null) colors.onSurfaceVariant else colors.error,
                     )
                     if (failure != null) {
-                        DesktopRetryActions(pointer) { control ->
-                            chooseAgain = false
-                            restoring = false
-                            softwareRetry = startup.preparing || !pointer
-                            pointer = control
+                        DesktopRetryActions(options, startup.preparing) {
+                            options = it
                             attempt++
                         }
                     }
@@ -288,29 +298,37 @@ internal fun DesktopPreview(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun DesktopRetryActions(control: Boolean, reconnect: (Boolean) -> Unit) {
+internal fun DesktopRetryActions(
+    options: DesktopPreviewOptions,
+    preparing: Boolean,
+    reconnect: (DesktopPreviewOptions) -> Unit,
+) {
     FlowRow(horizontalArrangement = Arrangement.Center) {
-        TextButton(onClick = { reconnect(control) }) { Text(tr(R.string.docklet_reconnect)) }
-        if (control) {
-            TextButton(onClick = { reconnect(false) }) { Text(tr(R.string.docklet_view_only)) }
+        TextButton(onClick = { reconnect(options.retry(preparing)) }) { Text(tr(R.string.docklet_reconnect)) }
+        TextButton(onClick = { reconnect(options.reselect()) }) {
+            Text(tr(R.string.docklet_select_again_on_computer))
+        }
+        if (options.pointer) {
+            TextButton(onClick = { reconnect(options.retry(preparing, viewOnly = true)) }) {
+                Text(tr(R.string.docklet_view_only))
+            }
         }
     }
 }
 
 private suspend fun DesktopReceiver.watchDesktop(
     h264: Boolean,
-    chooseAgain: Boolean,
-    pointer: Boolean,
+    options: DesktopPreviewOptions,
     actions: Channel<PreviewAction>,
     budgets: Channel<VideoBudget>,
-    restoring: Boolean,
-    previousSource: Int,
     startup: DesktopStartup,
     sources: (PreviewSources) -> Unit,
     request: suspend (DesktopPreviewRequest) -> DesktopPreviewResponse,
     status: (String, Boolean) -> Unit,
 ): PreviewAction {
     val token = UUID.randomUUID().toString()
+    val pointer = options.pointer
+    val restoring = options.restoring
     val start = when {
         restoring && pointer -> "resume_interact"
         restoring -> "resume"
@@ -322,7 +340,7 @@ private suspend fun DesktopReceiver.watchDesktop(
             token = token, action = action, answer = sdp, h264 = action == start && h264,
             source_index = source, video_profile = profile,
             ice = if (action == "answer" || action == "poll") drainIce() else emptyList(),
-            choose_again = action == start && !restoring && chooseAgain,
+            choose_again = action == start && !restoring && options.chooseAgain,
         ))
     var current = 1
     var restoreSource = restoring
@@ -375,8 +393,8 @@ private suspend fun DesktopReceiver.watchDesktop(
                         check(response.source_count in 1..4) { tr(R.string.docklet_invalid_number_of_shared_sources) }
                         if (restoreSource) {
                             restoreSource = false
-                            if (previousSource in 2..response.source_count) {
-                                current = previousSource
+                            if (options.selected in 2..response.source_count) {
+                                current = options.selected
                                 response = signal("poll", source = current)
                                 continue
                             }

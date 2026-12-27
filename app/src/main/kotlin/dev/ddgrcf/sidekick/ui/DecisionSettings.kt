@@ -93,6 +93,7 @@ internal fun DecisionSettingsPage() {
     }
     if (deleting) AlertDialog(
         onDismissRequest = { deleting = false },
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text(tr(R.string.decision_delete_title)) },
         text = { Text(tr(R.string.decision_delete_note)) },
         confirmButton = {
@@ -325,8 +326,8 @@ internal fun DecisionDownloadSheet(dismiss: () -> Unit, install: (String) -> Uni
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Surface(shape = MaterialTheme.shapes.medium, color = colors.secondaryContainer) {
-                        Icon(Icons.Rounded.CloudDownload, null, Modifier.padding(10.dp))
+                    Surface(shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerLow) {
+                        Icon(Icons.Rounded.CloudDownload, null, Modifier.padding(10.dp), tint = colors.primary)
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(tr(R.string.decision_install), style = MaterialTheme.typography.titleMedium)

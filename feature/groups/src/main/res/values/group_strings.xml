@@ -46,8 +46,10 @@
     <string name="group_replying">Typing…</string>
     <string name="group_typing">%1$s is typing…</string>
     <string name="group_followup">Follow-up</string>
-    <string name="group_thinking">Thinking</string>
-    <string name="group_reviewing">Reading replies</string>
+    <string name="group_progress_members">Active members: %1$s</string>
+    <string name="group_progress_expand">Expand member avatars</string>
+    <string name="group_progress_collapse">Collapse member avatars</string>
+    <string name="group_progress_all">Show all active members</string>
     <string name="group_member_think">Thinking</string>
     <string name="group_member_review">Follow-up</string>
     <string name="group_new_messages">New messages</string>

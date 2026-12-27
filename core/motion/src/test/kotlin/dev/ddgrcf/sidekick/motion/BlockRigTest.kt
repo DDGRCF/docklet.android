@@ -1,5 +1,6 @@
 package dev.ddgrcf.sidekick.motion
 
+import dev.ddgrcf.sidekick.motion.growth.Growth
 import kotlin.math.PI
 import kotlin.math.hypot
 import kotlin.test.Test
@@ -55,6 +56,26 @@ class BlockRigTest {
         for (slot in listOf(19, 29)) {
             val a = frame(slot, StackPose())
             assertEquals(a.x("mouth"), (a.x("eyeL") + a.x("eyeR")) * 0.5f, 0.0001f, "tv $slot")
+        }
+    }
+
+    @Test fun growingCrestsLeaveRoomWithoutShrinkingTheStance() {
+        // 正面用眼距和双脚间距的比值消除取景缩放。附件增长时，头壳相对身体逐步收小。
+        for (slot in listOf(20, 21, 23, 25)) {
+            val growth = Growth(101)
+            fun ratio(stage: Int): Float {
+                val actor = PixelStack.character(slot, growth.preview(stage))
+                val a = AvatarAnchors()
+                PixelStack.render(actor, StackPose(yaw = actor.body.frontYaw), pixels, null, a)
+                assertTrue(a.y("head") < a.y("eyeL") && a.y("eyeL") < a.y("mouth"), "$slot/$stage")
+                return (a.x("eyeR") - a.x("eyeL")) / (a.x("footR") - a.x("footL"))
+            }
+            var previous = ratio(0)
+            for (stage in 1..4) {
+                val current = ratio(stage)
+                assertTrue(current < previous && current > previous * 0.97f, "$slot/$stage $previous → $current")
+                previous = current
+            }
         }
     }
 }

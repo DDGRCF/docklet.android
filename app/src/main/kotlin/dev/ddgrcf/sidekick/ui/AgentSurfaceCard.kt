@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -124,7 +125,7 @@ private fun AgentField(request: RuntimeRequestUi, question: RuntimeQuestionUi) {
             val selected = option.id in picked
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.45f),
+                color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                 border = BorderStroke(
                     width = if (selected) 1.dp else 0.5.dp,
                     color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else extras.hairline,

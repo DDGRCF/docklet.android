@@ -14,7 +14,7 @@ internal object HiResSculpt {
         val body = character.body
         val shape = body.build
         val f = body.framing
-        val oriented = body.orient(input)
+        val oriented = c.perform(body, body.orient(input))
         val scene = oriented.scene
         val pose = if (scene == null) oriented else oriented.copy(yaw = oriented.yaw + scene.yaw, scene = scene.joints())
         val tumble = pose.mood == "cartwheel"
@@ -29,8 +29,11 @@ internal object HiResSculpt {
             GrowthMargin.NORMAL -> 0.055f
         }
         val creature = shape == BodyShape.CREATURE
+        // 木枭转身时双翼投影最宽，随抬翼平滑让出两侧空间。
+        val wingRoom = if (body.slot == 25 && pose.clip == body.signature)
+            (maxOf(pose.pawL, pose.pawR) / 4.3f).coerceIn(0f, 1f) * 0.09f else 0f
         val scale = f.scale * (1f - character.form.maturity * allowance) *
-            (1f - margin - stretch * 0.52f - lift * (if (tumble) 0.17f else 0.08f))
+            (1f - margin - wingRoom - stretch * 0.52f - lift * (if (tumble) 0.17f else 0.08f))
         val bob = when {
             creature -> pose.bobY * 0.35f
             pose.bobY < 0f -> pose.bobY * 0.70f
@@ -39,11 +42,18 @@ internal object HiResSculpt {
         val squash = if (creature) character.proportion else pose.squash * character.proportion
         val pitch = shape.bias + ((scene?.pitch ?: 0f) + (pose.pitch - 0.28f) * shape.pitchGain +
             pose.balanceY * (0.20f - 0.14f * shape.pitchGain))
-        c.reset(pose.yaw + shape.bias, pitch, pose.roll, squash, pose.shakeX, bob,
+        c.reset(pose.yaw + shape.bias + f.yaw, pitch, pose.roll, squash, pose.shakeX, bob,
             ox = f.ox, oy = f.oy + floorY, scale = scale)
+        c.detail = character.detail ?: Facet.LENS
         body.rig.draw(c, character, pose)
+        if (input.clip == body.signature && input.fxMark != null) {
+            val phase = input.elapsedSec * 1000f / PixelStack.clipDurationMs(body.signature)
+            if (phase > 0f && phase < 1f) c.buf.batch.signature(body.slot, phase, c.anchors)
+        } else if (input.slipPhase != 0f) {
+            c.buf.batch.signature(body.slot, input.slipPhase, c.anchors, sliding = true)
+        }
+        PixelStack.queueMarks(character.id, input, c)
         c.contact = pose.ao
-        c.finish(out, pose.outline)
-        if (maskScratch != null) c.buf.mask.copyInto(maskScratch)
+        c.finish(out, pose.outline, maskScratch)
     }
 }

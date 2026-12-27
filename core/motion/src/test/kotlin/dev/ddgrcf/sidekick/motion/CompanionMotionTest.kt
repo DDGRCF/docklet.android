@@ -10,8 +10,8 @@ class CompanionMotionTest {
         assertEquals(ids.toSet(), bodies.keys)
         assertEquals(ids.size, bodies.size)
         val jointPlans = mutableSetOf<CharacterPlan>()
-        val expectedGrip = setOf("dino", "tiger", "lion", "robot", "cat", "dog", "bunny", "fox",
-            "cube_bot", "cube_tv", "cube_cat")
+        val expectedGrip = setOf("panda", "capybara", "tiger", "lion", "robot", "cat", "dog", "bunny", "fox",
+            "cube_bot", "cube_tv", "cube_cat") + RoomModels.pets.map { PixelStack.character(it).id }
         for (actor in PixelStack.characters) {
             val body = actor.body
             assertSame(body, CompanionBody.find(actor.id))
@@ -26,8 +26,10 @@ class CompanionMotionTest {
             when (val rig = body.rig) {
                 is BodyRig.Joints -> {
                     val plan = rig.dynamics.plan
-                    assertTrue(jointPlans.add(plan), actor.id)
-                    assertEquals(actor.id, plan.name.lowercase())
+                    // 四足宠物由同种人偶的控制器驱动，独立的绘制器处理四足与双足。
+                    val isPet = actor.id.startsWith("pet_")
+                    assertEquals(!isPet, jointPlans.add(plan), actor.id)
+                    assertEquals(actor.id.removePrefix("pet_"), plan.name.lowercase())
                 }
                 is BodyRig.Anatomy -> assertEquals(body.profile.actions.toSet(), rig.views.keys)
             }

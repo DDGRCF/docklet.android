@@ -51,7 +51,11 @@ internal fun HeaderWorkspacePill(
     }
     val label = if (tasks == null) tr(R.string.docklet_open_workspace) else tr(R.string.docklet_view_background_tasks)
     val background by animateColorAsState(
-        if (tasks?.status == BackgroundTaskStatus.FAILED) colors.errorContainer else colors.secondaryContainer,
+        when {
+            tasks?.status == BackgroundTaskStatus.FAILED -> colors.errorContainer
+            tasks != null -> colors.secondaryContainer
+            else -> colors.surfaceContainerLow
+        },
         tween(SidekickMotion.Swap), label = "workspaceBackground",
     )
     // Clickable Surface keeps the minimum touch target and clips its ripple to the pill.

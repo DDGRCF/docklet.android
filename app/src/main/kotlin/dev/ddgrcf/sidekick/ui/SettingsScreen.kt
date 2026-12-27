@@ -280,7 +280,7 @@ fun SettingsContent(
                     scrollBehavior = scrollBehavior,
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.background,
-                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        scrolledContainerColor = MaterialTheme.colorScheme.background,
                     ),
                     title = { Text(currentPage.title) },
                     navigationIcon = {
@@ -432,6 +432,7 @@ fun SettingsContent(
     deviceToRevoke?.let { target ->
         AlertDialog(
             onDismissRequest = { deviceToRevoke = null },
+            containerColor = MaterialTheme.colorScheme.surface,
             title = { Text(tr(R.string.docklet_revoke_device)) },
             text = { Text(tr(R.string.docklet_revoke_this_device_will_disconnect_immediately, target.name)) },
             confirmButton = {
@@ -454,6 +455,7 @@ fun SettingsContent(
     if (confirmLogout) {
         AlertDialog(
             onDismissRequest = { confirmLogout = false },
+            containerColor = MaterialTheme.colorScheme.surface,
             title = { Text(tr(R.string.docklet_sign_out)) },
             text = { Text(tr(R.string.docklet_signing_out_clears_local_access_tokens)) },
             confirmButton = {
@@ -477,6 +479,7 @@ fun SettingsContent(
         val extras = SidekickThemeExtras.colors
         AlertDialog(
             onDismissRequest = onDismissRecoveryCodes,
+            containerColor = MaterialTheme.colorScheme.surface,
             title = { Text(tr(R.string.docklet_one_time_recovery_codes)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -945,7 +948,7 @@ private fun DevicesSettingsPage(
                                     color = if (dev.online) {
                                         extras.successContainer
                                     } else {
-                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                        MaterialTheme.colorScheme.surfaceContainerLow
                                     },
                                 ) {
                                     Text(

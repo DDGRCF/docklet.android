@@ -17,29 +17,6 @@ internal enum class HeadDynamics(
     SLIME(CharacterPlan.HEAD_SLIME, 0.42f, 0.14f, 1.55f),
     KING(CharacterPlan.HEAD_KING, 0.56f, 0.10f, 1.04f);
 
-    override fun apply(pose: StackPose, frame: SceneFrame): StackPose {
-        val awake = (1f - pose.rest).coerceIn(0f, 1f)
-        if (awake <= 0f || (frame.turning == 0f && frame.turnBank == 0f && frame.turnLag == 0f)) return pose
-        val lead = frame.turning * awake
-        val bank = frame.turnBank * awake
-        val lag = frame.turnLag * awake
-        val lift = when (this) {
-            // 机宝的正向指令向外打开灯杆，电视的正向指令向内收拢天线。
-            BOT -> -0.10f * bank
-            TV -> 0.15f * bank
-            // 猫耳先转向，柴犬的厚耳回正时稍微反摆。
-            KITTY -> 0.31f * bank + 0.16f * lag
-            SHIBA -> 0.21f * bank - 0.24f * lag
-            FROG -> -0.42f * bank
-            PANDA -> -0.18f * bank
-            DEV -> -0.24f * bank - 0.27f * lag
-            // 单根嫩芽和整顶皇冠只沿原方向滞后，没有成对关节。
-            SLIME, KING -> 0f
-        }
-        return pose.offsetJoints(
-            gaze = lead * gazeLead, swivel = lead * neckLead,
-            trail = -(lag + 0.14f * bank) * drag,
-            left = -lift, right = lift,
-        )
-    }
+    override fun apply(pose: StackPose, frame: SceneFrame, body: CompanionBody?) =
+        NativeRig.turn(pose, frame, body, 2, ordinal, gazeLead, neckLead, 0f, drag)
 }

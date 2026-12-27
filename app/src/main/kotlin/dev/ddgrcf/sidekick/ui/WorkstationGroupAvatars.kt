@@ -100,7 +100,7 @@ internal class WorkstationGroupAvatars(
         if (listening.isEmpty()) return
         Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (tool in listening) key(tool) {
-                Portrait(room, tool, 32.dp, edit = true, slot = GroupPortraitSlot.MESSAGE)
+                ReplyPortrait(room, tool, live = true)
             }
         }
     }
@@ -146,10 +146,11 @@ internal class WorkstationGroupAvatars(
     ) {
         val who = custom(key, tool)
         val cover = slot == GroupPortraitSlot.COVER
+        val progress = slot == GroupPortraitSlot.PROGRESS
         val label = who?.name ?: toolName(tool)
         val tile = modifier.semantics { contentDescription = label }
-        if (who == null && inline) {
-            ToolIcon(tool, size = ReplyIconSize, contentDescription = null, modifier = tile)
+        if (who == null && (inline || progress)) {
+            ToolIcon(tool, size = if (progress) 18.dp else ReplyIconSize, contentDescription = null, modifier = tile)
             return
         }
         if (who == null) {
@@ -165,6 +166,7 @@ internal class WorkstationGroupAvatars(
         }
         AgentAvatar(who, size, phase = if (live == null) "still" else memberPhase(state), controller = live,
             modifier = tile, badgeTool = tool.takeIf { badge },
+            compactMotion = progress, thumbnail = progress,
             motionContext = if (cover) MotionContext.LIST else MotionContext.CHAT)
     }
 

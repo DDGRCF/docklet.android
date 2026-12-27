@@ -103,7 +103,7 @@ class AvatarSessionTest {
     }
 
     @Test fun recoveryAndTouchRespectFlightAndSwimming() {
-        for ((id, clip) in listOf("dragon" to "soar", "phoenix" to "soar", "koi_fish" to "swim")) {
+        for ((id, clip) in listOf("azure_dragon" to "soar", "phoenix" to "soar", "koi_fish" to "swim")) {
             val dir = AvatarDirector()
             dir.speciesId = id
             dir.onToolResult(true, 1000L)
@@ -132,7 +132,7 @@ class AvatarSessionTest {
             if (zone == TouchZone.TOP) assertFalse("jump" in actions)
         }
         repeat(12) {
-            val gentle = touch.reaction(TouchZone.BASE, "dragon", traits, Feeling.TIRED)
+            val gentle = touch.reaction(TouchZone.BASE, "azure_dragon", traits, Feeling.TIRED)
             assertTrue(gentle.action in setOf("nod", "shy", "stretch", "love"))
         }
     }

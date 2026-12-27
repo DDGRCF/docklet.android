@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -20,11 +21,15 @@ import androidx.test.core.app.ApplicationProvider
 import dev.ddgrcf.sidekick.core.store.HistoryEntity
 import dev.ddgrcf.sidekick.core.store.SessionEntity
 import dev.ddgrcf.sidekick.i18n.tr
+import dev.ddgrcf.sidekick.motion.PixelStack
 import dev.ddgrcf.sidekick.proto.v1.ToolInfo
 import dev.ddgrcf.sidekick.proto.v1.Workspace
 import dev.ddgrcf.sidekick.ui.*
 import dev.ddgrcf.sidekick.ui.theme.SidekickTheme
 import java.io.File
+import java.util.concurrent.ConcurrentLinkedQueue
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Rule
@@ -81,6 +86,67 @@ class AvatarSurfaceTest {
         compose.onNodeWithContentDescription("小狐狸").performScrollTo().performClick().assertIsSelected()
     }
 
+    @Test fun queuedHeaderDrawsOnlyTheLatestPoseAndReusesBothBuffers() {
+        val pending = ConcurrentLinkedQueue<Runnable>()
+        val queue = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) { pending.add(block) }
+        }
+        val controller = AgentAvatarController(greet = false)
+        val actor = PixelStack.character(5)
+        val firstPose = PixelStack.pose("idle", 0L)
+        val input = mutableStateOf(firstPose to 0L)
+        val visible = mutableStateOf(true)
+        lateinit var shown: AvatarPicture
+        compose.setContent {
+            if (visible.value) {
+                val (pose, at) = input.value
+                val image = rememberHeaderPicture(
+                    actor, controller, "idle", AvatarTimeline.Frame(pose), at, null, queue,
+                )
+                SideEffect { shown = image }
+            }
+        }
+        fun advance(time: Long, yaw: Float) {
+            compose.runOnIdle { input.value = firstPose.copy(yaw = yaw) to time }
+            compose.waitForIdle()
+        }
+        fun complete() {
+            assertEquals(1, pending.size)
+            pending.remove().run()
+            compose.waitForIdle()
+        }
+        compose.waitForIdle()
+        val first = shown
+        val generation = first.image.asAndroidBitmap().generationId
+        advance(10, firstPose.yaw)
+        assertSame(first.image, shown.image)
+        assertEquals(10L, shown.time)
+        assertTrue(pending.isEmpty())
+
+        advance(20, firstPose.yaw + .1f)
+        advance(30, firstPose.yaw + .2f)
+        assertSame(first.image, shown.image)
+        complete()
+        val second = shown
+        assertEquals(30L, second.time)
+        assertEquals(input.value.first, second.frame.pose)
+        assertNotSame(first.image.asAndroidBitmap(), second.image.asAndroidBitmap())
+        assertNotSame(first.anchors, second.anchors)
+        assertSame(second.image, controller.headerFrame?.image)
+        assertTrue(pending.isEmpty())
+
+        advance(40, firstPose.yaw)
+        complete()
+        assertSame(first.image, shown.image)
+        assertSame(first.anchors, shown.anchors)
+        assertEquals(generation, shown.image.asAndroidBitmap().generationId)
+        advance(50, firstPose.yaw + .3f)
+        compose.runOnIdle { visible.value = false }
+        compose.waitForIdle()
+        complete()
+        assertEquals(40L, controller.headerFrame?.time)
+    }
+
     @Test fun currentReplyReusesTheHeaderPixelsAndReleasesThemWhenTheHeaderLeaves() {
         val ctrl = AgentAvatarController(greet = false, motionSeed = 17)
         val showHeader = mutableStateOf(true)
@@ -95,6 +161,14 @@ class AvatarSurfaceTest {
             }
         }
         compose.mainClock.advanceTimeBy(320)
+        if (BuildConfig.AVATAR_VULKAN) {
+            // 后台绘制完成后仍需 Compose 处理回调和重组。逐帧推进，停在标题接收最新姿态的时刻。
+            compose.mainClock.autoAdvance = false
+            compose.waitUntil(5000) {
+                compose.mainClock.advanceTimeByFrame()
+                ctrl.headerFrame?.frame === ctrl.timeline.last && ctrl.timeline.last != null
+            }
+        }
         compose.runOnIdle {
             assertSame(ctrl.timeline.last, ctrl.headerFrame?.frame)
             assertEquals("approval", ctrl.director.activeAction)
@@ -105,6 +179,7 @@ class AvatarSurfaceTest {
         val header = Bitmap.createBitmap(image, 0, 0, half, image.height)
         val reply = Bitmap.createBitmap(image, half, 0, half, image.height)
         assertTrue(header.sameAs(reply))
+        compose.mainClock.autoAdvance = true
         compose.runOnIdle { showHeader.value = false }
         compose.runOnIdle {
             assertNull(ctrl.headerFrame)
@@ -329,6 +404,14 @@ class AvatarSurfaceTest {
                 AgentAvatarEditor(deer, true, {}, { _, _ -> }, {})
             }
         }
+        val tabs = listOf("人偶", "神兽", "方块", "大头", "精灵", "宠物").map {
+            compose.onNodeWithText(it).fetchSemanticsNode()
+        }
+        for ((left, right) in tabs.zipWithNext()) {
+            assertTrue(left.positionInRoot.x < right.positionInRoot.x)
+            assertEquals(left.positionInRoot.y, right.positionInRoot.y, 1f)
+            assertEquals(left.size.width, right.size.width)
+        }
         val choices = compose.onAllNodes(SemanticsMatcher.expectValue(
             androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.RadioButton,
         ))
@@ -337,12 +420,32 @@ class AvatarSurfaceTest {
             R.string.agent_avatar_group_figurines to "dolls",
             R.string.agent_avatar_group_blocks to "blocks",
             R.string.agent_avatar_group_heads to "heads",
+            R.string.agent_avatar_group_sprites to "sprites",
+            R.string.agent_avatar_group_pets to "pets",
         )) {
             compose.onNodeWithText(tr(category)).performScrollTo().performClick()
             choices.assertCountEquals(3)
+            if (category == R.string.agent_avatar_group_figurines) {
+                compose.onNodeWithContentDescription(tr(R.string.agent_avatar_lion)).assertExists()
+                compose.onNodeWithContentDescription(tr(R.string.agent_avatar_robot)).assertExists()
+                compose.onNodeWithContentDescription(tr(R.string.agent_avatar_cat)).assertExists()
+            } else if (category == R.string.agent_avatar_group_pets) {
+                compose.onNodeWithContentDescription(tr(R.string.agent_avatar_pet_panda)).assertExists()
+                compose.onNodeWithContentDescription(tr(R.string.agent_avatar_pet_capybara)).assertExists()
+                compose.onNodeWithContentDescription(tr(R.string.agent_avatar_pet_lion)).assertExists()
+            }
             preview("compact-$image")
             expandGallery()
             choices.assertCountEquals(9)
+            if (category == R.string.agent_avatar_group_figurines) {
+                compose.onNodeWithContentDescription(tr(R.string.agent_avatar_panda)).assertExists()
+                compose.onNodeWithContentDescription(tr(R.string.agent_avatar_capybara)).assertExists()
+                compose.onNodeWithContentDescription(tr(R.string.agent_avatar_bunny)).assertExists()
+            } else if (category == R.string.agent_avatar_group_pets) {
+                compose.onNodeWithContentDescription(tr(R.string.agent_avatar_pet_robot)).assertExists()
+                compose.onNodeWithContentDescription(tr(R.string.agent_avatar_pet_bunny)).assertExists()
+                compose.onNodeWithContentDescription(tr(R.string.agent_avatar_robot)).assertDoesNotExist()
+            }
             compose.onNodeWithText(tr(R.string.avatar_fewer)).performScrollTo().performClick()
             choices.assertCountEquals(3)
         }
@@ -375,6 +478,8 @@ class AvatarSurfaceTest {
             Triple(R.string.agent_avatar_group_figurines, R.string.agent_avatar_fox, "dolls"),
             Triple(R.string.agent_avatar_group_blocks, R.string.agent_avatar_cube_core, "blocks"),
             Triple(R.string.agent_avatar_group_heads, R.string.agent_avatar_head_king, "heads"),
+            Triple(R.string.agent_avatar_group_sprites, R.string.agent_avatar_blazing_ape, "sprites"),
+            Triple(R.string.agent_avatar_group_pets, R.string.agent_avatar_pet_fox, "pets"),
         )) {
             compose.onNodeWithText(tr(category)).performScrollTo().performClick()
             compose.onNodeWithContentDescription(tr(last)).performScrollTo().assertIsDisplayed().performClick().assertIsSelected()

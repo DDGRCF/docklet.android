@@ -52,7 +52,8 @@ internal fun Canvas.tuner(
     polished {
         bevel.draw(this, x, y + 1.2f * r, z, r * 1.28f, 2.48f * r, 1.1f, ink, bevel = 0.94f)
         bevel.draw(this, x, y, z + 1.8f, r * 0.89f, r * 0.89f, 1.4f, lip, bevel = 1.1f, rotZ = a)
-        bevel.draw(this, x, y, z + 3f, r * 0.78f, r * 0.78f, 1.2f, trim, bevel = 1f, rotZ = a)
+        facet(detail, x, y, z + 3.45f, r * 0.78f, r * 0.78f, 0.76f,
+            trim, mix(trim, WHITE_ARGB, 0.52f), rotZ = a)
         box(x + sin(a) * r * 0.32f, y - cos(a) * r * 0.32f, z + 4.4f, 0.76f, r * 0.4f, 0.45f,
             WHITE_ARGB, rotZ = a, flat = true, edgeHighlight = false)
         for (i in -3..3) {

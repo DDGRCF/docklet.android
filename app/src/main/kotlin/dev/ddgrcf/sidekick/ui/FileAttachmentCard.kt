@@ -61,6 +61,7 @@ internal fun FileAttachmentCard(
         if (!isCached && existing != null) {
             DownloadSheet(session.store, existing) { confirmInstall = false }
         } else androidx.compose.material3.AlertDialog(
+            containerColor = MaterialTheme.colorScheme.surface,
             onDismissRequest = { confirmInstall = false },
             title = { Text(media.name) },
             text = { Text(tr(R.string.docklet_android_package, formatByteSize(media.sizeBytes))) },
@@ -108,7 +109,7 @@ internal fun FileAttachmentCard(
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        overflow = if (media.caption.isBlank()) TextOverflow.MiddleEllipsis else TextOverflow.Ellipsis,
                     )
                     val format = media.name.substringAfterLast('.', "").takeIf {
                         media.caption.isNotBlank() && it.length in 1..8 && it.all(Char::isLetterOrDigit)

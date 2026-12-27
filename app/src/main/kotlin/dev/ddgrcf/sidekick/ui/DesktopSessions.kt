@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -15,10 +16,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.*
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
-import kotlin.math.roundToInt
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,12 +61,15 @@ internal fun SessionPages(
             form()
             return@Column
         }
-        var browse by remember(LocalAvatarBridgeId.current) { mutableStateOf(false) }
-        val position = animateFloatAsState(if (browse) 1f else 0f, tween(260), label = "sessionPage")
+        val station = LocalAvatarBridgeId.current
+        var browse by remember(station) { mutableStateOf(false) }
+        var desktopVisited by remember(station) { mutableStateOf(false) }
+        val position = animateFloatAsState(if (browse) 1f else 0f, tween(SidekickMotion.Page), label = "sessionPage")
         val focus = LocalFocusManager.current
         fun select(next: Boolean) {
             if (next == browse) return
             focus.clearFocus()
+            if (next) desktopVisited = true
             browse = next
         }
         Column(Modifier.padding(horizontal = 20.dp)) {
@@ -80,22 +82,13 @@ internal fun SessionPages(
         // 只有新建表单参与高度测量。桌面页加载、筛选和查看详情都不改变弹层锚点。
         Box(Modifier.fillMaxWidth().weight(1f, fill = false).clipToBounds().testTag("session_pages")) {
             Column(Modifier.fillMaxWidth().pageOffset(0, position), content = form)
-            val desktopVisible by remember(position) { derivedStateOf { position.value > 0f } }
-            if (browse || desktopVisible) {
+            if (desktopVisited) {
+                val desktopVisible by remember(position) { derivedStateOf { position.value > 0f } }
                 Box(Modifier.matchParentSize().pageOffset(1, position)) {
-                    DesktopBrowser(desktop, dismiss)
+                    DesktopBrowser(desktop, dismiss, visible = browse || desktopVisible)
                 }
             }
         }
-    }
-}
-
-// 仅在放置阶段读取动画值，完全移出视口的页面不再接收点击和无障碍焦点。
-private fun Modifier.pageOffset(index: Int, position: State<Float>) = layout { measurable, constraints ->
-    val page = measurable.measure(constraints)
-    layout(page.width, page.height) {
-        val x = ((index - position.value) * page.width).roundToInt()
-        if (x > -page.width && x < page.width) page.placeRelative(x, 0)
     }
 }
 
@@ -114,18 +107,17 @@ internal fun List<DesktopCandidate>.matchingDesktop(query: String) = filter { it
 }
 
 @Composable
-internal fun DesktopBrowser(actions: DesktopActions, dismiss: () -> Unit) {
+private fun DesktopBrowser(actions: DesktopActions, dismiss: () -> Unit, visible: Boolean) {
     var refresh by remember { mutableIntStateOf(0) }
     var rows by remember { mutableStateOf(emptyList<DesktopCandidate>()) }
-    var picked by remember { mutableStateOf<DesktopCandidate?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
-    // 只有选择桌面分段或手动刷新才发起发现。弹层销毁时丢弃所有候选。
+    val list = remember { LazyListState() }
+    // 首次进入桌面页或手动刷新时扫描。候选和搜索只保留到本次弹层关闭。
     LaunchedEffect(refresh) {
         loading = true
         error = null
-        rows = emptyList()
         try {
             rows = actions.request("scan", "").candidates
         } catch (e: CancellationException) {
@@ -136,6 +128,9 @@ internal fun DesktopBrowser(actions: DesktopActions, dismiss: () -> Unit) {
             loading = false
         }
     }
+    // 退出动画结束后移除详情和轮询，保留列表位置。
+    if (!visible) return
+    var picked by remember { mutableStateOf<DesktopCandidate?>(null) }
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp).padding(bottom = 18.dp)) {
         val current = picked
         if (current != null) {
@@ -143,35 +138,48 @@ internal fun DesktopBrowser(actions: DesktopActions, dismiss: () -> Unit) {
             return@Column
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SidekickSearchField(query, { query = it }, tr(R.string.desktop_search), Modifier.weight(1f))
+            SidekickSearchField(query, {
+                query = it
+                list.requestScrollToItem(0)
+            }, tr(R.string.desktop_search), Modifier.weight(1f))
             RefreshIconButton(loading, tr(R.string.docklet_refresh), { refresh++ })
         }
+        if (loading && rows.isEmpty()) {
+            LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 16.dp))
+            return@Column
+        }
         val matches = rows.matchingDesktop(query)
-        when {
-            loading -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 16.dp))
-            error != null -> Text(error.orEmpty(), Modifier.padding(vertical = 14.dp), color = MaterialTheme.colorScheme.error)
-            matches.isEmpty() -> Text(tr(if (rows.isEmpty()) R.string.desktop_empty else R.string.desktop_no_match),
-                Modifier.padding(vertical = 18.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            else -> {
-                Text(tr(R.string.desktop_hint), Modifier.padding(vertical = 12.dp),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                LazyColumn {
-                    items(matches, key = { it.token }) { candidate ->
-                        val entry = candidate.entry ?: return@items
-                        Row(Modifier.fillMaxWidth().clickable { picked = candidate }.padding(vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Box(Modifier.size(36.dp).background(
-                                MaterialTheme.colorScheme.primary.copy(alpha = .055f), ProjectTileShape,
-                            ), contentAlignment = Alignment.Center) { AgentToolIcon(entry.tool) }
-                            Column(Modifier.weight(1f)) {
-                                Text(entry.caption(), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(entry.tool + " · " + entry.cwd, style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val hint = when {
+            rows.isEmpty() -> R.string.desktop_empty
+            matches.isEmpty() -> R.string.desktop_no_match
+            else -> R.string.desktop_hint
+        }
+        val colors = MaterialTheme.colorScheme
+        Text(error ?: tr(hint), Modifier.padding(vertical = 12.dp),
+            style = MaterialTheme.typography.bodySmall, color = if (error != null) colors.error else colors.onSurfaceVariant)
+        if (matches.isEmpty()) return@Column
+        LazyColumn(state = list, modifier = Modifier.testTag("desktop_candidates")) {
+            items(matches, key = { it.token }) { candidate ->
+                val entry = candidate.entry ?: return@items
+                Row(Modifier.fillMaxWidth().clickable(enabled = !loading) { picked = candidate }.padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.size(36.dp).background(
+                        colors.surfaceContainerLow, ProjectTileShape,
+                    ), contentAlignment = Alignment.Center) { AgentToolIcon(entry.tool) }
+                    Column(Modifier.weight(1f)) {
+                        Text(entry.caption(), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row {
+                            val style = MaterialTheme.typography.bodySmall
+                            Text(entry.tool, style = style, maxLines = 1, color = colors.onSurfaceVariant)
+                            if (entry.cwd.isNotBlank()) {
+                                Text(" · ", style = style, color = colors.onSurfaceVariant)
+                                Text(entry.cwd, Modifier.weight(1f), style = style, maxLines = 1,
+                                    overflow = TextOverflow.StartEllipsis, color = colors.onSurfaceVariant)
                             }
-                            Text(candidate.label(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                            Icon(Icons.Rounded.ChevronRight, null, Modifier.size(16.dp))
                         }
                     }
+                    Text(candidate.label(), style = MaterialTheme.typography.labelMedium, color = colors.primary)
+                    Icon(Icons.Rounded.ChevronRight, null, Modifier.size(16.dp))
                 }
             }
         }
@@ -231,7 +239,7 @@ private fun ColumnScope.DesktopDetail(initial: DesktopCandidate, actions: Deskto
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(entry.tool + " · " + entry.cwd, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (entry.preview.isNotBlank()) {
-            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Text(historyPreview(entry.preview), Modifier.fillMaxWidth().padding(14.dp),
                     style = MaterialTheme.typography.bodyMedium, maxLines = 5, overflow = TextOverflow.Ellipsis)
             }

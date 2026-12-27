@@ -28,6 +28,7 @@ internal data class AvatarReactionStep(
     val burstCount: Int = 6,
     val lookX: Float? = null,
     val lookY: Float? = null,
+    val signature: Boolean = false,
 )
 
 /**
@@ -47,11 +48,12 @@ internal class OverflowParticle(
     val lifeMs: Long,
     val sizeDp: Float,     // 逻辑尺寸（用于测试与像素倍率计算）
     val color: Color,      // 仅用于 pixel / confetti / dust / 染色变体
-    val anchor: String = "head", // "head"|"mouth"|"eyeL"|"eyeR"|"pawL"|"pawR"|"feet"|"body"
+    val anchor: String = "head", // "head"|"mouth"|"eyeL"|"eyeR"|"earL"|"earR"|"pawL"|"pawR"|"feet"|"body"
     val pixelScale: Float = 2f,  // 相对玩偶 1px 的整数像素倍率
     val tintOverride: Boolean = false,
     val spawnShiftX: Float = 0f, // 相对锚点的初始偏移（格）
     val spawnShiftY: Float = 0f,
+    val signature: Boolean = false,
 ) {
     var window = AvatarWindow.DIRECT
 }
@@ -105,6 +107,16 @@ internal class AvatarDirector(val mind: CompanionMind = CompanionMind()) {
 
     /** 当前玩偶物种 ID，用于驱动专属招牌动作、发射锚点与专属像素粒子。 */
     var speciesId: String = "cat"
+        set(value) {
+            if (field == value) return
+            field = value
+            // 编辑后会话仍复用原有控制器，新模型不能延续上一款的招牌片段和发射点。
+            if (currentStep?.signature == true) {
+                cancelSequence()
+                switchActiveAction(bodyAction(value, lastBasePhase ?: "idle"), lastTickMs)
+            }
+            particles.removeAll { it.signature }
+        }
 
     /** 当前玩偶的主色/高光色，用于发射从玩偶身体溅出的同色像素碎屑。 */
     var speciesBodyColor: Color = Color(0xFF9EA6C8)
@@ -133,6 +145,8 @@ internal class AvatarDirector(val mind: CompanionMind = CompanionMind()) {
         private set
 
     fun stepElapsedMs(nowMs: Long): Long = if (currentStep != null) (nowMs - stepStartMs).coerceAtLeast(0L) else 0L
+
+    internal fun stepDue(nowMs: Long) = currentStep?.let { nowMs - stepStartMs >= it.durationMs } == true
 
     fun blendProgress(nowMs: Long, blendDurationMs: Long = 240L): Float =
         ((nowMs - transitionStartMs).toFloat() / blendDurationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
@@ -168,7 +182,13 @@ internal class AvatarDirector(val mind: CompanionMind = CompanionMind()) {
         if (PixelStack.isLoopingAction(step.action)) return step
         // 一次性闭环动作强制对齐完整标准时长，保证起势 -> 完整圈数/弧线 -> 落地回正。
         val clipMs = PixelStack.clipDurationMs(step.action)
-        return step.copy(durationMs = clipMs)
+        return if (step.durationMs == clipMs) step else step.copy(durationMs = clipMs)
+    }
+
+    /** 双击、读屏和长轮完成共用身体实际执行的动作和局部时钟。 */
+    private fun signatureStep(): AvatarReactionStep {
+        val clip = bodyAction(speciesId, PixelStack.signatureAction(speciesId))
+        return AvatarReactionStep(clip, PixelStack.clipDurationMs(clip), signature = true)
     }
 
     private fun switchActiveAction(nextAction: String, nowMs: Long) {
@@ -231,13 +251,60 @@ internal class AvatarDirector(val mind: CompanionMind = CompanionMind()) {
             if (age < step.durationMs) {
                 currentStep = step
                 switchActiveAction(step.action, stepStartMs)
-                if (age < 150L) step.burst?.let { emitBurst(it, step.burstCount, stepStartMs, activeWindow) }
+                if (age < 150L) {
+                    if (step.signature) emitSignatureHint(stepStartMs)
+                    else step.burst?.let { emitBurst(it, step.burstCount, stepStartMs, activeWindow) }
+                }
                 return
             }
             stepStartMs += step.durationMs
         }
         currentStep = null
         activePriority = AvatarPriority.IDLE
+    }
+
+    /** 天线脉冲由引擎绘制，外层仅在两端短闪一次，随真实天线关节移动。 */
+    private fun emitAntennaHint(startMs: Long, window: AvatarWindow) {
+        particles.removeAll { it.signature }
+        val burst = PixelStack.signatureBurst(speciesId)
+        for (side in -1..1 step 2) {
+            particles += OverflowParticle(
+                kind = burst, anchor = if (side < 0) "earL" else "earR", signature = true,
+                x = 0f, y = 0f, vx = 0f, vy = 0f, gravity = 0f, bornMs = startMs, lifeMs = 180L,
+                sizeDp = 7f, pixelScale = 1f, color = speciesAccentColor,
+            ).also { it.window = window }
+        }
+        trimParticles()
+    }
+
+    /** 招牌主效果由模型绘制。外层只在起势时给出一对短促提示，连击不叠加。 */
+    private fun emitSignatureHint(startMs: Long) {
+        if (activeAction == "antenna_signal") return emitAntennaHint(startMs, activeWindow)
+        particles.removeAll { it.signature }
+        val burst = PixelStack.signatureBurst(speciesId)
+        val cool = burst == "fire" && speciesId == "azure_dragon"
+        for (side in -1..1 step 2) {
+            val anchor = when {
+                activeAction == "laser_scan" || burst == "tear" -> if (side < 0) "eyeL" else "eyeR"
+                (burst == "fire" && speciesId != "phoenix") || burst == "bone" || burst == "note" -> "mouth"
+                burst == "claw" -> if (side < 0) "pawL" else "pawR"
+                burst == "bolt" && !floats(speciesId) -> "feet"
+                burst == "foxfire" || burst == "fire" -> "body"
+                else -> "head"
+            }
+            particles += OverflowParticle(
+                kind = if (cool) "spark" else burst, anchor = anchor, signature = true,
+                x = 0f, y = 0f, vx = side * 34f, vy = -28f, gravity = 32f,
+                bornMs = startMs, lifeMs = 440L, sizeDp = 7f, pixelScale = 1.35f,
+                color = if (cool) Color(0xFF52ECFF) else speciesAccentColor, tintOverride = cool,
+                spawnShiftX = side * 5f,
+            ).also { it.window = activeWindow }
+        }
+        trimParticles()
+    }
+
+    private fun trimParticles() {
+        if (particles.size > 80) particles.subList(0, particles.size - 80).clear()
     }
 
     /** 在某处追加少量从玩偶身体/特效溅出的同色 1×1 / 2×2 像素碎屑，强化「从像素里崩出来」的质感。 */
@@ -280,6 +347,10 @@ internal class AvatarDirector(val mind: CompanionMind = CompanionMind()) {
         window: AvatarWindow = AvatarWindow.DIRECT,
     ) {
         if (lastBasePhase?.let { !permitsEffects(it) } == true) return
+        if (kind == "bolt" && PixelStack.signatureAction(speciesId) == "antenna_signal") {
+            emitAntennaHint(nowMs, window)
+            return
+        }
         val first = particles.size
         val floating = floats(speciesId)
         val hand = if (supportsGrip(speciesId) || speciesId == "cube_knight") "pawR" else "body"
@@ -407,17 +478,6 @@ internal class AvatarDirector(val mind: CompanionMind = CompanionMind()) {
                         pixelScale = if (phoenix) 1.8f else 0.85f, tintOverride = cool,
                     )
                 }
-                if (speciesId == "dino") {
-                    for (side in intArrayOf(-1, 1)) {
-                        particles += OverflowParticle(
-                            kind = "dust", x = 0f, y = 0f,
-                            vx = side * (36f + rng.nextFloat() * 24f), vy = -12f - rng.nextFloat() * 14f,
-                            gravity = 56f, bornMs = nowMs, lifeMs = 680L,
-                            sizeDp = 9f, color = Color(0xFFD5D2C8),
-                            anchor = "feet", pixelScale = 2.6f, spawnShiftX = side * 8f,
-                        )
-                    }
-                }
             }
             "claw" -> {
                 // 从右爪挥出三道像素爪痕 + 橙黄火星碎屑
@@ -434,7 +494,7 @@ internal class AvatarDirector(val mind: CompanionMind = CompanionMind()) {
                 spawnPixelCrumbs(hand, 6, nowMs, -0.25f, 1.3f, 52f, 96f, clawCols, gravity = 65f)
             }
             "bolt" -> {
-                // 机器人从双眼发射像素闪电，机器兔从脚底弹跳放电
+                // 扫描动作从双眼发出闪电，起跳时电光从脚底散开。
                 val boltCols = listOf(Color(0xFF7CEBFF), Color(0xFFFFE56B), Color(0xFFFEFEFA))
                 val isEye = PixelStack.signatureAction(speciesId) == "laser_scan"
                 val origin = if (floating) "body" else "feet"
@@ -503,7 +563,7 @@ internal class AvatarDirector(val mind: CompanionMind = CompanionMind()) {
                 val anc = when (kind) {
                     "note" -> "mouth"
                     "confetti" -> "head"
-                    "heart" -> if (speciesId == "cat") "mouth" else "head"
+                    "heart" -> if (speciesId == "cat" || speciesId == "pet_cat") "mouth" else "head"
                     else -> "head"
                 }
                 repeat(count.coerceIn(1, 16)) { i ->
@@ -542,9 +602,7 @@ internal class AvatarDirector(val mind: CompanionMind = CompanionMind()) {
         }
         // 粒子寿命可长于片段本身，后续动作不可改变已发射粒子的适用范围。
         for (index in first until particles.size) particles[index].window = window
-        if (particles.size > 80) {
-            particles.subList(0, particles.size - 80).clear()
-        }
+        trimParticles()
     }
 
     /** 根据真实工具调用名映射到更丰富的运动/工作动作组合（不只敲键盘）。 */
@@ -615,8 +673,6 @@ internal class AvatarDirector(val mind: CompanionMind = CompanionMind()) {
             hadRecentError = false
             return
         }
-        val sig = PixelStack.signatureAction(speciesId)
-        val sigBurst = PixelStack.signatureBurst(speciesId)
         if (hadRecentError) {
             hadRecentError = false
             enqueue(listOf(AvatarReactionStep("confused", 1100L)), nowMs = nowMs, window = AvatarWindow.IDLE)
@@ -625,9 +681,10 @@ internal class AvatarDirector(val mind: CompanionMind = CompanionMind()) {
         val steps = if (mind.feeling(nowMs) == Feeling.TIRED) {
             listOf(AvatarReactionStep("nod", 900L), AvatarReactionStep("stretch", 1300L))
         } else if (turnDurationMs >= 12_000L) {
+            val skill = signatureStep()
             listOf(
-                AvatarReactionStep(sig, 1200L, burst = sigBurst, burstCount = 9),
-                AvatarReactionStep(if (bodyAction(speciesId, "celebrate") == sig) "dance" else "celebrate",
+                skill,
+                AvatarReactionStep(if (bodyAction(speciesId, "celebrate") == skill.action) "dance" else "celebrate",
                     1500L, burst = "confetti", burstCount = 12),
                 AvatarReactionStep("proud", 1100L),
             )
@@ -698,9 +755,7 @@ internal class AvatarDirector(val mind: CompanionMind = CompanionMind()) {
     /** 双击触发招牌动作，精力充足时可能追加一段不同的动作。 */
     fun onDoubleTap(nowMs: Long = SystemClock.uptimeMillis()) {
         touch(nowMs)
-        val sig = PixelStack.signatureAction(speciesId)
-        val sigBurst = PixelStack.signatureBurst(speciesId)
-        val sigStep = AvatarReactionStep(sig, PixelStack.clipDurationMs(sig), burst = sigBurst, burstCount = 9)
+        val sigStep = signatureStep()
         val followUps = listOf(
             AvatarReactionStep("cartwheel", 1250L, burst = "star", burstCount = 7),
             AvatarReactionStep("bounce", 1300L, burst = "dust", burstCount = 5),
@@ -715,7 +770,7 @@ internal class AvatarDirector(val mind: CompanionMind = CompanionMind()) {
         val steps = if (rested && rng.nextFloat() < 0.24f + traits.energy * 0.5f) {
             val second = followUps.distinctBy { bodyAction(speciesId, it.action) }.filter {
                 val action = bodyAction(speciesId, it.action)
-                action != sig && action != lastTrick
+                action != sigStep.action && action != lastTrick
             }.random(rng)
             lastTrick = bodyAction(speciesId, second.action)
             listOf(sigStep, second)
@@ -738,7 +793,7 @@ internal class AvatarDirector(val mind: CompanionMind = CompanionMind()) {
         lastShakeAction = action
         val burst = when (action) {
             "spin", "cartwheel" -> "dizzy"
-            "squat" -> "dust"
+            "squat" -> null
             else -> "star"
         }
         enqueue(
@@ -775,7 +830,7 @@ internal class AvatarDirector(val mind: CompanionMind = CompanionMind()) {
         val effects = permitsEffects(basePhase)
         val canceled = currentStep != null && (!effects || !activeWindow.allows(basePhase))
         if (canceled) cancelSequence()
-        if (!canceled && basePhase == lastBasePhase && nowMs - lastTickMs in 0L until 12L) return activeAction
+        if (!canceled && basePhase == lastBasePhase && nowMs - lastTickMs in 0L until 12L && !stepDue(nowMs)) return activeAction
         val dt = if (lastBasePhase == null) 0.04f else (nowMs - lastTickMs).coerceIn(0L, 120L) / 1000f
         lastTickMs = nowMs
         lastBasePhase = basePhase

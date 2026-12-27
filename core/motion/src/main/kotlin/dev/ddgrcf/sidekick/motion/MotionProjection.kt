@@ -23,8 +23,9 @@ internal val StackPose.sessionAmplitude: Float
 internal val StackPose.orbitSec: Float
     get() = if (orbitClock >= 0f) orbitClock else animSec * motionScale
 
-private fun StackPose.sessionMotion(): StackPose {
-    val scale = sessionAmplitude
+/** 只收小当前显示位置的动作，不改变共享时间线和动作进度。 */
+fun StackPose.scaledMotion(amplitude: Float): StackPose {
+    val scale = amplitude.coerceIn(0f, 1f)
     if (scale == 1f) return this
     val head = 0.42f + scale * 0.58f
     return copy(
@@ -36,13 +37,14 @@ private fun StackPose.sessionMotion(): StackPose {
         earLeft = earLeft * head, earRight = earRight * head, earLag = earLag * head,
         excitement = excitement * head, idleWeight = idleWeight * scale,
         blink = blink || mood == "stopped" || mood == "sleep_yawn",
-        motionScale = scale,
+        motionScale = motionScale * scale,
     )
 }
 
 internal fun StackPose.projectMotion(character: PixelCharacter, interaction: StackInteraction): StackPose {
-    val base = character.body.orient(this).sessionMotion()
-    val grip = interaction.clingPaws != 0
+    val oriented = character.body.orient(this)
+    val base = oriented.scaledMotion(oriented.sessionAmplitude)
+    val grip = interaction.clingPaws in 1..3
     if (interaction.tiltX == 0f && interaction.tiltY == 0f && interaction.depth == 0f &&
         interaction.driftX == 0f && interaction.driftY == 0f && interaction.catchReach == 0f &&
         !grip && interaction.physicsSquash == 1f && !interaction.physicsScared &&
@@ -53,8 +55,8 @@ internal fun StackPose.projectMotion(character: PixelCharacter, interaction: Sta
         tiltX = interaction.tiltX, tiltY = interaction.tiltY, depth = interaction.depth,
         driftX = interaction.driftX, driftY = interaction.driftY, catchReach = interaction.catchReach,
         clingPaws = interaction.clingPaws,
-        physicsScared = interaction.physicsScared,
-        physicsSquash = interaction.physicsSquash,
+        physicsScared = interaction.physicsScared && interaction.clingPaws != 4,
+        physicsSquash = if (interaction.clingPaws == 4) 1f else interaction.physicsSquash,
         physicsYawBoost = interaction.physicsYawBoost,
         physicsEarLag = interaction.physicsEarLag,
     )
@@ -76,7 +78,7 @@ internal fun StackPose.projectMotion(character: PixelCharacter, interaction: Sta
         gazeZ = base.gazeZ + force.gazeZ * (1f - abs(interaction.lookY).coerceAtMost(1f)),
         earLag = (base.earLag + force.earLag).coerceIn(-1f, 1f),
         earLeft = base.earLeft + force.earLeft, earRight = base.earRight + force.earRight,
-        pawL = paw(-1, base.pawL, force.pawL), pawR = paw(1, base.pawR, force.pawR),
+        gripping = grip, pawL = paw(-1, base.pawL, force.pawL), pawR = paw(1, base.pawR, force.pawR),
         pawIn = if (free) maxOf(base.pawIn, force.pawIn) else base.pawIn,
         neck = base.neck + if (free) force.neck else 0f,
         reach = if (grip) 0f else maxOf(base.reach, force.reach),

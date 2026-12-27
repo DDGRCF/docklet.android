@@ -126,7 +126,10 @@ internal fun AttachmentMenu(source: AttachmentSource) {
     }
     Box {
         IconButton({ show = true }) { Icon(Icons.Rounded.MoreVert, tr(R.string.docklet_more_file_actions)) }
-        DropdownMenu(expanded = show, onDismissRequest = { show = false }) {
+        DropdownMenu(
+            expanded = show, onDismissRequest = { show = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
             DropdownMenuItem(text = { Text(tr(R.string.docklet_save_as)) }, onClick = {
                 show = false
                 runCatching { create.launch(safeDisplayName(source.name)) }.onFailure { notify(tr(R.string.docklet_could_not_select_a_save_location)) }
@@ -155,6 +158,7 @@ internal fun AttachmentPreview(source: AttachmentSource, dismiss: () -> Unit) = 
             onDismiss = dismiss, fileActions = actions)
         PreviewKind.VIDEO -> VideoPlayerDialog(media, null, false, false, null, null, {}, dismiss, fileActions = actions)
         PreviewKind.AUDIO -> AlertDialog(
+            containerColor = MaterialTheme.colorScheme.surface,
             onDismissRequest = dismiss, confirmButton = { TextButton(dismiss) { Text(tr(R.string.docklet_close)) } },
             dismissButton = actions,
             text = { MediaPartCard(media, null, onAutoFetch = {}, onOpenImage = {}, onOpenVideo = {}) },

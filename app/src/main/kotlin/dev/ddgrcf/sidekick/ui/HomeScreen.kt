@@ -487,6 +487,7 @@ fun HomeContent(
 
     pendingDeleteTarget?.let { (target, paired) ->
         AlertDialog(
+            containerColor = MaterialTheme.colorScheme.surface,
             onDismissRequest = { pendingDeleteTarget = null },
             title = { Text(tr(R.string.docklet_delete_workstation_3)) },
             text = {
@@ -516,6 +517,7 @@ fun HomeContent(
 
     pendingUnpairTarget?.let { target ->
         AlertDialog(
+            containerColor = MaterialTheme.colorScheme.surface,
             onDismissRequest = { pendingUnpairTarget = null },
             title = { Text(tr(R.string.docklet_unpair_this_device_2)) },
             text = { Text(tr(R.string.docklet_this_will_clear_the_encrypted_pairing, target.name)) },

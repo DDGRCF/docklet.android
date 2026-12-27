@@ -1,0 +1,65 @@
+#!/bin/sh
+# 编译 Android JNI 适配库，输出目录符合 Gradle 的 jniLibs 布局。
+set -eu
+if [ "$#" -gt 1 ]; then
+    echo "用法 $0 [jniLibs 输出目录]" >&2
+    exit 2
+fi
+
+jni=$(CDPATH= cd "$(dirname "$0")" && pwd)
+renderer=$(CDPATH= cd "$jni/../../../../../avatar" && pwd)
+target=aarch64-linux-android
+lib=libdocklet_avatar.so
+build=${CARGO_TARGET_DIR:-"$jni/target"}
+case "$build" in
+    /*) ;;
+    *) build="$PWD/$build" ;;
+esac
+dest=${1:-"$build/jniLibs"}/arm64-v8a
+
+# 显式指定的工具链优先。SDK 并存多个版本时首选 r27d。
+linker=${CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER:-}
+if [ -z "$linker" ]; then
+    case "$(uname -s)" in
+        Linux) host=linux-x86_64 ;;
+        Darwin) host=darwin-x86_64 ;;
+        *) echo "请设置 CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER 指向 Android ARM64 Clang" >&2; exit 1 ;;
+    esac
+    compiler=toolchains/llvm/prebuilt/$host/bin/${target}26-clang
+    ndk=${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}
+    if [ -z "$ndk" ]; then
+        sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-"$HOME/Android/Sdk"}}
+        ndk=$sdk/ndk/27.3.13750724
+        if [ ! -x "$ndk/$compiler" ]; then
+            for candidate in "$sdk"/ndk/*; do
+                if [ -x "$candidate/$compiler" ]; then ndk=$candidate; fi
+            done
+        fi
+    fi
+    linker=$ndk/$compiler
+fi
+
+linker=$(command -v "$linker") || {
+    echo "找不到可执行的 Android ARM64 链接器，请安装 NDK r27d 或设置 ANDROID_NDK_HOME、ANDROID_NDK_ROOT、CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER" >&2
+    exit 1
+}
+case "$linker" in
+    /*) ;;
+    *) linker="$PWD/$linker" ;;
+esac
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$linker"
+
+# 从核心目录启动，让 Cargo 加载同一套串行、Clang 和 16 KiB 页面配置。
+(
+    cd "$renderer"
+    case "${DOCKLET_AVATAR_BACKEND:-cpu}" in
+        cpu) set -- ;;
+        vulkan) set -- --features vulkan ;;
+        *) echo "头像后端只接受 cpu 或 vulkan" >&2; exit 2 ;;
+    esac
+    sh ./guard cargo build --manifest-path "$jni/Cargo.toml" --lib --release \
+        --locked --offline --target "$target" --target-dir "$build" "$@"
+)
+mkdir -p "$dest"
+cp "$build/$target/release/$lib" "$dest/$lib"
+printf '%s\n' "$dest/$lib"

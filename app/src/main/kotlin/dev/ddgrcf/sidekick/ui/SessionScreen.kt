@@ -41,7 +41,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -167,6 +166,7 @@ internal fun HandoverFeedback(host: SnackbarHostState, takeReceipt: () -> Handov
     }
     detail?.let { prompt ->
         AlertDialog(
+            containerColor = MaterialTheme.colorScheme.surface,
             onDismissRequest = { detail = null },
             title = { Text(tr(R.string.docklet_actual_handoff_content)) },
             text = {
@@ -256,8 +256,7 @@ fun SessionScreen(
     val terminalFontId by vm.terminalFontId.collectAsStateWithLifecycle()
     val terminalFontSize by vm.terminalFontSize.collectAsStateWithLifecycle()
     val connState by vm.connectionState.collectAsStateWithLifecycle()
-    val messages by vm.messages.collectAsStateWithLifecycle()
-    val precomputedTurns by vm.turns.collectAsStateWithLifecycle()
+    val transcript by vm.transcript.collectAsStateWithLifecycle()
     val precomputedAttachments by vm.sessionAttachments.collectAsStateWithLifecycle()
     val isStreamingActive by vm.isStreamingActive.collectAsStateWithLifecycle()
     val screenLines by vm.screenLines.collectAsStateWithLifecycle()
@@ -276,7 +275,6 @@ fun SessionScreen(
     val handoverBusy by vm.handoverBusy.collectAsStateWithLifecycle()
     val btwState by vm.btwState.collectAsStateWithLifecycle()
     val syncingHistory by vm.syncingHistory.collectAsStateWithLifecycle()
-    val transcriptLoadState by vm.transcriptLoadState.collectAsStateWithLifecycle()
     val loadingOlder by vm.loadingOlder.collectAsStateWithLifecycle()
     val interactiveDialog by vm.interactiveDialog.collectAsStateWithLifecycle()
     val serverConfig by vm.sessionConfig.collectAsStateWithLifecycle()
@@ -358,11 +356,11 @@ fun SessionScreen(
         attachment = localAttachment(context, file, name, mime)
         if (attachment == null) vm.showToast(tr(R.string.docklet_file_unavailable_download_it_again))
     }
-    fun openWorkspaceAttachment(path: String) {
+    fun openWorkspaceAttachment(path: String, fromLink: Boolean = false) {
         val req = vm.workspaceDownload(path) ?: return
         val generation = ++openGeneration
         previewScope.launch {
-            val local = vm.downloads.openWorkspaceLink(req) ?: return@launch
+            val local = vm.downloads.openWorkspaceLink(req, fromLink) ?: return@launch
             if (generation == openGeneration && sessionOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                 attachment = AttachmentSource(local, req.name, req.mime)
             }
@@ -371,7 +369,7 @@ fun SessionScreen(
     val markdownLinkHandler = remember(workspaceContext?.cwd, fileBrowser.rootCwd, resumeCwd, notices, sessionOwner, context, sid) {
         MarkdownLinkHandler(
             workspaceCwd = workspaceContext?.cwd.orEmpty().ifBlank { fileBrowser.rootCwd }.ifBlank { resumeCwd },
-            onOpenWorkspaceFile = ::openWorkspaceAttachment,
+            onOpenWorkspaceFile = { openWorkspaceAttachment(it, fromLink = true) },
             onNotice = notices.show,
         )
     }
@@ -424,11 +422,14 @@ fun SessionScreen(
             connectionState = connState,
             liveActivity = liveActivity,
             avatarBridgeOnline = avatarBridgeOnline,
-            messages = messages,
-            precomputedTurns = precomputedTurns,
+            messages = transcript.messages,
+            initialReadingKey = remember(bridgeId, parentConversation) {
+                chatReadingKey(bridgeId, parentConversation)
+            },
+            precomputedTurns = transcript.turns,
             precomputedAttachments = precomputedAttachments,
             syncingHistory = syncingHistory,
-            transcriptLoadState = transcriptLoadState,
+            transcriptLoadState = transcript.loadState,
             loadingOlder = loadingOlder,
             onLoadOlder = vm::loadOlderMessages,
             onExpandTranscript = vm::expandTranscript,
@@ -756,6 +757,7 @@ fun SessionContent(
     onDismissFileDownloadError: (String) -> Unit = {},
     onOpenDownloadedFile: (String) -> Unit = {},
     onHandoverSession: (targetTool: String, targetSid: String?, note: String, includeContext: Boolean) -> Unit = { _, _, _, _ -> },
+    initialReadingKey: String? = null,
     precomputedTurns: List<ChatTurn>? = null,
     precomputedAttachments: List<SessionAttachmentEntry>? = null,
     streamingDraftFlow: StateFlow<StreamingMessageState>? = null,
@@ -783,7 +785,13 @@ fun SessionContent(
     var peekTrigger by rememberSaveable { mutableIntStateOf(0) }
     var confirmFork by remember(sessionId) { mutableStateOf(false) }
     var showOverflow by remember { mutableStateOf(false) }
-    var showAttachmentsSheet by rememberSaveable { mutableStateOf(false) }
+    var showAttachmentsSheet by rememberSaveable(sessionId) { mutableStateOf(false) }
+    var downloadTarget by rememberSaveable(sessionId) { mutableStateOf<String?>(null) }
+    fun openAttachments(downloadKey: String? = null) {
+        onExpandTranscript()
+        downloadTarget = downloadKey
+        showAttachmentsSheet = true
+    }
     var showHandoverSheet by rememberSaveable { mutableStateOf(false) }
     var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
     var maintenanceTarget by remember(sessionId) { mutableStateOf<String?>(null) }
@@ -828,7 +836,7 @@ fun SessionContent(
     val notices = LocalSessionNotices.current
     val snackbarHostState = notices?.host ?: remember { SnackbarHostState() }
     if (downloadNotices != null) {
-        DownloadNotifications(downloadNotices, snackbarHostState) { request ->
+        DownloadNotifications(downloadNotices, snackbarHostState, onViewDownload = ::openAttachments) { request ->
             pendingInsertSnippet = ((pendingInsertSnippet?.first ?: 0) + 1) to request
         }
     }
@@ -1108,7 +1116,7 @@ fun SessionContent(
     Scaffold(
         containerColor = if (useImmersiveTerminal) TerminalCanvasBg else MaterialTheme.colorScheme.background,
         snackbarHost = {
-            if (notices == null || notices.windows.isEmpty()) SnackbarHost(snackbarHostState)
+            if (notices == null || notices.windows.isEmpty()) SessionSnackbarHost(snackbarHostState)
         },
         topBar = {
             SearchBarTransition(searching) { isSearching ->
@@ -1165,7 +1173,7 @@ fun SessionContent(
                     { searching = true; onExpandTranscript() }
                 } else null,
                 onOpenAttachments = if (structuredHistory) {
-                    { onExpandTranscript(); showAttachmentsSheet = true }
+                    { openAttachments() }
                 } else {
                     null
                 },
@@ -1524,6 +1532,7 @@ fun SessionContent(
                     onMediaSavedToPublic = onMediaSavedToPublic,
                     onCancelWorkspaceDownload = onCancelWorkspaceDownload,
                     scrollToBottomSignal = jumpToLatest,
+                    initialReadingKey = initialReadingKey,
                     precomputedTurns = turns,
                     searchTarget = searchTarget,
                     jumpToAttachmentRequest = jumpToAttachmentRequest,
@@ -1717,6 +1726,7 @@ fun SessionContent(
 
     if (confirmFork && onFork != null) {
         androidx.compose.material3.AlertDialog(
+            containerColor = MaterialTheme.colorScheme.surface,
             onDismissRequest = { confirmFork = false },
             title = { Text(tr(R.string.docklet_create_conversation_branch)) },
             text = { Text(if (isRunning) tr(R.string.docklet_wait_for_this_turn_to_finish) else tr(R.string.docklet_the_new_branch_inherits_the_current)) },
@@ -1847,6 +1857,8 @@ fun SessionContent(
     if (showAttachmentsSheet) {
         SessionAttachmentsSheet(
             attachments = sessionAttachments,
+            initialDownloadKey = downloadTarget,
+            onDownloadLocated = { downloadTarget = null },
             fetchedMediaPaths = fetchedMediaPaths,
             onLocate = { entry ->
                 showAttachmentsSheet = false

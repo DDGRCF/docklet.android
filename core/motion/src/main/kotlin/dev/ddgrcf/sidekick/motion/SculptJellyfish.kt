@@ -38,39 +38,28 @@ internal class SculptJellyfish(private val c: Canvas, ch: PixelCharacter, privat
         mix(sky, blue, 0.5f), blue, blue, blue, violet, pink, sky)
     private val form = ch.form
     private val t = pose.animSec
-    private val scene = pose.scene
-    private val swim = if (scene?.action == SceneAction.SWIM) scene.intensity else 0f
-    private val dive = if (scene?.action == SceneAction.DIVE) scene.intensity else 0f
-    private val current = (scene?.seconds ?: 0f) * 1.52f
-    private val phase = t * 4.25f + (swim + dive) * 0.36f * sin(current)
-    private val steering = (scene?.turnBank ?: 0f) * (1f - pose.rest)
-    private val lag = (scene?.turnLag ?: 0f) * (1f - pose.rest)
-    private val drift = swim * sin(current)
-    private val plunge = dive * (0.75f + 0.25f * sin(current))
-    private val reach = maxOf(pose.depth, pose.reach)
-    private val recoil = maxOf(-pose.depth, pose.compress)
-    private val effort = pose.motionScale * (pose.resting(1f, 0.21f) + 0.3f * pose.excitement - 0.2f * pose.focus) +
-        (0.55f * swim + 0.26f * dive) * (1f - pose.rest)
-    private val squeeze = (pulse(phase) - 0.5f) * effort + 0.43f * (reach + recoil) + 0.48f * plunge
-    private val radius = 44f + 10f * form.strength - 9f * squeeze
-    private val rise = -8f - 12f * (pulse(phase - 0.86f) - 0.5f) * effort - 7f * pose.airborne + 5f * recoil + 11f * plunge
-    private val lean = pose.balanceX * 0.15f + pose.neck * 0.5f + 0.22f * drift + 0.12f * steering
-    private val depth = pose.depth * 16f + 9f * swim * cos(current) - 16f * plunge
+    private val rig = c.jellyfish.rig
+    private val squeeze get() = rig[82]
+    private val radius get() = rig[83]
+    private val rise get() = rig[84]
+    private val lean get() = rig[85]
+    private val depth get() = rig[86]
 
     class Scratch {
+        val rig by lazy(LazyThreadSafetyMode.NONE) {
+            FloatArray(930).also {
+                radial.copyInto(it, 32)
+                lateral.copyInto(it, 56)
+                it[80] = radii.last()
+                it[81] = heights.last()
+            }
+        }
         val prevRing = Array(SIDES) { Vec3() }
         val nextRing = Array(SIDES) { Vec3() }
         val rim = Array(SIDES) { Vec3() }
         val xs = FloatArray(SAMPLES)
         val ys = FloatArray(SAMPLES)
         val zs = FloatArray(SAMPLES)
-        val phase = FloatArray(SAMPLES)
-        val delay = FloatArray(SAMPLES)
-        val trail = FloatArray(SAMPLES)
-        val spread = FloatArray(SAMPLES)
-        val curl = FloatArray(SAMPLES)
-        val bendX = FloatArray(SAMPLES)
-        val bendZ = FloatArray(SAMPLES)
         val shimmer = FloatArray(radii.size)
         val frontFaces = BooleanArray(radii.size * SIDES)
     }
@@ -82,21 +71,26 @@ internal class SculptJellyfish(private val c: Canvas, ch: PixelCharacter, privat
     private val ys = c.jellyfish.ys
     private val zs = c.jellyfish.zs
 
-    // 弯曲相位使收缩快、回弹慢；周期首尾的位置和速度连续。
-    private fun pulse(a: Float) = 0.5f - 0.5f * cos(a + 0.68f * (1f - cos(a)))
-
     private fun surface(p: Vec3, i: Int, j: Int) {
+        if (i == radii.lastIndex) {
+            val edge = rim[j]
+            p.set(edge.x, edge.y, edge.z)
+            return
+        }
         val r = radii[i] * radius
-        val drop = if (i == radii.lastIndex && j % 2 == 0) 3.5f else 0f
-        val y = heights[i] * (1f + squeeze * 0.21f) + drop
+        val y = heights[i] * (1f + squeeze * 0.21f)
         p.set(r * radial[j] - y * lean, rise + y + r * radial[j] * lean, depth + r * lateral[j])
     }
 
     fun draw() {
         for (i in 1..radii.lastIndex) c.jellyfish.shimmer[i] = 0.08f * sin(t * 2f - i * 0.6f)
-        for (j in rim.indices) surface(rim[j], radii.lastIndex, j)
+        rig.curvePose(pose, form)
+        NativeRig.solve(32, rig)
+        for (j in rim.indices) {
+            val at = 90 + j * 3
+            rim[j].set(rig[at], rig[at + 1], rig[at + 2])
+        }
         shell(front = false)
-        prepareTendrils()
         for (j in rim.indices step 2) tendril(j, oral = false)
         for (j in 0 until SIDES step 6) tendril(j, oral = true)
         star()
@@ -192,53 +186,14 @@ internal class SculptJellyfish(private val c: Canvas, ch: PixelCharacter, privat
         }
     }
 
-    /** 每帧按离伞缘的距离计算一次延迟与水流。各触须的波形、提拉仍单独计算。 */
-    private fun prepareTendrils() {
-        val flow = c.jellyfish
-        for (i in along.indices) {
-            val u = along[i]
-            val a = phase - u * 4.1f
-            val delayed = (pulse(a) - 0.5f) * effort
-            flow.phase[i] = a
-            flow.delay[i] = delayed
-            flow.trail[i] = u * u * (pose.earLag + steering * 0.68f + u * lag * 0.54f)
-            flow.spread[i] = radius * (0.93f - u * (0.20f + 0.37f * delayed + 0.26f * reach - 0.12f * recoil))
-            val bend = current - u * 1.8f
-            flow.curl[i] = plunge * u * u
-            flow.bendX[i] = 15f * u * swim * sin(bend)
-            flow.bendZ[i] = 9f * u * swim * cos(bend)
-        }
-    }
-
     private fun tendril(j: Int, oral: Boolean) {
-        val root = rim[j]
         val long = j % 6 == 0
         val side = radial[j]
-        val lift = if (side < 0f) pose.pawL else pose.pawR
-        val length = when {
-            oral -> 55f
-            long -> 84f
-            j % 4 == 0 -> 73f
-            else -> 63f
-        } - 11f * pose.rest + (if (long) 3f else 12f) * form.softness
-        val reachX = if (oral) 0f else side * lift * 3.2f
-        val flow = c.jellyfish
-        for (i in xs.indices) {
-            val u = along[i]
-            val a = flow.phase[i]
-            val delayed = flow.delay[i]
-            val trail = flow.trail[i]
-            val spread = if (oral) 10f else flow.spread[i]
-            val wave = sin(a + j * 0.54f) * (if (oral) 9f else 14f) * effort
-            val vertical = cos(a + j)
-            // 伞先受力，口腕和触须沿长度依次转向，末梢在下潜时向外回卷。
-            val curl = flow.curl[i]
-            xs[i] = side * spread + u * (wave + reachX + 8f * pose.stride) - 19f * trail +
-                (root.x - side * radius * 0.93f) * (1f - u) - flow.bendX[i] + side * curl * 16f
-            ys[i] = root.y - 3f + u * (length + delayed * 9f - lift * 4.8f) + 4f * u * vertical - 27f * curl
-            zs[i] = depth * (1f - u) + lateral[j] * spread + u * (vertical * 8f + 16f * reach) +
-                lateral[j] * curl * 16f - flow.bendZ[i]
-        }
+        val strandIndex = if (oral) 12 + j / 6 else j / 2
+        val at = 162 + strandIndex * SAMPLES * 3
+        rig.copyInto(xs, 0, at, at + SAMPLES)
+        rig.copyInto(ys, 0, at + SAMPLES, at + 2 * SAMPLES)
+        rig.copyInto(zs, 0, at + 2 * SAMPLES, at + 3 * SAMPLES)
         val color = if (oral) pink else if (j % 4 == 0) violet else blue
         strand(oral, color, if (long) violet else pink)
         if (!oral && long) {
@@ -301,9 +256,9 @@ internal class SculptJellyfish(private val c: Canvas, ch: PixelCharacter, privat
     }
 
     private fun star() {
-        val x = 24f * lean + pose.gazeX * 3f
-        val y = rise - 22f - 3f * pose.gazeZ
-        val z = depth + 10f
+        val x = rig[87]
+        val y = rig[88]
+        val z = rig[89]
         c.anchors.face(c, x, y, z, 8f)
         c.anchors.place(c, "body", lean * 22f, rise - 22f, depth)
         // 水母没有眼睑，休息时由星核收拢、光晕变暗传达睡意。
@@ -325,6 +280,8 @@ internal class SculptJellyfish(private val c: Canvas, ch: PixelCharacter, privat
                 c.line(ex, ey, ez, dx, dy, z, 0.39f, 0.71f, WHITE_ARGB, sky, flat = true)
             }
         }
-        c.solidOval(x, y, z, 4.6f, 4.6f, r * 0.88f, WHITE_ARGB, flat = true)
+        // 内星随六角外壳一起收缩，始终在近侧伞膜之前绘制以保留透光层次。
+        c.facet(c.detail, x, y, z + r * 0.71f, r * 0.42f, r * 0.42f, r * 0.19f,
+            mix(sky, WHITE_ARGB, 0.55f), WHITE_ARGB, rotZ = t * 0.36f)
     }
 }

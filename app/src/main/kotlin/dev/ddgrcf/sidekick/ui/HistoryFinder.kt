@@ -102,7 +102,10 @@ internal fun HistoryMenu(
             trailingIcon = { Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(16.dp)) },
             label = { Text(label, Modifier.widthIn(max = 132.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) },
         )
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, modifier = Modifier.heightIn(max = 360.dp)) {
+        DropdownMenu(
+            expanded = expanded, onDismissRequest = { expanded = false }, modifier = Modifier.heightIn(max = 360.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
             for ((key, text) in choices) {
                 DropdownMenuItem(
                     text = { Text(text, maxLines = 2, overflow = TextOverflow.Ellipsis) },

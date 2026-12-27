@@ -1,5 +1,10 @@
 package dev.ddgrcf.sidekick
 
+import dev.ddgrcf.sidekick.motion.AvatarMargins
+import dev.ddgrcf.sidekick.motion.StackPose
+import dev.ddgrcf.sidekick.motion.scaledMotion
+import dev.ddgrcf.sidekick.ui.CompactMotionScale
+import dev.ddgrcf.sidekick.ui.projectShift
 import dev.ddgrcf.sidekick.ui.AvatarPhysicsOutput
 import dev.ddgrcf.sidekick.ui.AvatarPhysicsState
 import dev.ddgrcf.sidekick.ui.sessionOffset
@@ -14,6 +19,28 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AvatarInertiaTest {
+    @Test fun compactProgressLimitsActionsAndInertiaWithoutChangingTheSessionPose() {
+        val original = StackPose(mood = "working", bobY = -4f, shakeX = 2f, animSec = 12f)
+        val small = original.scaledMotion(CompactMotionScale)
+        assertEquals(-1f, small.bobY, 0f)
+        assertEquals(.5f, small.shakeX, 0f)
+        assertEquals("working", small.mood)
+        assertEquals(original.animSec, small.animSec, 0f)
+        assertEquals(-4f, original.bobY, 0f)
+        val margins = AvatarMargins(left = .2f, top = .08f, right = .04f, bottom = .12f)
+        for (sign in listOf(-1f, 1f)) {
+            val grip = AvatarPhysicsOutput(state = AvatarPhysicsState.CLINGING,
+                offsetXdp = 9f * sign, offsetYdp = 5f * sign)
+            val shift = GravitySample().sessionOffset(grip)
+            val session = margins.projectShift(shift, compact = false)
+            val compact = margins.projectShift(shift, compact = true)
+            assertEquals(margins.horizontal(shift.x.value / 44f), session.x, 0f)
+            assertEquals(session.x / 4, compact.x, 0f)
+            assertEquals(session.y / 4, compact.y, 0f)
+            assertTrue(abs(compact.x * 24) < 1f && abs(compact.y * 24) < 1f)
+        }
+    }
+
     @Test fun sessionBodyFollowsTiltAndBrakingWithoutRequiringGroundContact() {
         val filter = GravityFilter()
         filter.onGravityOrAccel(0f, 9.81f, 0f, false, 0L)

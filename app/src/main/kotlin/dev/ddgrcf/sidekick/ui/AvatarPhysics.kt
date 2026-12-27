@@ -37,13 +37,7 @@ internal data class AvatarPhysicsOutput(
     val earLagBoost: Float = 0f,
 )
 
-/**
- * 2D 重力物理体 + 扒边抓握 + 真实单摆晃荡 + 翻正落地缓冲（纯 Kotlin 可单测）。
- * - 轻倾 (<22°)：大幅歪身找平衡，重心明显滑向低侧
- * - 大倾 (22°-62°)：突破摩擦往低侧滑出、张开双爪、蹭出像素尘土
- * - 倒置 / 猛倾 (>62°)：失重飞出 → 啪地扒住顶栏/侧边围栏 → 绕爪子单摆晃荡 → 挣扎蹬腿冒汗
- * - 翻正：松手噗通落回原位 → 压扁缓冲 + 砸出双侧尘土
- */
+/** 轻倾时转移重心，大倾时滑向低侧，倒置时抓边摆动。翻正后由骨架按落地压缩量缓冲。 */
 internal class AvatarPhysics(private val lean: Float = 1f, private val tempo: Float = 1f) {
     var state: AvatarPhysicsState = AvatarPhysicsState.GROUNDED
         private set
@@ -57,7 +51,6 @@ internal class AvatarPhysics(private val lean: Float = 1f, private val tempo: Fl
     private var swingAngle = 0f
     private var swingVel = 0f
     private var struggleTime = 0f
-    private var lastDustMs = 0L
     private var lastStruggleMs = 0L
     private var landImpact = 0f
     private var lastStepMs = 0L
@@ -72,10 +65,8 @@ internal class AvatarPhysics(private val lean: Float = 1f, private val tempo: Fl
         jerkX: Float,
         jerkY: Float,
         nowMs: Long,
-        onSlideDust: () -> Unit = {},
         onClingStart: () -> Unit = {},
         onStruggle: () -> Unit = {},
-        onLand: () -> Unit = {},
     ): AvatarPhysicsOutput {
         val dt = tempo * (if (lastStepMs == 0L) 0.032f else (nowMs - lastStepMs).coerceIn(4L, 64L) / 1000f)
         lastStepMs = nowMs
@@ -125,11 +116,6 @@ internal class AvatarPhysics(private val lean: Float = 1f, private val tempo: Fl
                     val targetSwing = (gravityX * 0.48f * lean).coerceIn(-0.52f, 0.52f)
                     swingVel += ((targetSwing - swingAngle) * 30f - swingVel * 5.5f + jerkX * 2.4f) * dt
                     swingAngle = (swingAngle + swingVel * dt).coerceIn(-0.56f, 0.56f)
-
-                    if (nowMs - lastDustMs >= 320L && (abs(vx) > 5f || absGx > 0.45f)) {
-                        lastDustMs = nowMs
-                        onSlideDust()
-                    }
                 }
             }
             AvatarPhysicsState.CLINGING -> {
@@ -201,7 +187,6 @@ internal class AvatarPhysics(private val lean: Float = 1f, private val tempo: Fl
                     ox = 0f; oy = 0f; vx = 0f; vy = 0f
                     state = AvatarPhysicsState.GROUNDED
                     landImpact = 1f
-                    onLand()
                 }
             }
         }

@@ -474,12 +474,16 @@
     <string name="docklet_download_unsaved_items">Download unsaved items (%1$s)</string>
     <string name="docklet_downloaded">Downloaded</string>
     <string name="docklet_downloading">Downloading</string>
+    <string name="docklet_downloading_file">Downloading %1$s</string>
+    <string name="docklet_already_downloading">Already downloading</string>
     <string name="docklet_downloading_2">Downloading…</string>
     <string name="docklet_downloading_3">Downloading</string>
     <string name="docklet_downloading_engine">Downloading engine…</string>
     <string name="docklet_downloading_video">Downloading video…</string>
     <string name="docklet_downloading_video_2">Downloading video %1$s%%</string>
     <string name="docklet_downloads">Downloads</string>
+    <string name="docklet_download_batch_actions">Manage downloads</string>
+    <string name="docklet_downloads_this_session_only">This session only</string>
     <string name="docklet_drag_onto_another_session_or_project">Drag onto another session or project</string>
     <string name="docklet_drag_sideways_out_of_the_project">Drag sideways out of the project or into another project</string>
     <string name="docklet_drag_to_reorder_projects">Drag to reorder projects</string>

@@ -41,31 +41,17 @@ internal object SculptCreatures {
         val t = pose.animSec
         val segs = path.joints
         val thick = path.thickness
-        val speed = path.speed
         val roar = pose.surprisedMouth || pose.fxMark == "fire"
-        val reach = maxOf(pose.depth, pose.reach)
-        val recoil = maxOf(-pose.depth, pose.compress)
-        val drive = reach - recoil
-        val wave = t * speed * 4.6f
-        val scene = pose.scene
-        val cruise = if (scene?.action == SceneAction.GLIDE) scene.intensity else 0f
-        val bank = if (scene?.action == SceneAction.BANK) scene.intensity else 0f
         val spine = c.dragon
-        spine.solve(c, path, pose)
+        spine.solve(c, path, pose, ch.form)
         val pts = spine.points
-        val look = spine.look
-        val turnIn = spine.turnIn
-        // 从头颈向尾端传递腹向。切线只读取同一帧已经约束好长度的关节。
-        val down = Vec3(0f, 1f, 0f)
-        val forward = Vec3()
-        val frames = Array(segs) { i ->
-            val a = pts[maxOf(i - 1, 0)]
-            val d = pts[minOf(i + 1, segs - 1)]
-            forward.set(a.x - d.x, a.y - d.y, a.z - d.z)
-            val b = Basis3.transport(pts[i], forward, down)
-            down.set(b.dx, b.dy, b.dz)
-            b
-        }
+        val rig = spine.rig
+        val cruise = rig[4]
+        val bank = rig[5]
+        val wave = rig[44]
+        val reach = rig[45]
+        val recoil = rig[46]
+        val frames = Array(segs) { spine.frame(it) }
 
         // 戏珠龙珠（太极/盘龙时位于路径中心发光）
         if (path == DragonFlight.FROST || path == DragonFlight.EMBER) {
@@ -162,14 +148,11 @@ internal object SculptCreatures {
 
             if (i == 5 || i == 14) for (side in -1..1 step 2) {
                 val front = i == 5
-                val lift = if (!front) 0f else if (side < 0) pose.pawL else pose.pawR
-                val paddle = sin(wave - i * 0.37f + side) * pose.resting(3f, 0.6f)
-                val extend = if (front) 17f * drive + 1.9f * lift else -4f * drive
-                val elbow = -7f + 0.45f * extend
-                val tuck = cruise + bank * 0.5f + side * turnIn * 0.5f
-                val wrist = -13f + extend + paddle + side * pose.stride * 5f - 5f * tuck
-                val y = r + 9f - lift * 2f - 3f * pose.rest - 4f * tuck
-                val z = side * (r + 7f + lift + reach * 4f)
+                val at = (if (front) 396 else 404) + if (side < 0) 0 else 4
+                val elbow = rig[at]
+                val wrist = rig[at + 1]
+                val y = rig[at + 2]
+                val z = rig[at + 3]
                 c.localLine(b, 0f, r * 0.38f, side * r * 0.65f, elbow, y - 5f, z * 0.8f, r * 0.36f, r * 0.27f, body)
                 c.localLine(b, elbow, y - 5f, z * 0.8f, wrist, y, z, r * 0.27f, r * 0.21f, hi)
                 c.localSph(b, wrist, y, z, r * 0.28f, body)
@@ -182,8 +165,14 @@ internal object SculptCreatures {
                     c.localLine(b, knuckle, y + 2.6f, z + spread, knuckle + 1.6f, y + 6.4f,
                         z + spread * 1.08f, 1.45f, 0.23f, horn, WHITE_ARGB)
                 }
-                if (front) c.anchors.place(c, if (side < 0) "pawL" else "pawR",
-                    b.wx(wrist, y, z), b.wy(wrist, y, z), b.wz(wrist, y, z))
+                if (front || pose.slipPhase != 0f) {
+                    val anchor = if (front) {
+                        if (side < 0) "pawL" else "pawR"
+                    } else {
+                        if (side < 0) "footL" else "footR"
+                    }
+                    c.anchors.place(c, anchor, b.wx(wrist, y, z), b.wy(wrist, y, z), b.wz(wrist, y, z))
+                }
             }
         }
 
@@ -191,14 +180,11 @@ internal object SculptCreatures {
         val tl = segs - 1
         val tb = frames[tl]
         c.localSph(tb, 0f, 0f, 0f, 5.2f * thick, body)
-        val tailB = Basis3(tb.ox, tb.oy, tb.oz, -tb.fx, -tb.fy, -tb.fz, tb.dx, tb.dy, tb.dz, -tb.rx, -tb.ry, -tb.rz, 1f)
         for (k in -2..2) {
-            val sway = sin(t * speed * 5.2f + k * 0.8f) * 5.5f
-            val length = 24f - abs(k) * 4f + form.softness * (12f - 2f * abs(k))
-            val fan = k * (6.5f + form.softness * 3.4f)
-            val tx = tailB.wx(length, sway * 0.5f, fan)
-            val ty = tailB.wy(length, sway * 0.5f, fan)
-            val tz = tailB.wz(length, sway * 0.5f, fan)
+            val at = 412 + (k + 2) * 3
+            val tx = rig[at]
+            val ty = rig[at + 1]
+            val tz = rig[at + 2]
             c.featherBlade(
                 pts[tl].x, pts[tl].y, pts[tl].z, tx, ty, tz,
                 width = 4.6f - abs(k) * 0.6f + form.softness * 2.1f,
@@ -208,8 +194,7 @@ internal object SculptCreatures {
             )
         }
 
-        val headB = Basis3.fromForward(pts[0], look, sc = 0.96f * thick,
-            bankRad = 0.16f * pose.balanceX + 0.05f * sin(wave) + 0.18f * turnIn)
+        val headB = spine.head(path)
         DragonHead.draw(c, ch, headB, path, roar, pose)
         with(headB) {
             fun mark(name: String, x: Float, y: Float, z: Float) =
@@ -284,24 +269,15 @@ internal object SculptCreatures {
     // -------------------------------------------------------------------------
     // 5. 九尾灵狐（完全重塑：优雅狐姿 + 真实三层错相 9 条丰盈火尖狐尾 + 绕体狐火）
     // -------------------------------------------------------------------------
-    private val tailFan = arrayOf(
-        // 尾尖位置、外弧偏移、毛束宽度。低处一对朝镜头前卷。
-        floatArrayOf(72f, 40f, 23f, 5f, 20f, 12f),
-        floatArrayOf(84f, 4f, -7f, 8f, 5f, 13f),
-        floatArrayOf(73f, -37f, -20f, 8f, -8f, 13f),
-        floatArrayOf(43f, -66f, -30f, 12f, -12f, 13f),
-        floatArrayOf(0f, -77f, -40f, 0f, -4f, 14f),
-    )
-
     /** 股骨从髋部向前折到膝，胫骨折回跗关节，脚掌前伸着地。 */
-    private fun Canvas.foxHaunch(ch: PixelCharacter, pose: StackPose, breath: Float, s: Int) {
+    private fun Canvas.foxHaunch(ch: PixelCharacter, at: Int, breath: Float, s: Int) {
         val fur = ch.paletteArgb[1]
         val dark = mix(fur, ch.paletteArgb[4], 0.64f)
         val light = mix(fur, ch.paletteArgb[9], 0.68f)
-        val x = s * (19.2f + ch.form.strength * 1.8f)
-        val step = -s * pose.stride * 5f
-        val lift = max(0f, -s * pose.stepLift) * 6f
-        val knee = 9f + step * 0.56f
+        val x = furTail[at]
+        val step = furTail[at + 1]
+        val lift = furTail[at + 2]
+        val knee = furTail[at + 3]
         var prev = FurRing(x * 0.6f, 29f + breath, -0.6f, 0f, 0f, dark)
         fun section(i: Int, cx: Float, y: Float, z: Float, w: Float, d: Float, color: Int) {
             val next = FurRing(cx, y, z, w, d, color, light)
@@ -340,23 +316,18 @@ internal object SculptCreatures {
         val peach = ch.paletteArgb[9]
         val glow = ch.eyeArgb
         val t = pose.animSec
-        val breath = sin(t * 2.4f) * 2.2f
+        val rig = c.furTail
+        rig.curvePose(pose, ch.form)
+        NativeRig.solve(33, rig)
+        val breath = rig[32]
         val flare = ch.form.crest * (5f + ch.form.bond * 3f)
         val end = if (flare > 0f) Vec3() else null
-        for (k in tailFan.indices.reversed()) {
-            val spec = tailFan[k]
-            // 上方的长尾收势最晚。低处的卷尾靠近前爪，减小扫动范围。
-            val trail = pose.figurineTrail * (0.38f + k * 0.14f)
+        for (k in 4 downTo 0) {
             for (s in -1..1 step 2) {
                 if (k == 4 && s < 0) continue
-                val phase = k * 1.4f + s * 0.65f
-                val spread = pose.resting(1f, 0.66f) * (1f + ch.form.reach * 0.095f)
-                val tx = s * spec[0] * spread + sin(t * 2.1f + phase) * 5f * pose.motionScale + pose.earLag * 3f
-                val ty = pose.resting(spec[1], spec[1] * 0.41f + 31f) - ch.form.reach * (5f + k)
+                val index = k * 2 + if (k == 4 || s < 0) 0 else 1
                 val base = mix(body, peach, k * 0.105f)
-                SculptFur.tail(c, pose, s * 4f, 40f, -7f, tx, ty, spec[2],
-                    s * spec[3], spec[4], spec[5] * (1f + ch.form.softness * 0.22f), base, crimson, phase,
-                    trail, end = end)
+                SculptFur.foxTail(c, index, base, crimson, end)
                 if (end != null) {
                     c.glowSph(end.x, end.y, end.z, flare * 1.8f, crimson, 0.44f)
                     c.featherBlade(end.x, end.y + 3f, end.z, end.x + s * flare * 0.58f, end.y - flare * 1.7f,
@@ -365,10 +336,11 @@ internal object SculptCreatures {
             }
         }
         SculptFur.body(c, ch, pose, breath * 0.5f)
-        val bellX = pose.balanceX * 5f + sin(t * 2.8f) - pose.figurineTrail * 6f
-        val bellY = 21f + breath * 0.6f
+        val bellX = rig[33]
+        val bellY = rig[34]
         for (s in -1..1 step 2) {
-            c.foxHaunch(ch, pose, breath * 0.5f, s)
+            val at = if (s < 0) 37 else 46
+            c.foxHaunch(ch, at, breath * 0.5f, s)
             // 领毛沿胸骨向外展开，上层短绒覆盖根部，长毫随胸廓起伏。
             for (i in 0..5) {
                 val u = i / 5f
@@ -381,16 +353,11 @@ internal object SculptCreatures {
                     s * u, 0f, 1f, 3.5f, peach, WHITE_ARGB, 11 + i)
             }
             c.line(s * 15f, 14f + breath, 19f, bellX, bellY, 30f, 2.1f, 1.7f, crimson)
-            val stride = s * pose.stride
-            // 双爪一起伸展时留足支撑，只有前扑、腾空才允许一起举高。
-            val shared = min(pose.pawL, pose.pawR) * pose.idleWeight * (1f - abs(pose.depth))
-            val paw = (if (s < 0) pose.pawL else pose.pawR) - shared * if (s < 0) 1f else 0.62f
-            val lift = paw * 3.7f + max(0f, s * pose.stepLift) * 8f
-            val x = s * 13f - pose.balanceX * 3f
-            val y = 59f - lift
-            val z = 26f + stride * 7f + pose.reach * 8f
-            val wristY = y - 4f
-            val wristZ = z - 2f
+            val x = rig[at + 4]
+            val y = rig[at + 5]
+            val z = rig[at + 6]
+            val wristY = rig[at + 7]
+            val wristZ = rig[at + 8]
             c.line(s * 12f, 26f, 18f, x, wristY, wristZ, 6.2f, 3.6f, body, peach)
             c.solidOval(x, wristY, wristZ, 4.3f, 2.2f, 4.6f, crimson)
             c.solidOval(x, wristY - 1f, wristZ, 4.36f, 0.91f, 4.9f, GOLD_ARGB)
@@ -405,17 +372,18 @@ internal object SculptCreatures {
             solidOval(bellX, bellY + 11.7f, 31.3f, 1.21f, 1.63f, 1.4f, glow)
         }
 
-        val turn = pose.neck.coerceIn(-0.4f, 0.4f)
+        val turn = rig[35]
         c.turnHead(turn)
-        val hy = -11f + breath * 0.8f + pose.rest * 4f
+        val hy = rig[36]
         val eye = hy + 1f
         c.anchors.face(c, 0f, eye, 35f, 10.5f, 0f, hy + 11f, 44f)
-        SculptFur.face(c, ch, hy, scale = 0.64f, z = 15f)
+        // 加宽面颊时让颅骨向后生长，保留眼窝和口鼻所在的正面深度。
+        SculptFur.face(c, ch, hy, scale = 0.68f, z = 13.7f)
         SculptFur.ears(c, ch, FigurineDynamics.NINE_TAIL_FOX, pose, hy)
         c.line(0f, hy + 6f, 30f, 0f, hy + 10f, 42f, 8f, 4f, body, CREAM_ARGB)
         c.solidOval(0f, hy + 9f, 46f, 3.1f, 2.24f, 2.4f, PUPIL_DARK_ARGB, flat = true)
         c.line(0f, hy + 9.5f, 46f, 0f, hy + 12.8f, 44f, 1.8f, 0.4f, OUTLINE_ARGB)
-        c.jewel(0f, hy - 9f, 36f, 4.2f, 6.8f, crimson)
+        c.facet(c.detail, 0f, hy - 9f, 36f, 4.2f, 6.8f, 2.45f, crimson, mix(peach, WHITE_ARGB, 0.48f))
         c.sph(-1f, hy + 8f, 48.5f, 0.76f, WHITE_ARGB, flat = true)
         for (s in -1..1 step 2) {
             for (i in 0..4) {
@@ -440,7 +408,7 @@ internal object SculptCreatures {
             } else {
                 val socket = Basis3(x, eye, 35f, 0.9f, -s * 0.19f, -0.39f * s,
                     0.175f * s, 0.98f, -0.078f, 0.4f * s, 0f, 0.9165f)
-                c.creatureEye(socket, 6.2f, 4.65f - lift * 0.5f, glow, pose.gazeX, -pose.gazeZ, 0.322f)
+                c.creatureEye(socket, 6.55f, 5.25f - lift * 0.5f, glow, pose.gazeX, -pose.gazeZ, 0.43f)
                 c.localLine(socket, 3.8f * s, -2f, 0.5f, 7.8f * s, -4.1f, -1.1f,
                     1.98f, 0.25f, OUTLINE_ARGB)
             }

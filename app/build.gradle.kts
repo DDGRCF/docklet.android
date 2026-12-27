@@ -1,4 +1,6 @@
 import java.util.Properties
+import javax.inject.Inject
+import org.gradle.process.ExecOperations
 
 plugins {
     alias(libs.plugins.android.application)
@@ -11,6 +13,9 @@ plugins {
 // Formal APK replaces the original OMS installation. Lab requires -PomsOfficial=false.
 val official = providers.gradleProperty("omsOfficial").map { it.toBooleanStrict() }.orElse(true).get()
 val callbackScheme = if (official) "sidekick" else "oms-rust-lab"
+
+val selectedAvatarBackend = rootProject.providers.gradleProperty("avatarBackend")
+    .orElse(rootProject.providers.environmentVariable("DOCKLET_AVATAR_BACKEND")).orElse("cpu")
 
 android {
     namespace = "dev.ddgrcf.sidekick"
@@ -28,9 +33,13 @@ android {
         require(handoff.isEmpty() || handoff.matches(Regex("[a-f0-9]{64}")))
         buildConfigField("String", "HANDOFF_SHA256", "\"$handoff\"")
         buildConfigField("boolean", "OFFICIAL", official.toString())
+        buildConfigField("boolean", "AVATAR_VULKAN", (selectedAvatarBackend.get() == "vulkan").toString())
         if (!official) versionNameSuffix = "-rust-v3"
         minSdk = 26
         targetSdk = 37
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
         versionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 96
         versionName = providers.gradleProperty("versionName").orNull ?: "0.3.80"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -102,9 +111,6 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            ndk {
-                abiFilters += listOf("arm64-v8a")
-            }
             signingConfig = signingConfigs.getByName(if (official) "officialRelease" else "rustRelease")
         }
     }
@@ -191,8 +197,66 @@ dependencies {
     testImplementation(libs.kotlin.test)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.robolectric)
+    testImplementation("org.robolectric:sandbox:${libs.versions.robolectric.get()}")
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.compose.ui.test.junit4)
+}
+
+// 仅合并 JNI 库的变体需要 Cargo。目标目录由各变体独占，避免混入另一个变体的产物。
+abstract class BuildAvatarRust : DefaultTask() {
+    @get:InputFile abstract val script: RegularFileProperty
+    @get:Input abstract val avatarBackend: Property<String>
+    @get:Input abstract val sdkHome: Property<String>
+    @get:Internal abstract val renderer: DirectoryProperty
+    @get:OutputDirectory abstract val jniLibs: DirectoryProperty
+    @get:Inject abstract val execOperations: ExecOperations
+
+    @TaskAction
+    fun compile() {
+        execOperations.exec {
+            workingDir(renderer.get().asFile)
+            environment("DOCKLET_AVATAR_BACKEND", avatarBackend.get())
+            environment("CARGO_TARGET_DIR", temporaryDir.absolutePath)
+            environment("ANDROID_HOME", sdkHome.get())
+            commandLine("sh", script.get().asFile.absolutePath, jniLibs.get().asFile.absolutePath)
+        }
+        val library = jniLibs.file("arm64-v8a/libdocklet_avatar.so").get().asFile
+        check(library.isFile) { "未生成头像引擎 ARM64 库 $library" }
+    }
+}
+
+val avatarDir = rootProject.file("../avatar")
+val avatarJni = file("src/main/rust")
+check(listOf("Cargo.toml", "Cargo.lock", "src/lib.rs", "guard", ".cargo/config.toml").all { avatarDir.resolve(it).isFile }) {
+    "Rust 头像引擎不完整，请在 Docklet 主仓运行 git submodule update --init -- avatar。引擎目录为 $avatarDir"
+}
+check(listOf("Cargo.toml", "Cargo.lock", "src/lib.rs", "build-android").all { avatarJni.resolve(it).isFile }) {
+    "Android 缺少 Rust JNI 适配库或构建脚本，目录 $avatarJni"
+}
+val avatarSdk = providers.environmentVariable("ANDROID_HOME")
+    .orElse(androidComponents.sdkComponents.sdkDirectory.map { it.asFile.absolutePath })
+androidComponents.onVariants { variant ->
+    val variantName = variant.name.replaceFirstChar { it.uppercaseChar() }
+    val buildRust = tasks.register<BuildAvatarRust>("build${variantName}AvatarRust") {
+        script.set(avatarJni.resolve("build-android"))
+        renderer.set(avatarDir)
+        sdkHome.set(avatarSdk)
+        avatarBackend.set(selectedAvatarBackend)
+        mustRunAfter(rootProject.tasks.named("buildAvatarHost"))
+        for (crate in listOf(avatarDir, avatarJni)) {
+            inputs.files(fileTree(crate) {
+                include("Cargo.toml", "Cargo.lock", "build.rs", "src/**", "rust-toolchain*", "guard", ".cargo/config*")
+            }).withPathSensitivity(PathSensitivity.RELATIVE)
+        }
+        for (name in listOf("ANDROID_NDK_HOME", "ANDROID_NDK_ROOT", "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER")) {
+            inputs.property(name, providers.environmentVariable(name).orElse(""))
+        }
+    }
+    checkNotNull(variant.sources.jniLibs).addGeneratedSourceDirectory(buildRust, BuildAvatarRust::jniLibs)
+    // 定向回归会替换 test 源目录，测试环境配置需要独立于选中的测试类。
+    variant.hostTests.values.forEach { test ->
+        checkNotNull(test.sources.java).addStaticSourceDirectory("src/test/robolectric")
+    }
 }
 
 // Only the production build uses an optional native split. Local debug builds stay self-contained.

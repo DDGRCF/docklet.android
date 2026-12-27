@@ -70,7 +70,7 @@ class BalanceReactionTest {
         assertEquals(0f, travel.depth, 0.001f)
         fun pose(slot: Int, depth: Float, grip: Int = 0) = PixelStack.sessionProjection(
             PixelStack.character(slot), StackPose(), StackInteraction(depth = depth, clingPaws = grip))
-        for (slot in listOf(3, 5, 15, 18)) {
+        for (slot in listOf(0, 1, 3, 5, 15, 18)) {
             val first = pose(slot, -0.18f)
             val second = pose(slot, -0.54f)
             assertTrue(first.stepLift > 0.5f && second.stepLift < -0.5f)
@@ -78,7 +78,7 @@ class BalanceReactionTest {
             assertEquals(0f, pose(slot, -0.72f).stepLift, 0.001f)
             assertEquals(0f, pose(slot, -0.18f, 1).stepLift)
         }
-        for (slot in listOf(1, 9, 10, 11, 12, 13, 14, 17, 25)) {
+        for (slot in listOf(9, 10, 11, 12, 13, 14, 17, 25)) {
             val moved = pose(slot, -0.18f)
             assertEquals(0f, moved.airborne)
             assertEquals(0f, moved.stepLift)
@@ -139,7 +139,7 @@ class BalanceReactionTest {
     @Test fun earsCanBeGrabbedOnAllFurModelsAndReturnToRest() {
         val preview = ModelPreview()
         val pose = StackPose()
-        for (slot in listOf(2, 3, 5, 6, 7, 8, 16)) {
+        for (slot in listOf(0, 1, 2, 3, 5, 6, 7, 8, 16)) {
             val actor = PixelStack.character(slot)
             val before = preview.render(actor, pose, ModelView.DEFAULT).copyOf()
             assertTrue(ModelPreview.hasJoints(actor.id))

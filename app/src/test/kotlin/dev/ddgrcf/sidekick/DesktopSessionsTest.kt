@@ -152,6 +152,46 @@ class DesktopSessionsTest {
         terminal.assertIsDisplayed()
     }
 
+    @Test fun desktopResultsAndPositionOutliveDetailAndTabChanges() {
+        val candidates = List(24) { index ->
+            DesktopCandidate(token = "item-$index", entry = entry.copy(title = "项目 $index"), mode = "view")
+        }
+        render("view", scan = { DesktopSessionsResponse(candidates = candidates) })
+        ui.onNodeWithText("桌面会话").performClick()
+        val search = ui.onNode(hasSetTextAction())
+        search.performTextInput("example")
+        ui.onNodeWithTag("desktop_candidates").performScrollToIndex(12)
+        val row = ui.onNodeWithText("项目 12")
+        val position = row.assertIsDisplayed().getUnclippedBoundsInRoot()
+        row.performClick()
+        ui.onNodeWithTag("desktop_detail_back").performClick()
+        assertEquals(position, row.getUnclippedBoundsInRoot())
+        row.performClick()
+        ui.onNodeWithText("新建会话").performClick()
+        ui.onNodeWithText("桌面会话").performClick()
+        ui.onNodeWithTag("desktop_detail_back").assertDoesNotExist()
+        search.assertTextContains("example")
+        assertEquals(position, row.getUnclippedBoundsInRoot())
+        ui.runOnIdle { assertEquals(listOf("scan"), calls) }
+    }
+
+    @Test fun refreshKeepsResultsVisibleUntilReplacementArrives() {
+        val refreshed = kotlinx.coroutines.CompletableDeferred<DesktopSessionsResponse>()
+        val row = DesktopCandidate(token = "selected", entry = entry, mode = "view")
+        render("view", scan = {
+            if (calls.size == 1) DesktopSessionsResponse(candidates = listOf(row)) else refreshed.await()
+        })
+        ui.onNodeWithText("桌面会话").performClick()
+        ui.onNodeWithText("桌面项目").assertIsDisplayed()
+        ui.onNode(hasContentDescription("刷新") and hasAnyAncestor(hasTestTag("session_pages"))).performClick()
+        ui.onNodeWithText("桌面项目").assertIsDisplayed().assertIsNotEnabled()
+        ui.runOnIdle {
+            assertEquals(listOf("scan", "scan"), calls)
+            refreshed.complete(DesktopSessionsResponse(candidates = listOf(row.copy(entry = entry.copy(title = "新项目")))))
+        }
+        ui.onNodeWithText("新项目").assertIsDisplayed().assertIsEnabled()
+    }
+
     @Test fun previewIsReadOnlyAndScanIsExplicit() {
         render("attach")
         ui.onNodeWithText("桌面会话").performClick()

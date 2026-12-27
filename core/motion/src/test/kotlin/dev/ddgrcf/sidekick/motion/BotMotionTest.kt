@@ -30,11 +30,11 @@ class BotMotionTest {
 
     @Test fun pixelStackCharactersRenderCrispFrames() {
         assertEquals(384, PixelStack.RESOLUTION)
-        assertEquals(36, PixelStack.characters.size)
+        assertEquals(RoomModels.slots.size, PixelStack.characters.size)
         assertEquals(5, PixelStack.defaultSlot("pi"))      // cat
         assertEquals(4, PixelStack.defaultSlot("codex"))   // robot
         assertEquals(3, PixelStack.defaultSlot("claude"))  // lion
-        assertEquals(1, PixelStack.defaultSlot("agy"))     // dragon
+        assertEquals(1, PixelStack.defaultSlot("agy"))     // capybara
         assertEquals(1, PixelStack.defaultSlot("antigravity"))
         val out = IntArray(PixelStack.RESOLUTION * PixelStack.RESOLUTION)
         val mask = BooleanArray(PixelStack.RESOLUTION * PixelStack.RESOLUTION)
@@ -85,7 +85,7 @@ class BotMotionTest {
         val enterStart = PixelStack.pose("idle", 0, interaction = StackInteraction(enterProgress = 0f))
         assertTrue(kotlin.math.abs(enterStart.yaw) > 2.5f)
 
-        // 45 个入口（44 个通用动作 + 1 个专属招牌入口）及 9 种独立物种招牌动作全部可安全渲染
+        // 通用动作与专属招牌入口都应能安全渲染。
         assertEquals(45, PixelStack.actions.size)
         for (act in PixelStack.actions) {
             assertEquals(act, PixelStack.resolveAction(act))
@@ -104,7 +104,7 @@ class BotMotionTest {
             assertTrue(out.count { it != 0 } > 3800, "${ch.id}:$sig rendered too few pixels")
         }
         assertEquals(9, sigActions.size)
-        // 纯神兽批次（9..17）全部可安全渲染并有专属动作与特效
+        // 神兽、机甲、方头与精灵均有可渲染的招牌动作与特效。
         for (ch in PixelStack.characters.drop(9)) {
             val sig = PixelStack.signatureAction(ch.id)
             val burst = PixelStack.signatureBurst(ch.id)
@@ -133,7 +133,7 @@ class BotMotionTest {
             assertTrue(rows.isNotEmpty())
         }
         val anchors = AvatarAnchors()
-        for (id in listOf("bunny", "dragon", "robot", "dino")) {
+        for (id in listOf("bunny", "capybara", "robot", "panda")) {
             PixelStack.render(PixelStack.characters.first { it.id == id }, StackPose(), out, null, anchors)
             assertTrue(anchors.y("head") < anchors.y("mouth"), id)
             assertTrue(anchors.x("eyeL") < anchors.x("eyeR"), id)

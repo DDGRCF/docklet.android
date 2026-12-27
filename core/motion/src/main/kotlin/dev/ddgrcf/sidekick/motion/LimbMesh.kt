@@ -82,42 +82,48 @@ internal class LimbMesh {
     }
 }
 
-internal fun Canvas.hindFoot(
-    model: FigurineDynamics, side: Int, hx: Float, hy: Float,
-    x: Float, y: Float, z: Float, color: Int,
-) {
+/** 用同一条连续截面从髋下过渡到足跟、脚背和掌底，足尖略向外分开。 */
+internal fun Canvas.hindFoot(model: FigurineDynamics, side: Int, leg: RigChain, ch: PixelCharacter) {
+    val hx = leg.rootX; val hy = leg.rootY
+    val x = leg.x; val y = leg.y; val z = leg.z
     val rabbit = model == BUNNY
     val field = limb.mesh
-    val wide = when (model) { LION, TIGER -> 10.8f; FOX -> 8.6f; BUNNY -> 9.3f; else -> 9.6f }
+    val wide = when (model) { PANDA, LION, TIGER -> 10.8f; FOX -> 8.6f; BUNNY -> 9.3f; else -> 9.6f }
     val reach = if (rabbit) 16.8f else 10.6f
-    val root = mix(color, OUTLINE_ARGB, if (rabbit) 0.15f else 0.08f)
-    val toe = mix(color, WHITE_ARGB, if (model == FOX) 0.09f else 0.22f)
-    val mx = hx + limb.midX
-    val my = hy + limb.midY
-    val mz = limb.midZ
+    val color = ch.pawArgb
+    val coat = when (model) {
+        PANDA -> color
+        BUNNY -> mix(WHITE_ARGB, ch.paletteArgb[2], 0.19f)
+        else -> ch.paletteArgb[1]
+    }
+    val ankle = mix(coat, color, 0.54f)
+    val sole = mix(color, OUTLINE_ARGB, 0.18f)
+    val toe = mix(color, WHITE_ARGB, if (model == FOX || model == PANDA) 0.09f else 0.15f)
+    val sideToe = mix(color, sole, 0.32f)
+    // 膝前缘随骨点伸出。深蹲时限制这圈皮面的高度，避免穿过足背截面。
+    val rise = (y - hy).coerceAtLeast(0f)
+    val fold = leg.midY.coerceIn(hy + rise * 0.19f, hy + rise * 0.56f)
+    fun ring(cx: Float, cy: Float, cz: Float, w: Float, d: Float, shade: Int, fur: Boolean = false) {
+        field.section(this, cx, cy, cz, 0f, 1f, 0f, w * wide, d, shade, fur)
+    }
     field.start()
-    field.section(this, hx, hy - 6f, 0f, 0f, 1f, 0f, 0f, 0f, root)
-    field.section(this, hx + side * 3.8f, hy, 0f, mx - hx, my - hy + 5f, mz,
-        wide * if (rabbit) 1.4f else 1.12f, wide, root)
-    field.section(this, mx, my, mz, x - hx, y - hy, z, wide * 0.87f, wide * 0.92f, color, true)
-    field.section(this, x, y, z, x - mx, y - my, z - mz, 5.3f, 6.2f, color)
-    field.section(this, x, y + 2f, z, 0f, 1f, 0f, 0f, 0f, color)
-    // 从脚跟到脚趾逐渐压扁，延长后足但保持支撑面高度。
-    field.start()
-    field.section(this, x, y - 0.7f, z - reach, 0f, 0f, 1f, 0f, 0f, root)
-    field.section(this, x, y, z - reach * 0.67f, 0f, 0f, 1f, wide * 0.72f, 5.8f, root)
-    field.section(this, x, y - 0.9f, z, 0f, 0f, 1f, wide, 7.7f, color, true)
-    field.section(this, x + side * 0.6f, y, z + reach * 0.62f, 0f, 0f, 1f, wide * 0.97f, 6.8f, toe)
-    field.section(this, x + side, y + 1f, z + reach, 0f, 0f, 1f, wide * 0.7f, 5.1f, toe)
-    field.section(this, x + side, y + 1f, z + reach + 2f, 0f, 0f, 1f, 0f, 0f, color)
+    ring(hx * 0.84f, hy - 8f, leg.rootZ, 0f, 0f, coat)
+    ring(hx + side * 0.8f, hy - 1.2f, leg.rootZ, if (rabbit) 1.26f else 1.12f, wide * 1.19f, coat)
+    ring(leg.midX, fold, leg.midZ * 0.72f + z * 0.12f, 0.95f, wide, coat, true)
+    ring(x, y - rise * 0.26f, z + (leg.midZ - z) * 0.31f, 0.8f, wide * 0.82f, ankle)
+    ring(x + side * 0.3f, y - rise * 0.11f, z + reach * 0.1f, 0.91f, reach * 0.81f, color, true)
+    ring(x + side * 0.5f, y + 1.2f, z + reach * 0.2f, 1f, reach * 0.99f, color)
+    ring(x + side * 0.6f, y + 4.6f, z + reach * 0.2f, 0.92f, reach * 0.95f, sideToe)
+    ring(x + side * 0.6f, y + 6.5f, z + reach * 0.2f, 0.69f, reach * 0.76f, sole)
+    ring(x + side * 0.6f, y + 6.7f, z + reach * 0.2f, 0f, 0f, sole)
     for (i in -1..1) {
         val px = x + side + i * wide * 0.52f
         val pz = z + reach - 0.8f - abs(i) * 1.21f
-        solidOval(px, y + 1.14f, pz, wide * 0.41f, 4.65f, 4.9f, toe)
+        solidOval(px, y + 1.14f, pz, wide * 0.41f, 4.65f, 4.9f, if (i == 0) toe else sideToe)
         if (i != 0) {
             val groove = mix(toe, OUTLINE_ARGB, 0.36f)
             val xx = px - i * wide * 0.21f
-            line(xx, y - 3.91f, pz - 2f, xx, y, pz + 4.41f, 0.28f, 0.52f, groove)
+            line(xx, y - 3.91f, pz - 2f, xx, y, pz + 4.41f, 0.28f, 0.52f, sideToe, groove)
         }
     }
 }
@@ -128,7 +134,7 @@ internal fun Canvas.forePaw(
     coat: Int, tip: Int, stripe: Int,
 ) {
     val field = limb.mesh
-    val wide = when (model) { BUNNY -> 6.2f; FOX -> 6.75f; TIGER, LION -> 8.54f; else -> 7.4f }
+    val wide = when (model) { BUNNY -> 6.2f; FOX -> 6.75f; TIGER, LION, PANDA -> 8.54f; else -> 7.4f }
     val high = mix(coat, tip, 0.46f)
     val dx = x - ex; val dy = y - ey; val dz = z - ez
     val ax = ex - sx; val ay = ey - sy; val az = ez - 4f
@@ -156,12 +162,13 @@ internal fun Canvas.forePaw(
     // 抬手时掌心转向前，静立时收在指腹下方。
     val palm = raised * 1.5f
     val color = mix(tip, WHITE_ARGB, if (model == FOX) 0.05f else 0.25f)
+    val sideToe = mix(color, OUTLINE_ARGB, 0.075f)
     solidOval(x, y + 1.2f, z + 1f, wide * 1.12f, wide * 1.08f, wide * 0.96f, tip)
     for (i in -1..1) {
         val px = x + i * wide * 0.58f
         val py = y + wide * (0.75f - palm * 0.83f) - abs(i) * (1.02f - raised * 2f)
         val pz = z + wide * (0.63f + raised * 0.22f) - abs(i) * 0.94f
-        solidOval(px, py, pz, wide * 0.45f, wide * 0.56f, wide * 0.56f, color)
+        solidOval(px, py, pz, wide * 0.45f, wide * 0.56f, wide * 0.56f, if (i == 0) color else sideToe)
         if (raised > 0.01f && model != BUNNY) {
             solidOval(px, py + 0.9f, pz + wide * 0.53f, 1.46f * raised, 1.67f * raised,
                 0.6f * raised, pads)

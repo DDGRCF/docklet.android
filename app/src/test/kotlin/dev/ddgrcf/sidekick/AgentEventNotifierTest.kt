@@ -56,6 +56,68 @@ class AgentEventNotifierTest {
     }
 
     @Test
+    fun groupOwnershipMutesBothCompletionPathsUntilDetached() {
+        val registry = LiveSessionActivityRegistry()
+        val key = "b:s"
+        val idle = Session(id = "s", activity = SessionActivity.SESSION_ACTIVITY_IDLE, group_managed = true)
+        for (text in listOf("NO_REPLY", "NO_REPLY_END", "已核对", "")) {
+            registry.onConfigUpdatedRich(key, true, groupManaged = true)
+            val update = registry.onSessionUpdatedRich(key, idle.copy(last_reply_preview = text))
+            assertTrue(update.turnCompleted)
+            assertFalse(update.notifyCompletion)
+            assertEquals(SessionActivityState.IDLE, registry.liveActivities.value[key]?.state)
+            assertFalse(registry.onConfigUpdatedRich(key, false, groupManaged = true).notifyCompletion)
+        }
+        registry.onConfigUpdatedRich(key, true, groupManaged = true)
+        assertFalse(registry.onConfigUpdatedRich(key, false, groupManaged = true).notifyCompletion)
+        assertFalse(registry.onSessionUpdatedRich(key, idle).notifyCompletion)
+
+        // 解除最后一个群关联后继续复用同一订阅，不追发以前的结束事件。
+        assertFalse(registry.onConfigUpdatedRich(key, false, groupManaged = false).notifyCompletion)
+        registry.onConfigUpdated(key, true)
+        assertTrue(registry.onSessionUpdatedRich(key, idle.copy(
+            group_managed = false, last_reply_preview = "讨论 NO_REPLY 的含义",
+        )).notifyCompletion)
+        assertFalse(registry.onConfigUpdatedRich(key, false).notifyCompletion)
+        registry.onConfigUpdated(key, true)
+        assertTrue(registry.onConfigUpdatedRich(key, false).notifyCompletion)
+    }
+
+    @Test
+    fun groupOwnershipHidesIndividualWorkButPreservesRequestsAndOtherBridges() {
+        val registry = LiveSessionActivityRegistry()
+        val key = "b:s"
+        val member = Session(
+            id = "s", tool = "pi", live = true, group_managed = true,
+            activity = SessionActivity.SESSION_ACTIVITY_WORKING,
+        )
+        registry.seedFromSessions("b", listOf(member))
+        assertTrue(registry.suppressOfflineAlert(key, "pi", "turn_completed"))
+        assertFalse(registry.suppressOfflineAlert(key, "codex", "turn_completed"))
+        assertFalse(registry.suppressOfflineAlert(key, "pi", "approval"))
+        assertFalse(registry.suppressOfflineAlert(key, "pi", "question"))
+        registry.onConfigUpdated("other:s", true)
+        assertEquals("other:s", registry.liveWorkSummary().primarySession?.key)
+        assertEquals(1, registry.liveWorkSummary().workingCount)
+        assertEquals(SessionActivityState.WORKING, registry.liveActivities.value[key]?.state)
+        val approval = RuntimeRequest(request_id = "r", kind = RuntimeRequestKind.RUNTIME_REQUEST_KIND_APPROVAL)
+        registry.onRuntimeRequest(key, approval)
+        assertEquals(1, registry.liveWorkSummary().approvalCount)
+        registry.onRuntimeRequest(key, approval.copy(resolved = true))
+        val question = RuntimeRequest(request_id = "q", kind = RuntimeRequestKind.RUNTIME_REQUEST_KIND_USER_INPUT)
+        registry.onRuntimeRequest(key, question)
+        assertEquals(1, registry.liveWorkSummary().inputCount)
+        registry.onRuntimeRequest(key, question.copy(resolved = true))
+        val error = registry.onSessionUpdatedRich(key, member.copy(activity = SessionActivity.SESSION_ACTIVITY_ERROR))
+        assertTrue(error.enteredError)
+        assertFalse(error.notifyError)
+        assertEquals(0, registry.liveWorkSummary().errorCount)
+        registry.onSessionUpdatedRich(key, member.copy(group_managed = false))
+        assertFalse(registry.suppressOfflineAlert(key, "pi", "turn_completed"))
+        assertEquals(2, registry.liveWorkSummary().workingCount)
+    }
+
+    @Test
     fun offlinePreferencesAndWorkLockFollowState() {
         val prefs = SecretPrefs(notifyTurnSilent = true, notifyApprovals = false)
         assertEquals(SidekickApp.CHANNEL_AGENT_TURN_SILENT, prefs.offlineChannel("turn_completed"))

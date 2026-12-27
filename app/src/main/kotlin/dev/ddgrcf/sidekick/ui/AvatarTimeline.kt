@@ -3,7 +3,6 @@ package dev.ddgrcf.sidekick.ui
 import dev.ddgrcf.sidekick.motion.CompanionMotion
 import dev.ddgrcf.sidekick.motion.MotionContext
 import dev.ddgrcf.sidekick.motion.PixelCharacter
-import dev.ddgrcf.sidekick.motion.PixelStack
 import dev.ddgrcf.sidekick.motion.StackInteraction
 import dev.ddgrcf.sidekick.motion.StackPose
 
@@ -35,12 +34,15 @@ internal class AvatarTimeline(private val owner: AgentAvatarController) {
         val director = owner.director
         if (actorId != actor.id) {
             actorId = actor.id
+            director.speciesId = actor.id
             engine = CompanionMotion(actor.id, owner.motionSeed xor actor.id.hashCode(), owner.birthMs)
             owner.response.reset()
             last = null
         }
         last?.let {
-            if (now < at || (now - at < 12 && phase == base && revision == owner.wakeTick && listening == sensorEnabled)) return it
+            // 跨页面可复用同一帧，跨过片段末尾时须及时切到下一段。
+            if (now < at || (now - at < 12 && phase == base && revision == owner.wakeTick &&
+                listening == sensorEnabled && !director.stepDue(now))) return it
         }
         if (listening && !sensorEnabled) owner.response.reset()
         listening = sensorEnabled
@@ -72,19 +74,11 @@ internal class AvatarTimeline(private val owner: AgentAvatarController) {
         val director = owner.director
         return owner.physics.step(
             g.gravityX, g.gravityY, g.tiltX, g.jerkX, g.jerkY, now,
-            onSlideDust = { director.emitBurst("dust", 3, now) },
             onClingStart = {
                 director.emitBurst("exclaim", 1, now)
                 director.emitBurst("sweat", 1, now)
             },
             onStruggle = { director.emitBurst("sweat", 1, now) },
-            onLand = {
-                director.emitBurst("dust", 5, now)
-                director.enqueue(
-                    listOf(AvatarReactionStep("bow", PixelStack.clipDurationMs("bow"))),
-                    priority = AvatarPriority.EVENT - 1, nowMs = now,
-                )
-            },
         )
     }
 }

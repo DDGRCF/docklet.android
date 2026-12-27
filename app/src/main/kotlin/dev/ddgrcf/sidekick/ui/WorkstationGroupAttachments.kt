@@ -92,7 +92,10 @@ internal class WorkstationGroupAttachments(
             IconButton({ open = true }, enabled = enabled && !selecting && items.size < 6) {
                 Icon(Icons.Rounded.Add, tr(R.string.docklet_add_attachment))
             }
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenu(
+                expanded = open, onDismissRequest = { open = false },
+                containerColor = MaterialTheme.colorScheme.surface,
+            ) {
                 MediaKind.entries.forEach { kind ->
                     DropdownMenuItem(text = { Text(kind.label) }, leadingIcon = { Icon(kind.icon, null) }, onClick = {
                         open = false

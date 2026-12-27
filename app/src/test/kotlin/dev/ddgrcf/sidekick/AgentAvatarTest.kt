@@ -69,7 +69,7 @@ class AgentAvatarTest {
         assertEquals(1f, controller.sample(controller.birthMs).enterProgress, 0f)
         assertFalse(controller.director.hasParticles())
         assertTrue(supportsGrip("cat"))
-        for (id in listOf("dragon", "azure_dragon", "koi_fish", "head_kitty", "cube_core")) {
+        for (id in listOf("azure_dragon", "koi_fish", "head_kitty", "cube_core")) {
             assertFalse(supportsGrip(id))
         }
         for (origin in listOf(0.12f, 0.5f, 0.88f)) {
@@ -84,21 +84,28 @@ class AgentAvatarTest {
 
     @Test fun feedbackMatchesTheBodyAndTheEvent() {
         val dir = dev.ddgrcf.sidekick.ui.AvatarDirector()
-        dir.speciesId = "dragon"
+        dir.speciesId = "azure_dragon"
         dir.onTurnFinished(900L, nowMs = 10000L)
-        assertFalse(dir.particles.any { it.kind == "fire" })
+        assertFalse(dir.particles.any { it.kind == "fire" || it.kind == "spark" })
         for (id in listOf("koi_fish", "head_bot", "azure_dragon", "star_jellyfish", "cube_core")) {
             dir.speciesId = id
             dir.particles.clear()
             dir.emitBurst("dust")
             assertTrue(dir.particles.all { it.anchor == "body" })
         }
-        for (id in listOf("head_bot", "cube_bot", "storm_dragon", "robot", "head_dev")) {
+        for (id in listOf("storm_dragon", "head_dev")) {
             dir.speciesId = id
             dir.particles.clear()
             dir.emitBurst("bolt")
             assertTrue(dir.particles.any { it.anchor == "eyeL" })
             assertTrue(dir.particles.any { it.anchor == "eyeR" })
+        }
+        for (id in listOf("head_bot", "cube_bot", "robot", "pet_robot")) {
+            dir.speciesId = id
+            dir.particles.clear()
+            dir.emitBurst("bolt")
+            assertEquals(setOf("earL", "earR"), dir.particles.map { it.anchor }.toSet())
+            assertTrue(dir.particles.all { it.kind == "spark" })
         }
     }
 
@@ -114,9 +121,9 @@ class AgentAvatarTest {
         val one = AvatarSession("pi", "conv-1", "sid-1").key
         val two = AvatarSession("pi", "conv-2", "sid-2").key
         // 只给 conv-1 设置，同工具的 conv-2 和其他工作站都不受影响。
-        storeA.save(one, AgentIdentity(tool = "pi", portrait = 7, name = "小狐狸", bio = "专属头像"))
+        storeA.save(one, AgentIdentity(tool = "pi", portrait = 7, name = "小兔子", bio = "专属头像"))
         assertEquals(7, storeA.getOrNull(one, "pi")?.portrait)
-        assertEquals("小狐狸", storeA.getOrNull(one, "pi")?.name)
+        assertEquals("小兔子", storeA.getOrNull(one, "pi")?.name)
         assertNull(storeA.getOrNull(two, "pi"))
         assertNull(AgentIdentities(context, "bridge-b").getOrNull(one, "pi"))
 
@@ -148,11 +155,11 @@ class AgentAvatarTest {
         val bound = AvatarSession("codex", "conv-new", "sid-temp")
         val binding = AvatarBinding()
         binding.attach(sessionStore, pending)
-        sessionStore.save(pending.key, AgentIdentity("codex", 4, "机甲"))
+        sessionStore.save(pending.key, AgentIdentity("codex", 4, "机器人"))
         assertNull(listStore.getOrNull(bound.key, "codex"))
         binding.attach(sessionStore, bound)
         assertEquals(4, listStore.getOrNull(bound.key, "codex")?.portrait)
-        sessionStore.save(bound.key, AgentIdentity("codex", 1, "神龙"))
+        sessionStore.save(bound.key, AgentIdentity("codex", 1, "卡皮巴拉"))
         assertEquals(1, listStore.getOrNull(bound.key, "codex")?.portrait)
         assertNull(listStore.getOrNull(pending.key, "codex"))
         sessionStore.clear(bound.key)
@@ -220,9 +227,7 @@ class AgentAvatarTest {
 
     @Test fun avatarPhysicsHandlesSlideClingSwingAndLanding() {
         val physics = dev.ddgrcf.sidekick.ui.AvatarPhysics()
-        var dusts = 0
         var clings = 0
-        var lands = 0
         var t = 1_000L
 
         // 1. 轻倾 -> 保持 GROUNDED 且重心温和右移（收紧不跑偏）
@@ -233,17 +238,17 @@ class AgentAvatarTest {
         assertEquals(dev.ddgrcf.sidekick.ui.AvatarPhysicsState.GROUNDED, physics.state)
         assertTrue("light tilt should shift gently: ${physics.lastOutput.offsetXdp}", physics.lastOutput.offsetXdp in 1.0f..7.5f)
 
-        // 2. 大倾 -> SLIDING 滑出并触发摩擦尘土（限幅在 ±11dp 内）
+        // 2. 大倾时滑向低侧，张开双爪。
         repeat(30) {
             t += 32L
             physics.step(
                 gravityX = 0.62f, gravityY = 0.78f, tiltX = 0.62f, jerkX = 1.0f, jerkY = 0f, nowMs = t,
-                onSlideDust = { dusts++ },
             )
         }
         assertEquals(dev.ddgrcf.sidekick.ui.AvatarPhysicsState.SLIDING, physics.state)
         assertTrue("sliding should move visibly yet stay bounded: ${physics.lastOutput.offsetXdp}", physics.lastOutput.offsetXdp in 5f..11f)
-        assertTrue("sliding should emit dust", dusts > 0)
+        assertEquals(4, physics.lastOutput.clingPaws)
+        assertTrue(physics.lastOutput.scared)
 
         // 3. 突然倒置 -> CLINGING 扒住顶边围栏、支点移到爪子处、可单摆摇晃（限幅在 -10dp 内）
         repeat(25) { i ->
@@ -261,16 +266,20 @@ class AgentAvatarTest {
         assertTrue("clinging should rise toward top edge within bounds: ${physics.lastOutput.offsetYdp}", physics.lastOutput.offsetYdp in -10f..-4.5f)
         assertEquals(1, clings)
 
-        // 4. 翻正 -> FALLING 松手落回并触发落地缓冲与尘土
+        // 4. 翻正后先松手，落地压缩，再恢复原高度。
+        var lowest = 1f
         repeat(60) {
             t += 32L
-            physics.step(
+            val frame = physics.step(
                 gravityX = 0f, gravityY = 1f, tiltX = 0f, jerkX = 0f, jerkY = 0f, nowMs = t,
-                onLand = { lands++ },
             )
+            if (it == 0) assertEquals(dev.ddgrcf.sidekick.ui.AvatarPhysicsState.FALLING, frame.state)
+            assertEquals(0, frame.clingPaws)
+            lowest = minOf(lowest, frame.squashMod)
         }
         assertEquals(dev.ddgrcf.sidekick.ui.AvatarPhysicsState.GROUNDED, physics.state)
-        assertTrue("flipping upright should trigger landing", lands >= 1)
+        assertTrue(lowest < 0.9f)
+        assertEquals(1f, physics.lastOutput.squashMod, 0f)
     }
 
     @Test fun settledGazeDoesNotKeepTheTypingFrameRate() {
@@ -355,17 +364,19 @@ class AgentAvatarTest {
 
         // 长轮完成触发专属招牌动作并产生破界粒子
         t += 2_000L
-        dir.speciesId = "dragon"
+        dir.speciesId = "azure_dragon"
         dir.onTurnFinished(turnDurationMs = 20_000L, nowMs = t)
         assertEquals("fire_breath", dir.resolveAndStep("idle", nowMs = t))
         assertTrue(dir.hasParticles())
 
         // 不同物种双击触发各自独一无二的专属招牌动作与专属粒子
         val expected = mapOf(
-            "dino" to ("roar" to "fire"),
-            "dragon" to ("fire_breath" to "fire"),
+            "panda" to ("bamboo" to "heart"),
+            "capybara" to ("yuzu" to "heart"),
             "tiger" to ("pounce" to "claw"),
-            "robot" to ("laser_scan" to "bolt"),
+            "lion" to ("king_roar" to "star"),
+            "azure_dragon" to ("fire_breath" to "spark"),
+            "robot" to ("antenna_signal" to "spark"),
             "cat" to ("purr_knead" to "heart"),
             "dog" to ("tail_wag" to "bone"),
             "bunny" to ("hyper_hop" to "bolt"),

@@ -67,7 +67,12 @@ internal data class SessionUpdateOutcome(
     val cwd: String = "",
     val convId: String = "",
     val lastReplyPreview: String = "",
-)
+    val groupManaged: Boolean = false,
+) {
+    // 仍要消费结束边沿和计时，解除关联时不能重放旧回复。
+    val notifyCompletion get() = turnCompleted && !groupManaged
+    val notifyError get() = enteredError && !groupManaged
+}
 
 internal data class LiveSessionHeadline(
     val key: String,
@@ -117,6 +122,7 @@ internal class LiveSessionActivityRegistry {
         var convId: String = "",
         var instanceId: String = "",
         var lastReplyPreview: String = "",
+        var groupManaged: Boolean = false,
         var turnStartedMs: Long = 0L,
         val approvalNotifIds: MutableMap<String, Int> = mutableMapOf(),
         val approvalToolNames: MutableMap<String, String> = mutableMapOf(),
@@ -159,7 +165,9 @@ internal class LiveSessionActivityRegistry {
             if (session.tool.isNotBlank()) tool = session.tool
             if (session.title.isNotBlank()) title = session.title
             if (session.cwd.isNotBlank()) cwd = session.cwd
-            if (session.last_reply_preview.isNotBlank()) lastReplyPreview = session.last_reply_preview
+            groupManaged = session.group_managed
+            if (groupManaged) lastReplyPreview = ""
+            else if (session.last_reply_preview.isNotBlank()) lastReplyPreview = session.last_reply_preview
             if (conversation.isNotBlank()) convId = conversation
             tasks = session.taskSnapshot()
         }
@@ -211,7 +219,9 @@ internal class LiveSessionActivityRegistry {
 
     private fun publishActivitiesLocked() {
         val next = watches.mapValues { (_, w) ->
-            deriveActivityLocked(w).copy(tasks = w.tasks, tool = w.tool, conversation = w.convId)
+            deriveActivityLocked(w).copy(
+                tasks = w.tasks, tool = w.tool, conversation = w.convId, groupManaged = w.groupManaged,
+            )
         }
         if (next != _liveActivities.value) {
             _liveActivities.value = next
@@ -317,14 +327,19 @@ internal class LiveSessionActivityRegistry {
             cwd = w.cwd,
             convId = w.convId,
             lastReplyPreview = w.lastReplyPreview,
+            groupManaged = w.groupManaged,
         )
     }
 
     /** Applies a `SessionEvent.updated` snapshot and returns true on WORKING -> IDLE turn completion. */
     fun onSessionUpdated(key: String, u: Session): Boolean = onSessionUpdatedRich(key, u).turnCompleted
 
-    internal fun onConfigUpdatedRich(key: String, nowRunning: Boolean): SessionUpdateOutcome = synchronized(mu) {
+    internal fun onConfigUpdatedRich(
+        key: String, nowRunning: Boolean, groupManaged: Boolean = false,
+    ): SessionUpdateOutcome = synchronized(mu) {
         val w = watchLocked(key)
+        w.groupManaged = groupManaged
+        if (groupManaged) w.lastReplyPreview = ""
         w.initialized = true
         val was = w.running == true || w.confirmedRunning
         w.confirmedRunning = nowRunning
@@ -352,6 +367,7 @@ internal class LiveSessionActivityRegistry {
             cwd = w.cwd,
             convId = w.convId,
             lastReplyPreview = w.lastReplyPreview,
+            groupManaged = w.groupManaged,
         )
     }
 
@@ -439,6 +455,13 @@ internal class LiveSessionActivityRegistry {
         watches[key]?.convId.orEmpty()
     }
 
+    // 离线唤醒没有消息正文。仅在已知工作站、会话和工具一致时使用最近一次绑定。
+    fun suppressOfflineAlert(key: String, tool: String, kind: String): Boolean = synchronized(mu) {
+        val w = watches[key] ?: return false
+        w.groupManaged && (tool.isBlank() || tool.equals(w.tool, ignoreCase = true)) &&
+            (kind == "turn_completed" || kind == "error")
+    }
+
     fun metaForNotificationRich(key: String): Triple<String, String, String> = synchronized(mu) {
         val w = watches[key]
         Triple(w?.title.orEmpty(), w?.tool.orEmpty(), w?.cwd.orEmpty())
@@ -501,6 +524,8 @@ internal class LiveSessionActivityRegistry {
 
         for ((k, w) in watches) {
             val act = deriveActivityLocked(w)
+            // 群内工作不再单独占用通知栏，阻塞式请求仍需用户处理。
+            if (w.groupManaged && (act.state == SessionActivityState.WORKING || act.state == SessionActivityState.ERROR)) continue
             when (act.state) {
                 SessionActivityState.APPROVAL -> approval++
                 SessionActivityState.INPUT -> input++
@@ -596,17 +621,18 @@ class AgentEventNotifier @Inject constructor(
                 val outcome = registry.onSessionUpdatedRich(key, se.updated!!)
                 outcome.replacedNotificationIds?.let { cancelStaleNotifications(mapOf(key to it)) }
                 if (!isViewing(key)) {
-                    if (outcome.turnCompleted) {
+                    if (outcome.notifyCompletion) {
                         postTurnCompleted(bridgeId, sid, key, outcome)
-                    } else if (outcome.enteredError) {
+                    } else if (outcome.notifyError) {
                         postSessionError(bridgeId, sid, key, outcome)
                     }
                 }
             }
 
             se.config_updated != null -> {
-                val outcome = registry.onConfigUpdatedRich(key, se.config_updated!!.is_running)
-                if (outcome.turnCompleted && !isViewing(key)) {
+                val config = se.config_updated!!
+                val outcome = registry.onConfigUpdatedRich(key, config.is_running, config.group_managed)
+                if (outcome.notifyCompletion && !isViewing(key)) {
                     postTurnCompleted(bridgeId, sid, key, outcome)
                 }
             }
@@ -1141,7 +1167,9 @@ class AgentEventNotifier @Inject constructor(
         val eventKind = kind.lowercase()
         val channelId = prefs.offlineChannel(eventKind) ?: return
         val target = if (bridgeId.isNotBlank() && sid.isNotBlank()) key(bridgeId, sid) else null
-        if (target != null && eventKind != "test" && isViewing(target)) return
+        if (target != null && eventKind != "test" &&
+            (isViewing(target) || registry.suppressOfflineAlert(target, tool, eventKind))
+        ) return
         val (title, body, accent) = when (eventKind) {
             "approval" -> Triple(
                 tr(R.string.docklet_approval_needed, prefix),

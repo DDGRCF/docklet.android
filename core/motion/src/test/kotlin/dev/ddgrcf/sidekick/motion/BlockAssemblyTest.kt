@@ -14,6 +14,7 @@ class BlockAssemblyTest {
             c.reset(angle * PI.toFloat() / 8f, pitch)
             c.casing(0f, 0f, 0f, 38f, 31f, 34f, SculptCanvas.WHITE_ARGB, SculptCanvas.CREAM_ARGB,
                 SculptCanvas.OUTLINE_ARGB, cut = 5.2f)
+            c.finishForInspection()
             // 外壳分三段。透过侧面和肩部的接缝应始终能看到密封层或壳体。
             for (z in -26..26) for (y in -22..22 step 4) {
                 val x = c.pxOf(0f, y.toFloat(), z.toFloat()).roundToInt()
@@ -38,6 +39,7 @@ class BlockAssemblyTest {
         for (angle in listOf(-0.94f, 0f, 0.94f)) {
             c.reset(angle, 0.26f)
             c.glass(0f, 0f, 0f, 26f, 21f, 2.6f)
+            c.finishForInspection()
             for (side in -1..1 step 2) {
                 val x = side * 11f
                 val y = -4f
@@ -47,6 +49,7 @@ class BlockAssemblyTest {
                 val i = row * b.side + col
                 val pane = b.depth[i]
                 c.blockEye(StackPose(), x, y, z, 5.2f, SculptCanvas.MINT_ARGB, side)
+                c.finishForInspection()
                 assertTrue(b.depth[i] > pane)
                 assertEquals(SculptCanvas.MINT_ARGB, b.out[i])
             }

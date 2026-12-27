@@ -1,85 +1,72 @@
 package dev.ddgrcf.sidekick.motion
 
 import dev.ddgrcf.sidekick.motion.SculptCanvas.Canvas
-import kotlin.math.*
 
-/** 颈部位于模型原点附近。头壳、面板和附件共用局部坐标，绘制后还原身体的拾取矩阵。 */
+/** 头壳、面板和附件共用局部坐标，绘制后还原身体的拾取矩阵。 */
 internal inline fun Canvas.blockHead(p: StackPose, mobility: Float, nod: Float = 0f, tilt: Float = 0f, draw: () -> Unit) {
     val a = m00; val b = m01; val d = m02
     val e = m10; val f = m11; val g = m12
     val h = m20; val i = m21; val j = m22
-    turnBlockHead(p, mobility, nod)
-    if (tilt != 0f) {
-        // 绕局部颈轴压低长吻，身体和脚掌仍沿用原来的姿态。
-        val cs = cos(tilt)
-        val sn = sin(tilt)
-        val x = m00; val y = m10; val z = m20
-        m00 = x * cs + m01 * sn; m01 = m01 * cs - x * sn
-        m10 = y * cs + m11 * sn; m11 = m11 * cs - y * sn
-        m20 = z * cs + m21 * sn; m21 = m21 * cs - z * sn
-    }
+    val xScale = sx; val yScale = sy; val zScale = sz
+    val headScale = limb.data[11]
+    sx *= headScale; sy *= headScale; sz *= headScale
+    turnBlockHead(p, mobility, nod, tilt)
     draw()
+    sx = xScale; sy = yScale; sz = zScale
     m00 = a; m01 = b; m02 = d
     m10 = e; m11 = f; m12 = g
     m20 = h; m21 = i; m22 = j
 }
 
 /** 纯方头的命中表和反投影也使用最终朝向。 */
-internal fun Canvas.turnBlockHead(p: StackPose, mobility: Float, nod: Float = 0f) {
-    val yaw = ((p.neck + p.gazeX * 0.055f) * mobility).coerceIn(-0.36f, 0.36f)
-    val pitch = (nod + mobility * (p.gazeZ * 0.05f - p.reach * 0.11f -
-        p.depth * 0.06f - p.focus * 0.045f - p.rest * 0.13f)).coerceIn(-0.25f, 0.18f)
-    val b = m01; val f = m11; val i = m21
-    turnHead(yaw)
-    val cs = cos(pitch)
-    val sn = sin(pitch)
-    m01 = b * cs + m02 * sn; m02 = m02 * cs - b * sn
-    m11 = f * cs + m12 * sn; m12 = m12 * cs - f * sn
-    m21 = i * cs + m22 * sn; m22 = m22 * cs - i * sn
-}
-
-/** 让方形连杆沿实际骨段连接，缩小的接缝藏在肘、膝和手套里面。 */
-internal fun Canvas.blockLink(
-    x: Float, y: Float, z: Float, tx: Float, ty: Float, tz: Float, width: Float, color: Int,
+internal fun Canvas.turnBlockHead(
+    p: StackPose, mobility: Float = 0f, nod: Float = 0f, tilt: Float = 0f,
+    head: HeadDynamics? = null, growth: Float = 0f,
 ) {
-    val dx = tx - x; val dy = ty - y; val dz = tz - z
-    val xy = hypot(dx, dy)
-    box((x + tx) * 0.5f, (y + ty) * 0.5f, (z + tz) * 0.5f, width, hypot(xy, dz) * 0.5f + 1f,
-        width, color, rotX = atan2(dz, xy), rotZ = atan2(-dx, dy), edgeHighlight = false)
+    val d = headRig.orientation
+    d[0] = m00; d[1] = m01; d[2] = m02
+    d[3] = m10; d[4] = m11; d[5] = m12
+    d[6] = m20; d[7] = m21; d[8] = m22
+    d[9] = mobility; d[10] = p.neck; d[11] = p.gazeX; d[12] = nod
+    d[13] = p.gazeZ; d[14] = p.reach; d[15] = p.depth; d[16] = p.focus
+    d[17] = p.rest; d[18] = tilt
+    if (head == null) {
+        NativeRig.solve(15, d, 19)
+    } else {
+        d[19] = head.ordinal.toFloat(); d[20] = p.animSec; d[21] = p.airborne; d[22] = p.compress
+        d[23] = p.excitement; d[24] = p.earLag; d[25] = growth
+        d[26] = p.earLeft; d[27] = p.earRight; d[28] = p.balanceX; d[29] = p.orbitSec
+        NativeRig.solve(18, d)
+    }
+    m00 = d[0]; m01 = d[1]; m02 = d[2]
+    m10 = d[3]; m11 = d[4]; m12 = d[5]
+    m20 = d[6]; m21 = d[7]; m22 = d[8]
 }
 
 internal fun StackPose.handLift(side: Int) = (if (side < 0) pawL else pawR).coerceIn(0f, 5.2f)
 
 internal inline fun Canvas.blockArm(
-    side: Int, sx: Float, sy: Float, sz: Float, tx: Float, ty: Float, tz: Float,
-    length: Float, width: Float, upper: Int, lower: Int,
-    hand: (Float, Float, Float) -> Unit,
+    side: Int, width: Float, upper: Int, lower: Int, hand: (Float, Float, Float) -> Unit,
 ) {
-    limb.solve(length, tx - sx, ty - sy, tz - sz, side)
-    val ex = sx + limb.midX; val ey = sy + limb.midY; val ez = sz + limb.midZ
-    val x = sx + limb.x; val y = sy + limb.y; val z = sz + limb.z
-    blockLink(sx, sy, sz, ex, ey, ez, width, upper)
-    blockLink(ex, ey, ez, x, y, z, width + 0.6f, lower)
+    val arm = limb.arm(side)
+    val ex = arm.midX; val ey = arm.midY; val ez = arm.midZ
+    val x = arm.x; val y = arm.y; val z = arm.z
+    box((arm.rootX + ex) * 0.5f, (arm.rootY + ey) * 0.5f, (arm.rootZ + ez) * 0.5f,
+        width, arm.extra(3), width, upper, rotX = arm.extra(4), rotZ = arm.extra(5), edgeHighlight = false)
+    box((ex + x) * 0.5f, (ey + y) * 0.5f, (ez + z) * 0.5f,
+        width + 0.6f, arm.extra(0), width + 0.6f, lower,
+        rotX = arm.extra(1), rotZ = arm.extra(2), edgeHighlight = false)
     anchors.place(this, if (side < 0) "elbowL" else "elbowR", ex, ey, ez)
     anchors.place(this, if (side < 0) "pawL" else "pawR", x, y, z)
     hand(x, y, z)
 }
 
-/** 脚向前摆时，对侧手臂前伸。支撑脚不随躯干压缩升降，腾空后双腿再收起。 */
-internal inline fun Canvas.blockStep(
-    p: StackPose, side: Int, hip: Float, y: Float, bob: Float, stride: Float, color: Int,
-    shift: Float = 0f, floatZ: Float = 0f,
-    boot: (Float, Float, Float) -> Unit,
-) {
-    val hx = hip * side
-    val hy = y - 15f + bob
-    val lift = (side * p.stepLift).coerceAtLeast(0f) * stride * 0.63f + p.airborne * 5f
-    val spread = maxOf(0f, side * p.balanceX) * 3.6f + p.compress * 2f
-    limb.solve(23f, shift + side * spread, 15f - lift - p.compress * 3.2f,
-        3f + side * p.stride * stride + floatZ, 0)
-    val kx = hx + limb.midX; val ky = hy + limb.midY; val kz = limb.midZ
-    val x = hx + limb.x; val fy = hy + limb.y; val z = limb.z
-    blockLink(kx, ky, kz, x, fy, z, 5.6f, color)
+internal inline fun Canvas.blockStep(side: Int, color: Int, boot: (Float, Float, Float) -> Unit) {
+    val leg = limb.leg(side)
+    val kx = leg.midX; val ky = leg.midY; val kz = leg.midZ
+    val x = leg.x; val fy = leg.y; val z = leg.z
+    box((kx + x) * 0.5f, (ky + fy) * 0.5f, (kz + z) * 0.5f,
+        5.6f, leg.extra(0), 5.6f, color, rotX = leg.extra(1), rotZ = leg.extra(2), edgeHighlight = false)
     anchors.place(this, if (side < 0) "kneeL" else "kneeR", kx, ky, kz)
     anchors.place(this, if (side < 0) "footL" else "footR", x, fy, z)
     boot(x, fy, z)

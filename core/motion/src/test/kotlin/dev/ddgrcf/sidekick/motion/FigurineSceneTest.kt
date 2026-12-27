@@ -39,7 +39,7 @@ class FigurineSceneTest {
     }
 
     @Test fun blinkClosesBothIrisesWithoutMovingTheSkull() {
-        for (slot in RoomModels.dolls) {
+        for (slot in RoomModels.dolls + RoomModels.pets) {
             val actor = PixelStack.character(slot)
             fun light(eye: String, closed: Boolean): Int {
                 val pixels = PixelStack.renderFrame(actor, StackPose(blink = closed, outline = false, ao = false), anchors)

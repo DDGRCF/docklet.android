@@ -80,6 +80,7 @@ internal suspend fun <T : Any> DownloadRequest.openWorkspaceCopy(
     rows: () -> List<DownloadRow>,
     jobs: Map<String, Job>,
     enqueue: (DownloadRequest) -> Unit,
+    onTransfer: (row: DownloadRow, alreadyDownloading: Boolean) -> Unit = { _, _ -> },
     local: suspend (DownloadRecord) -> T?,
 ): T? {
     fun matches() = rows().filter { it.request.matchesLink(this) }
@@ -100,10 +101,12 @@ internal suspend fun <T : Any> DownloadRequest.openWorkspaceCopy(
         }
     }
     if (pending == null) enqueue(this)
-    // 安装包需要用户主动确认。离开页面只取消等待，不中断应用级下载。
-    if (apk) return null
     val taskKey = pending?.key ?: key
     val task = jobs[taskKey] ?: return null
+    val active = pending ?: rows().firstOrNull { it.key == taskKey && it.progress.active }
+    if (active != null) onTransfer(active, pending != null)
+    // 安装包也要提示下载，但安装需要用户主动确认。离开页面只取消等待。
+    if (apk) return null
     task.join()
     if (task.isCancelled) return null
     val saved = matches().firstOrNull { it.key == taskKey && !it.progress.active } ?: return null
@@ -245,9 +248,12 @@ class Downloads @Inject constructor(
     }
 
     // 只给聊天链接复用已下载的副本。显式下载、重试仍走 start。
-    internal suspend fun openWorkspaceLink(req: DownloadRequest): Uri? {
+    internal suspend fun openWorkspaceLink(req: DownloadRequest, fromLink: Boolean): Uri? {
         restored.await()
-        return req.openWorkspaceCopy({ state.value }, jobs, ::start, ::localUri)
+        return req.openWorkspaceCopy({ state.value }, jobs, ::start, onTransfer = { row, repeated ->
+            // 恢复会话后可能复用另一会话的下载，提示发给点击链接的会话。
+            if (fromLink) notices.tryEmit(DownloadNotice(row, session = req.session, alreadyDownloading = repeated))
+        }, local = ::localUri)
     }
 
     internal suspend fun localUri(record: DownloadRecord): Uri? =
@@ -419,7 +425,7 @@ class Downloads @Inject constructor(
 
 class SessionDownloads(val store: Downloads, val bridge: String, val session: String) {
     internal val events = store.notifications.filter {
-        it.row.request.bridge == bridge && it.row.request.session == session
+        it.row.request.bridge == bridge && it.session == session
     }
     fun request(media: UiPart.Media) = DownloadRequest(bridge, session, media.name.ifBlank { "attachment" },
         mediaId = media.mediaId, mime = media.mimeType, size = media.sizeBytes, hash = media.sha256Hex)

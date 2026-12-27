@@ -81,10 +81,8 @@ internal fun SearchBarTransition(searching: Boolean, content: @Composable (Boole
 /**
  * Unified search input harmonised with Sidekick's surface hierarchy.
  *
- * Uses `surfaceContainerLow` in light mode and `surfaceContainer` in dark mode so it lifts
- * subtly off both page backgrounds and ModalBottomSheets without looking heavy. Tapping
- * anywhere on the bar focuses the input; inline metadata (`trailingContent`) sits left of
- * the clear chip.
+ * Tapping anywhere on the bar focuses the input. Inline metadata (`trailingContent`)
+ * sits left of the clear chip.
  */
 @Composable
 internal fun SidekickSearchField(
@@ -108,11 +106,7 @@ internal fun SidekickSearchField(
     val tapInteraction = remember { MutableInteractionSource() }
     var focused by remember { mutableStateOf(false) }
 
-    val containerColor = if (extras.isDark) {
-        MaterialTheme.colorScheme.surfaceContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerLow
-    }
+    val containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     val borderColor by animateColorAsState(
         targetValue = if (focused) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f) else extras.hairline,
         animationSpec = tween(150),

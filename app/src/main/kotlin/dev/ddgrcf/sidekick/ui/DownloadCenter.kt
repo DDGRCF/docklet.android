@@ -3,9 +3,12 @@ package dev.ddgrcf.sidekick.ui
 import dev.ddgrcf.sidekick.R
 import dev.ddgrcf.sidekick.i18n.quantity
 import dev.ddgrcf.sidekick.i18n.tr
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Tune
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
@@ -14,12 +17,15 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -60,12 +66,19 @@ internal fun DownloadAction(media: UiPart.Media) {
     if (show && item != null) DownloadSheet(store, item) { show = false }
 }
 
-data class DownloadNotice(val row: DownloadRow, val message: String? = null) {
+data class DownloadNotice(
+    val row: DownloadRow,
+    val message: String? = null,
+    val session: String = row.request.session,
+    val alreadyDownloading: Boolean = false,
+) {
     val text: String get() {
         message?.let { return it }
-        val name = safeDisplayName(row.request.name).take(48)
+        if (alreadyDownloading) return tr(R.string.docklet_already_downloading)
+        val name = safeDisplayName(row.request.name)
+        if (row.progress.active) return tr(R.string.docklet_downloading_file, name)
         val error = row.progress.error ?: return tr(R.string.docklet_saved_2, name)
-        return "$name · ${humanizeTransferError(error).take(72)}"
+        return "${name.take(48)} · ${humanizeTransferError(error).take(72)}"
     }
     val action: String? get() = when {
         message != null -> null
@@ -75,31 +88,67 @@ data class DownloadNotice(val row: DownloadRow, val message: String? = null) {
     }
 }
 
+private class DownloadSnackbar(notice: DownloadNotice) : SnackbarVisuals {
+    override val message = notice.text
+    override val actionLabel = notice.action
+    override val duration = if (notice.row.progress.error != null) SnackbarDuration.Long else SnackbarDuration.Short
+    override val withDismissAction = false
+    val icon = when {
+        notice.message != null || notice.row.progress.error != null -> null
+        notice.row.progress.active -> Icons.Rounded.Download
+        else -> Icons.Rounded.Check
+    }
+}
+
+@Composable
+internal fun SessionSnackbarHost(host: SnackbarHostState, modifier: Modifier = Modifier) {
+    SnackbarHost(host, modifier) { data ->
+        val visuals = data.visuals as? DownloadSnackbar
+        val icon = visuals?.icon
+        val action = visuals?.actionLabel
+        if (icon == null || action == null) {
+            Snackbar(data)
+        } else {
+            Snackbar(
+                modifier = Modifier.padding(12.dp),
+                action = {
+                    TextButton(onClick = data::performAction) {
+                        Text(action, color = MaterialTheme.colorScheme.inversePrimary)
+                    }
+                },
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text(data.visuals.message, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 internal fun DownloadNotifications(
     events: Flow<DownloadNotice>,
     host: SnackbarHostState,
+    onViewDownload: (String) -> Unit,
     onRequestResend: (String) -> Unit,
 ) {
-    val session = LocalDownloads.current
-    val store = session?.store
-    var details by remember(session) { mutableStateOf<DownloadRow?>(null) }
+    val store = LocalDownloads.current?.store
     val requestResend by rememberUpdatedState(onRequestResend)
-    if (store != null) details?.let { DownloadSheet(store, it) { details = null } }
-    LaunchedEffect(events, host) {
+    val viewDownload by rememberUpdatedState(onViewDownload)
+    LaunchedEffect(events, host, store) {
         events.collectLatest { notice ->
             val item = notice.row
-            val result = host.showSnackbar(
-                message = notice.text,
-                actionLabel = notice.action,
-                duration = if (item.progress.error != null) SnackbarDuration.Long else SnackbarDuration.Short,
-            )
-            if (result != SnackbarResult.ActionPerformed || store?.rows?.value?.none { it === item } == true) return@collectLatest
-            when {
-                item.record.outsideWorkspace -> requestResend(tr(R.string.docklet_place_in_the_current_workspace_and, item.request.name))
-                item.progress.error != null -> store?.start(item.request)
-                else -> details = item
+            val result = host.showSnackbar(DownloadSnackbar(notice))
+            if (result != SnackbarResult.ActionPerformed) return@collectLatest
+            // 每次进度回调都会替换行对象，定位时按下载键查找最新的行。
+            if (item.progress.error == null) {
+                if (store?.rows?.value?.none { it.key == item.key } != true) viewDownload(item.key)
+                return@collectLatest
             }
+            if (store?.rows?.value?.none { it === item } == true) return@collectLatest
+            if (item.record.outsideWorkspace) requestResend(tr(R.string.docklet_place_in_the_current_workspace_and, item.request.name))
+            else store?.start(item.request)
         }
     }
 }
@@ -119,11 +168,15 @@ internal fun DownloadSheet(store: Downloads, item: DownloadRow, dismiss: () -> U
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer) {
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        contentColor = MaterialTheme.colorScheme.primary,
+                    ) {
                         Icon(if (saved) Icons.Rounded.Check else Icons.Rounded.Download, null, Modifier.padding(10.dp))
                     }
                     Text(req.name, style = MaterialTheme.typography.titleMedium,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                 }
                 DownloadControls(store, item, expanded = true)
             }
@@ -157,23 +210,33 @@ private fun DownloadControls(store: Downloads, item: DownloadRow, expanded: Bool
             if (share) source.share(context)?.let(notifyUser) else preview = source
         }
     }
+    val apk = isApkMedia(mime, req.name)
+    val saveAs = { saveCopy.launch(safeDisplayName(req.name)) }
     Column(Modifier.fillMaxWidth()) {
+        if (!expanded) {
+            DownloadRowHeader(
+                item, apk, onOpen = { launch(false) }, onShare = { launch(true) }, onSaveAs = saveAs,
+                onStart = { store.start(req) }, onPause = { store.pause(item) }, onRemove = { store.remove(item) },
+            )
+        }
         Text(
             if (item.phase == DownloadPhase.DOWNLOADING) transferProgressLabel(p.bytes, p.total, p.bytesPerSec) else item.status,
             style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
             color = if (p.error == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
         )
-        if (p.active) TransferProgressBar(p.bytes, p.total, modifier = Modifier.fillMaxWidth())
-        if (expanded && item.record.uri.isNotEmpty()) {
+        if (p.active) TransferProgressBar(p.bytes, p.total, modifier = Modifier.fillMaxWidth().padding(top = 5.dp))
+        else if (!expanded) Spacer(Modifier.height(8.dp))
+        if (!expanded) return@Column
+        if (item.record.uri.isNotEmpty()) {
             Spacer(Modifier.height(16.dp))
             Button({ launch(false) }, Modifier.fillMaxWidth()) {
-                Text(if (isApkMedia(mime, req.name)) tr(R.string.docklet_install) else tr(R.string.docklet_open_file))
+                Text(if (apk) tr(R.string.docklet_install) else tr(R.string.docklet_open_file))
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton({ launch(true) }, Modifier.weight(1f)) { Text(tr(R.string.docklet_share)) }
-                OutlinedButton({ saveCopy.launch(safeDisplayName(req.name)) }, Modifier.weight(1f)) { Text(tr(R.string.docklet_save_as)) }
+                OutlinedButton(saveAs, Modifier.weight(1f)) { Text(tr(R.string.docklet_save_as)) }
             }
-            if (isApkMedia(mime, req.name)) {
+            if (apk) {
                 TextButton({ store.start(req) }, Modifier.fillMaxWidth()) { Text(tr(R.string.docklet_download_again)) }
             }
             return@Column
@@ -186,17 +249,9 @@ private fun DownloadControls(store: Downloads, item: DownloadRow, expanded: Bool
                         TextButton({ store.remove(item) }) { Text(tr(R.string.docklet_cancel)) }
                     }
                 }
-                item.record.uri.isNotEmpty() -> {
-                    if (isApkMedia(mime, req.name)) {
-                        TextButton({ store.start(req) }) { Text(tr(R.string.docklet_download_again)) }
-                    }
-                    TextButton({ launch(false) }) { Text(if (isApkMedia(mime, req.name)) tr(R.string.docklet_install) else tr(R.string.docklet_open)) }
-                    TextButton({ launch(true) }) { Text(tr(R.string.docklet_share)) }
-                    TextButton({ saveCopy.launch(safeDisplayName(req.name)) }) { Text(tr(R.string.docklet_save_as)) }
-                }
                 item.progress.localPath.isNotEmpty() -> {
-                    TextButton({ launch(false) }) { Text(if (isApkMedia(mime, req.name)) tr(R.string.docklet_install) else tr(R.string.docklet_open)) }
-                    TextButton({ saveCopy.launch(safeDisplayName(req.name)) }) { Text(tr(R.string.docklet_choose_save_location)) }
+                    TextButton({ launch(false) }) { Text(if (apk) tr(R.string.docklet_install) else tr(R.string.docklet_open)) }
+                    TextButton(saveAs) { Text(tr(R.string.docklet_choose_save_location)) }
                 }
                 else -> {
                     if (!item.record.outsideWorkspace) {
@@ -209,21 +264,95 @@ private fun DownloadControls(store: Downloads, item: DownloadRow, expanded: Bool
     }
 }
 
+@Composable
+private fun DownloadMenu(
+    description: String,
+    actions: List<Pair<String, () -> Unit>>,
+    icon: ImageVector = Icons.Rounded.MoreHoriz,
+) {
+    var expanded by remember(actions.map { it.first }) { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }, enabled = actions.isNotEmpty()) {
+            Icon(icon, description, Modifier.size(20.dp))
+        }
+        DropdownMenu(expanded = expanded && actions.isNotEmpty(), onDismissRequest = { expanded = false }) {
+            actions.forEach { (label, run) ->
+                DropdownMenuItem(text = { Text(label) }, onClick = {
+                    expanded = false
+                    run()
+                })
+            }
+        }
+    }
+}
+
+@Composable
+internal fun DownloadRowHeader(
+    item: DownloadRow,
+    apk: Boolean,
+    onOpen: () -> Unit,
+    onShare: () -> Unit,
+    onSaveAs: () -> Unit,
+    onStart: () -> Unit,
+    onPause: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    val p = item.progress
+    val saved = item.record.uri.isNotEmpty()
+    val local = saved || p.localPath.isNotEmpty()
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(item.request.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
+            maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+        // 改变状态时收起旧菜单，避免原先的「取消」被换成另一个操作。
+        key(p.active, local, saved, item.record.outsideWorkspace) {
+            when {
+                item.phase == DownloadPhase.SAVING -> Unit
+                p.active -> {
+                    TextButton(onPause) { Text(tr(R.string.docklet_pause)) }
+                    DownloadMenu(tr(R.string.docklet_more_file_actions), listOf(tr(R.string.docklet_cancel) to onRemove))
+                }
+                local -> {
+                    TextButton(onOpen) { Text(tr(if (apk) R.string.docklet_install else R.string.docklet_open)) }
+                    DownloadMenu(tr(R.string.docklet_more_file_actions), buildList {
+                        if (saved) add(tr(R.string.docklet_share) to onShare)
+                        add(tr(if (saved) R.string.docklet_save_as else R.string.docklet_choose_save_location) to onSaveAs)
+                        if (item.request.path.isNotBlank() || (apk && saved)) add(tr(R.string.docklet_download_again) to onStart)
+                    })
+                }
+                item.record.outsideWorkspace -> TextButton(onRemove) { Text(tr(R.string.docklet_remove)) }
+                else -> {
+                    TextButton(onStart) { Text(tr(if (p.error == null) R.string.docklet_resume else R.string.docklet_retry)) }
+                    DownloadMenu(tr(R.string.docklet_more_file_actions), listOf(tr(R.string.docklet_remove) to onRemove))
+                }
+            }
+        }
+    }
+}
+
 private enum class DownloadFilter(val label: Int) {
     ALL(R.string.docklet_all),
-    SESSION(R.string.docklet_this_session),
+    SESSION(R.string.docklet_downloads_this_session_only),
     DOWNLOADING(R.string.docklet_downloading),
     PENDING(R.string.docklet_pending),
     COMPLETED(R.string.docklet_completed),
 }
 
 @Composable
-internal fun ColumnScope.DownloadList() {
+internal fun ColumnScope.DownloadList(initialDownloadKey: String?, onDownloadLocated: () -> Unit) {
     val session = LocalDownloads.current ?: return
     val store = session.store
     val rows by store.rows.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf(DownloadFilter.ALL) }
     var query by rememberSaveable { mutableStateOf("") }
+    val filters = rememberLazyListState()
+    // 从通知定位时，当前筛选条件可能刚好排除了这项已完成的任务。
+    LaunchedEffect(initialDownloadKey) {
+        if (initialDownloadKey != null) {
+            filter = DownloadFilter.ALL
+            query = ""
+            filters.requestScrollToItem(0)
+        }
+    }
     val visible = rows.filter {
         it.request.name.contains(query.trim(), true) && when (filter) {
             DownloadFilter.SESSION -> it.request.session == session.session && it.request.bridge == session.bridge
@@ -239,60 +368,86 @@ internal fun ColumnScope.DownloadList() {
         placeholder = tr(R.string.docklet_search_filenames),
         modifier = Modifier.fillMaxWidth(),
     )
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(DownloadFilter.entries.toList()) {
-            FilterChip(filter == it, { filter = it }, { Text(tr(it.label)) })
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        LazyRow(Modifier.weight(1f), state = filters, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(DownloadFilter.entries) {
+                FilterChip(filter == it, { filter = it }, { Text(tr(it.label)) })
+            }
         }
+        DownloadBatchMenu(visible, store::pause, store::start, store::clearCompleted)
     }
+    if (visible.isEmpty()) Text(
+        tr(if (rows.isEmpty()) R.string.docklet_no_download_history else R.string.docklet_no_matching_downloads),
+        Modifier.align(Alignment.CenterHorizontally).padding(vertical = 32.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    val target = initialDownloadKey.takeIf { filter == DownloadFilter.ALL && query.isEmpty() }
+    DownloadRows(visible, target, onDownloadLocated) { item ->
+        DownloadControls(store, item)
+    }
+}
+
+@Composable
+internal fun DownloadBatchMenu(
+    visible: List<DownloadRow>,
+    onPause: (DownloadRow) -> Unit,
+    onResume: (DownloadRequest) -> Unit,
+    onClear: (Set<String>) -> Unit,
+) {
     val pausable = visible.filter { it.progress.active && it.phase != DownloadPhase.SAVING }
-    val resumable = visible.filter { !it.record.outsideWorkspace && !it.progress.active && it.record.uri.isEmpty() && it.progress.localPath.isBlank() }
+    val resumable = visible.filter {
+        !it.record.outsideWorkspace && !it.progress.active && it.record.uri.isEmpty() && it.progress.localPath.isBlank()
+    }
     val completed = visible.filter { it.record.uri.isNotEmpty() }
-    if (pausable.size > 1 || resumable.size > 1 || completed.isNotEmpty()) {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (pausable.size > 1) item {
-                TextButton(
-                    onClick = { pausable.forEach(store::pause) },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                ) { Text(quantity(R.plurals.docklet_pause_items, pausable.size)) }
-            }
-            if (resumable.size > 1) item {
-                TextButton(
-                    onClick = { resumable.forEach { store.start(it.request) } },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                ) { Text(quantity(R.plurals.docklet_resume_items, resumable.size)) }
-            }
-            if (completed.isNotEmpty()) item {
-                TextButton(
-                    onClick = { store.clearCompleted(completed.map { it.key }.toSet()) },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                ) {
-                    Text(quantity(R.plurals.docklet_clear_completed_records, completed.size))
-                }
-            }
+    DownloadMenu(tr(R.string.docklet_download_batch_actions), buildList {
+        if (pausable.size > 1) add(quantity(R.plurals.docklet_pause_items, pausable.size) to {
+            pausable.forEach(onPause)
+        })
+        if (resumable.size > 1) add(quantity(R.plurals.docklet_resume_items, resumable.size) to {
+            resumable.forEach { onResume(it.request) }
+        })
+        if (completed.isNotEmpty()) add(quantity(R.plurals.docklet_clear_completed_records, completed.size) to {
+            onClear(completed.mapTo(mutableSetOf()) { it.key })
+        })
+    }, icon = Icons.Rounded.Tune)
+}
+
+@Composable
+internal fun ColumnScope.DownloadRows(
+    rows: List<DownloadRow>,
+    initialDownloadKey: String?,
+    onDownloadLocated: () -> Unit = {},
+    content: @Composable ColumnScope.(DownloadRow) -> Unit,
+) {
+    val listState = rememberLazyListState()
+    var highlight by remember { mutableStateOf<String?>(null) }
+    val targetIndex = if (initialDownloadKey == null) -1 else rows.indexOfFirst { it.key == initialDownloadKey }
+    LaunchedEffect(initialDownloadKey, targetIndex) {
+        if (targetIndex >= 0) {
+            listState.scrollToItem(targetIndex)
+            highlight = initialDownloadKey
+            onDownloadLocated()
         }
     }
-    if (visible.isEmpty()) Text(if (rows.isEmpty()) tr(R.string.docklet_no_download_history) else tr(R.string.docklet_no_matching_downloads), Modifier.align(androidx.compose.ui.Alignment.CenterHorizontally).padding(vertical = 32.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-    LazyColumn(Modifier.weight(1f, false), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(visible, key = { it.key }) { item ->
+    LaunchedEffect(highlight, initialDownloadKey) {
+        if (highlight != null) {
+            kotlinx.coroutines.delay(2_000)
+            highlight = null
+        }
+    }
+    LazyColumn(Modifier.weight(1f, false), state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(rows, key = { it.key }) { item ->
+            val colors = MaterialTheme.colorScheme
+            val background by animateColorAsState(
+                if (item.key == highlight) colors.primaryContainer else colors.surface,
+                label = "download_row",
+            )
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                color = background,
                 border = BorderStroke(0.5.dp, SidekickThemeExtras.colors.hairline),
             ) {
-                Column(Modifier.padding(12.dp)) {
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Text(item.request.name, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        if (item.request.path.isNotEmpty() && !item.progress.active &&
-                            (item.record.uri.isNotBlank() || item.record.cache.isNotBlank())
-                        ) {
-                            IconButton({ store.start(item.request) }) {
-                                Icon(ActionIcons.Refresh, contentDescription = tr(R.string.docklet_download_again))
-                            }
-                        }
-                    }
-                    DownloadControls(store, item)
-                }
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) { content(item) }
             }
         }
     }

@@ -21,6 +21,7 @@ class HeadRigTest {
         for (angle in 0..31) {
             canvas.reset(angle * PI.toFloat() / 16, pitch = sin(angle.toFloat()) * 0.88f)
             canvas.bevel.draw(canvas, 0f, 0f, 0f, 48f, 38f, 38f, SculptCanvas.WHITE_ARGB, rotZ = 0.2f)
+            canvas.finishForInspection()
             val mask = canvas.buf.mask
             val n = canvas.buf.side
             for (row in 0 until n) {
@@ -83,6 +84,7 @@ class HeadRigTest {
         val c = b.canvas
         c.reset(0f)
         c.line(-25f, 0f, 0f, 25f, 0f, 0f, 5f, 5f, SculptCanvas.GOLD_ARGB)
+        c.finishForInspection()
         val center = b.side / 2 * (b.side + 1)
         assertTrue(b.depth[center] > 0f)
         for (x in -30..30) {
@@ -90,6 +92,7 @@ class HeadRigTest {
             assertEquals(b.out[center], b.out[center + x])
         }
         c.line(0f, 0f, 0f, 0f, 0f, 20f, 5f, 1f, SculptCanvas.SKY_ARGB)
+        c.finishForInspection()
         assertTrue(b.depth[center].isFinite() && b.depth[center] > b.depth[center + 20])
     }
 

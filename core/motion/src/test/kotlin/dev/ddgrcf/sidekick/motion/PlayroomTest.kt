@@ -39,12 +39,58 @@ class PlayroomTest {
         assertTrue(frame.any { it ushr 24 == 255 })
     }
 
+    @Test fun stageKeepsCachedPortraitAndCompositesLayersInSubmittedOrder() {
+        val room = field(1)
+        val actor = room.actors.single()
+        val platform = RoomRenderer.platform
+        val stage = StagePixels(1, 2, platform)
+        // 两列像素分处透明度阈值的两边。原图在上传后立即被下一次绘制复用。
+        val portrait = intArrayOf(0x6DFF0000, 0x6E0033FF, 0x6DFF0000, 0x6E0033FF)
+        stage.update(0, portrait)
+        portrait.fill(0)
+        stage.actor(0, 0, actor, signal = 1)
+        stage.ball(1, room)
+        val frame = stage.render()
+        fun at(x: Int, y: Int) = y * Playroom.WIDTH + x
+        assertEquals(platform[at(60, 90)], frame[at(60, 90)])
+        assertEquals(0xFF0033FF.toInt(), frame[at(110, 90)])
+        val statusY = (actor.y - actor.size.roundToInt() * 0.845f).roundToInt() + 2
+        assertEquals(0xFFFFDD8A.toInt(), frame[at(actor.x.toInt(), statusY)])
+        assertEquals(0xFF95A4C8.toInt(), frame[at(actor.x.toInt() - 6, statusY)])
+
+        val ball = at(room.ballX.toInt(), room.ballY.toInt() - 9)
+        assertEquals(0xFFFFF8BA.toInt(), frame[ball])
+        assertNotEquals(platform[ball + 15], frame[ball + 15])
+        actor.x = room.ballX
+        actor.y = 196f
+        stage.ball(0, room)
+        stage.actor(1, 0, actor, signal = -1)
+        assertSame(frame, stage.render())
+        assertEquals(0xFF0033FF.toInt(), frame[ball])
+        assertEquals(platform[at(110, 90)], frame[at(110, 90)])
+
+        room.poke(0)
+        stage.actor(0, 0, actor, signal = -1)
+        stage.ball(1, room)
+        stage.render()
+        assertEquals(0xFFFFF8BA.toInt(), frame[ball])
+        assertEquals(0xFFFFF2A2.toInt(), frame[at(room.sparkX.toInt() + 11, room.sparkY.toInt())])
+    }
+
     @Test fun allRegisteredModelsAreSelectable() {
-        assertEquals(36, RoomModels.slots.toSet().size)
-        assertEquals(listOf(9, 9, 9, 9), RoomModels.slots.groupingBy(RoomModels::section).eachCount().values.toList())
+        assertEquals(6, RoomModels.sections.size)
+        assertEquals(RoomModels.sections.indices.associateWith { 9 }, RoomModels.slots.groupingBy(RoomModels::section).eachCount())
         assertEquals(PixelStack.characters.indices.toList(), RoomModels.slots)
         assertEquals("head_bot", PixelStack.character(27).id)
         assertEquals("head_king", PixelStack.character(35).id)
+        assertEquals((36..44).toList(), RoomModels.sprites)
+        assertTrue(RoomModels.sprites.all { RoomModels.section(it) == 4 })
+        assertEquals((45..53).toList(), RoomModels.pets)
+        assertTrue(RoomModels.pets.all { RoomModels.section(it) == 5 })
+        assertEquals(
+            listOf("leiyi", "gaia", "cassius", "blake", "muse", "puni", "hamoret", "mika", "blazing_ape"),
+            RoomModels.sprites.map { PixelStack.character(it).id },
+        )
         for (id in listOf("codex", "pi", "claude", "agy", "omp", "opencode", "devin", "grok")) {
             assertTrue(PixelStack.defaultSlot(id) in RoomModels.slots)
         }
@@ -115,7 +161,7 @@ class PlayroomTest {
     }
 
     @Test fun aTapOnTheRenderedHandRaisesOnlyThatHand() {
-        for (slot in RoomModels.dolls) {
+        for (slot in RoomModels.dolls + RoomModels.pets) {
             val play = field(1)
             val model = PixelStack.character(slot)
             val renderer = RoomRenderer(listOf(model))

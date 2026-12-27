@@ -25,21 +25,58 @@ class AvatarAnchors {
         else -> 14
     }
 
-    fun x(part: String) = points[index(part)]
-    fun y(part: String) = points[index(part) + 1]
+    // 不同部位可能已切换局部坐标系，记录每个部位当时的相机矩阵再一次投影。
+    private var pending: FloatArray? = null
+    private var dirty = false
+
+    private fun resolve() {
+        if (!dirty) return
+        val data = checkNotNull(pending)
+        NativeRig.solve(2, data)
+        data.copyInto(points, endIndex = points.size)
+        dirty = false
+    }
+
+    fun x(part: String): Float { resolve(); return points[index(part)] }
+    fun y(part: String): Float { resolve(); return points[index(part) + 1] }
+    /** 按头、口、双眼、双手、脚底、躯干、双耳或天线灯头的顺序写入。打滑改传双脚。 */
+    internal fun writeSignature(words: IntArray, offset: Int, sliding: Boolean = false) {
+        resolve()
+        for (i in 0 until 16) words[offset + i] = points[i].toRawBits()
+        val tips = if (sliding) 24 else 28
+        for (i in 0 until 4) words[offset + 16 + i] = points[tips + i].toRawBits()
+    }
+
     internal fun copyFrom(other: AvatarAnchors) {
+        other.resolve()
+        dirty = false
         other.points.copyInto(points)
         margins = other.margins
     }
 
     internal fun place(c: SculptCanvas.Canvas, part: String, x: Float, y: Float, z: Float) {
-        val i = index(part)
-        points[i] = c.pxOf(x, y, z) / c.buf.side
-        points[i + 1] = c.pyOf(x, y, z) / c.buf.side
+        val q = checkNotNull(pending)
+        val i = 33 + index(part) / 2 * 13
+        q[i] = x
+        q[i+1] = y
+        q[i+2] = z
+        q[i+3] = c.ox
+        q[i+4] = c.oy
+        q[i+5] = c.sx
+        q[i+6] = c.sy
+        q[i+7] = c.m00
+        q[i+8] = c.m01
+        q[i+9] = c.m02
+        q[i+10] = c.m10
+        q[i+11] = c.m11
+        q[i+12] = c.m12
+        dirty = true
     }
 
     internal fun reset(c: SculptCanvas.Canvas) {
-        points.fill(0f, 16)
+        val data = pending ?: FloatArray(33 + 16 * 13).also { pending = it }
+        data.fill(0f, 33 + 8 * 13)
+        data[32] = c.buf.side.toFloat()
         place(c, "body", 0f, 0f, 0f)
         place(c, "feet", 0f, 56f, 0f)
         place(c, "pawL", -32f, 24f, 12f)

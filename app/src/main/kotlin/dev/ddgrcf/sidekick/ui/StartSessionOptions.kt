@@ -17,7 +17,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -84,6 +83,7 @@ internal fun SessionWorkspacePicker(
             if (workspaces.isEmpty()) browse() else open = true
         }
         DropdownMenu(
+            containerColor = MaterialTheme.colorScheme.surface,
             expanded = open, onDismissRequest = { open = false },
             modifier = Modifier.width(300.dp).heightIn(max = 320.dp), shape = RoundedCornerShape(16.dp),
         ) {
@@ -141,7 +141,7 @@ internal fun StartAgentRow(
     val detail = pickerQuotaText(tool.installed, quota)
     val label = ToolVisuals.label(tool.name)
     val background = if (selected) colors.primaryContainer else colors.surface
-    val neutral = colors.primary.copy(alpha = .055f).compositeOver(colors.surface)
+    val neutral = colors.surfaceContainerLow
     var showQuota by remember { mutableStateOf(false) }
     var clipped by remember(detail) { mutableStateOf(false) }
     Surface(

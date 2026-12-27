@@ -391,6 +391,8 @@ message Session {
   string last_reply_preview = 14;
   // Current task snapshot. No prompts, tool arguments or result text.
   repeated SessionTask tasks = 15;
+  // An active group binding owns reply notifications. Requests still need user attention.
+  bool group_managed = 16;
 }
 
 message SessionTask {
@@ -981,6 +983,8 @@ message SessionConfig {
   // that joins mid-turn render the elapsed time from the real start instead of
   // restarting its local clock at subscription time.
   int64 turn_started_unix_ms = 14;
+  // Same ownership on subscription edges, including config-only idle transitions.
+  bool group_managed = 15;
 }
 
 message GetSessionConfigRequest {

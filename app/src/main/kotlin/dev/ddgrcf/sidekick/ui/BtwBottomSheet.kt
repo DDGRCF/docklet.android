@@ -468,7 +468,7 @@ private fun BtwTurnCard(
                                 Surface(
                                     onClick = { onCopyText(turn.answer, tr(R.string.docklet_aside_response)) },
                                     shape = RoundedCornerShape(999.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    color = MaterialTheme.colorScheme.surface,
                                     border = BorderStroke(0.5.dp, extras.hairline),
                                 ) {
                                     Row(
@@ -636,7 +636,7 @@ private fun BtwComposerRow(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f)),
+                            .background(MaterialTheme.colorScheme.surface),
                     ) {
                         Row(
                             modifier = Modifier

@@ -52,8 +52,8 @@ class FigurineDynamicsTest {
         }
     }
 
-    @Test fun dinoLiftsOneFootEvenWhenStrideIsZero() {
-        val id = "dino"
+    @Test fun pandaLiftsOneFootEvenWhenStrideIsZero() {
+        val id = "panda"
         val actor = PixelStack.characters.first { it.id == id }
         fun feet(lift: Float) = AvatarAnchors().also {
             PixelStack.renderFrame(actor, StackPose(stepLift = lift), it)

@@ -195,6 +195,7 @@ internal fun SessionProjectPicker(
             onClick = { open = true },
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false },
+            containerColor = MaterialTheme.colorScheme.surface,
             modifier = Modifier.width(268.dp).heightIn(max = 320.dp), shape = RoundedCornerShape(16.dp)) {
             DropdownMenuItem(onClick = { open = false; create() },
                 leadingIcon = { Icon(Icons.Rounded.Add, null, tint = colors.secondary) },
@@ -415,6 +416,7 @@ internal fun ProjectActions(project: ConversationProject, projects: List<Convers
                 supportingText = { if (duplicate) Text(tr(R.string.docklet_a_project_with_this_name_already)) })
         }
         "delete" -> AlertDialog(onDismissRequest = dismiss, title = { Text(tr(R.string.docklet_delete_4, project.name)) },
+            containerColor = MaterialTheme.colorScheme.surface,
             text = { Text(tr(R.string.docklet_only_the_project_grouping_will_be)) },
             confirmButton = { TextButton({
                 save(projects.filterNot { it.id == project.id })

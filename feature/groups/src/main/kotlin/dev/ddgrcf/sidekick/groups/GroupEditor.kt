@@ -1,5 +1,6 @@
 package dev.ddgrcf.sidekick.groups
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -117,7 +118,8 @@ internal fun GroupEditor(
                     Surface(
                         onClick = { focus.clearFocus(); inviting = true }, enabled = !busy,
                         modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
-                        color = colors.surfaceContainerLow, contentColor = colors.primary,
+                        color = Color.Transparent, contentColor = colors.primary,
+                        border = BorderStroke(1.dp, colors.outlineVariant),
                     ) {
                         Row(Modifier.heightIn(min = 52.dp).padding(horizontal = 12.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -218,6 +220,7 @@ internal fun GroupEditor(
     }
     faces.MemberEditor(preview, emptySet())
     if (deleting && room != null) AlertDialog(
+        containerColor = colors.surface,
         onDismissRequest = { deleting = false }, title = { Text(tr(R.string.group_delete)) },
         text = { Text(tr(R.string.group_remove)) },
         dismissButton = { TextButton({ deleting = false }) { Text(tr(R.string.group_dismiss)) } },
@@ -243,7 +246,7 @@ private fun GroupNameField(name: String, enabled: Boolean, error: Int?, change: 
             } }
         },
         colors = TextFieldDefaults.colors(
-            focusedContainerColor = colors.surfaceContainer, unfocusedContainerColor = colors.surfaceContainer,
+            focusedContainerColor = colors.surfaceContainerLow, unfocusedContainerColor = colors.surfaceContainerLow,
             focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
         ),
         isError = error != null,
@@ -272,7 +275,7 @@ private fun GroupMemberRow(
     val name = profile?.name?.takeIf { it.isNotBlank() } ?: avatars.name(room, tool)
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-            .background(if (selected) colors.primary.copy(alpha = 0.11f) else Color.Transparent)
+            .background(if (selected) colors.primaryContainer else Color.Transparent)
             .toggleable(selected, enabled = enabled, role = Role.Checkbox, onValueChange = toggle)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -296,7 +299,7 @@ private fun GroupMemberRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Column(Modifier.weight(1f)) {
                     Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall,
-                        color = if (selected) colors.primary else colors.onSurface)
+                        color = if (selected) colors.onPrimaryContainer else colors.onSurface)
                     if (!available) Text(
                         if (selected) tr(R.string.group_unavailable_member, agentName(tool)) else tr(R.string.group_unavailable),
                         style = MaterialTheme.typography.bodySmall, color = colors.error,

@@ -41,7 +41,7 @@ enum class TouchZone(val action: String) {
 
 /** 大图专用缓冲。深度反投影到角色局部空间，允许转身、俯仰和缩放后继续点按。 */
 class ModelPreview {
-    private val canvas = SculptCanvas.Buffer(SIZE).canvas
+    private val canvas = SculptCanvas.Buffer(SIZE).canvas.apply { inspection = true }
     val anchors get() = canvas.anchors
     private var id = ""
     private val pixels = canvas.buf.out
@@ -110,7 +110,6 @@ class ModelPreview {
         }
         canvas.view = view
         HiResSculpt.render(actor, pose, pixels, null, canvas)
-        PixelStack.drawMarks(actor.id, pose, pixels, SIZE, anchors)
         return pixels
     }
 
@@ -137,8 +136,8 @@ class ModelPreview {
 
     companion object {
         const val SIZE = PixelStack.RESOLUTION
-        fun hasJoints(id: String) = when (id) {
-            "head_bot", "head_tv", "head_kitty", "head_shiba", "robot", "lion", "cat",
+        fun hasJoints(id: String) = when (id.removePrefix("pet_")) {
+            "head_bot", "head_tv", "head_kitty", "head_shiba", "robot", "lion", "cat", "panda", "capybara",
             "dog", "bunny", "fox", "tiger", "spirit_deer", "nine_tail_fox", "cube_tv" -> true
             else -> false
         }

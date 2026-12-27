@@ -539,7 +539,7 @@ fun ChatAppFileExplorerSheet(
                     Text(
                         text = tr(R.string.docklet_supports_documents_and_media_up_to),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
@@ -567,11 +567,12 @@ fun ChatAppFileExplorerSheet(
                 ) {
                     items(filtered, key = { it.id }) { file ->
                         val icon = file.kind.icon
+                        val checked = file.uri in selected
                         Surface(
                             onClick = {
                                 selected = if (file.uri in selected) selected - file.uri else selected + (file.uri to file)
                             },
-                            color = MaterialTheme.colorScheme.surface,
+                            color = if (checked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 56.dp),
@@ -586,7 +587,7 @@ fun ChatAppFileExplorerSheet(
                                 Icon(
                                     imageVector = icon,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
+                                    tint = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(22.dp),
                                 )
                                 Column(
@@ -598,7 +599,7 @@ fun ChatAppFileExplorerSheet(
                                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                        overflow = TextOverflow.MiddleEllipsis,
                                     )
                                     val timeStr = remember(file.lastModifiedMs) {
                                         if (file.lastModifiedMs > 0L) {
@@ -624,7 +625,7 @@ fun ChatAppFileExplorerSheet(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                                androidx.compose.material3.Checkbox(checked = file.uri in selected, onCheckedChange = null)
+                                androidx.compose.material3.Checkbox(checked = checked, onCheckedChange = null)
                             }
                         }
                         HairlineDivider(Modifier.padding(start = 34.dp))

@@ -1,82 +1,83 @@
 package dev.ddgrcf.sidekick.motion
 
-import kotlin.math.exp
-
-/**
- * 每个通道保留自己的速度。目标改变时只替换目标值，从当前姿势继续走。
- * 取临界阻尼方程的解析解，采样率变化时不需要补播中间帧。
- */
+/** 复用 Rust 关节状态。依次存储当前位置、目标、速度和时间参数。 */
 internal class PoseDynamics {
-    private enum class Joint {
-        YAW, PITCH, ROLL, BOB, SHAKE, SQUASH, PAW_L, PAW_R, PAW_IN, LOOK_X, LOOK_Z, EAR_LAG,
-        EAR_L, EAR_R, NECK, REACH, COMPRESS, STRIDE, STEP_LIFT, AIR, REST, FOCUS, EXCITEMENT, IDLE
+    private companion object { const val COUNT = 24 }
+    private val frame = FloatArray(COUNT * 3 + 3)
+    private var ready = false
+
+    private fun record(pose: StackPose, offset: Int) {
+        frame[offset] = pose.yaw
+        frame[offset + 1] = pose.pitch
+        frame[offset + 2] = pose.roll
+        frame[offset + 3] = pose.bobY
+        frame[offset + 4] = pose.shakeX
+        frame[offset + 5] = pose.squash
+        frame[offset + 6] = pose.pawL
+        frame[offset + 7] = pose.pawR
+        frame[offset + 8] = pose.pawIn
+        frame[offset + 9] = pose.gazeX
+        frame[offset + 10] = pose.gazeZ
+        frame[offset + 11] = pose.earLag
+        frame[offset + 12] = pose.earLeft
+        frame[offset + 13] = pose.earRight
+        frame[offset + 14] = pose.neck
+        frame[offset + 15] = pose.reach
+        frame[offset + 16] = pose.compress
+        frame[offset + 17] = pose.stride
+        frame[offset + 18] = pose.stepLift
+        frame[offset + 19] = pose.airborne
+        frame[offset + 20] = pose.rest
+        frame[offset + 21] = pose.focus
+        frame[offset + 22] = pose.excitement
+        frame[offset + 23] = pose.idleWeight
     }
 
-    private val velocity = FloatArray(Joint.entries.size)
-    private var current: StackPose? = null
-
     fun reset(pose: StackPose) {
-        current = pose
-        velocity.fill(0f)
+        record(pose, 0)
+        frame.fill(0f, COUNT * 2)
+        ready = true
     }
 
     fun syncAngles(yaw: Float, roll: Float) {
-        current = current?.copy(yaw = yaw, roll = roll)
-        velocity[Joint.YAW.ordinal] = 0f
-        velocity[Joint.ROLL.ordinal] = 0f
+        frame[0] = yaw
+        frame[2] = roll
+        frame[COUNT * 2] = 0f
+        frame[COUNT * 2 + 2] = 0f
     }
 
     fun step(goal: StackPose, dtSec: Float, stiffness: Float, maxYawRate: Float): StackPose {
-        val last = current ?: return goal.also { reset(it) }
-        val dt = dtSec.coerceIn(0f, 0.6f)
-        val body = stiffness * 1.45f
-        val eyes = stiffness * 2.8f
-        val bodyDecay = exp(-body * dt)
-        val eyeDecay = exp(-eyes * dt)
-        fun follow(joint: Joint, from: Float, to: Float, fast: Boolean = false): Float {
-            val omega = if (fast) eyes else body
-            val decay = if (fast) eyeDecay else bodyDecay
-            val i = joint.ordinal
-            val offset = from - to
-            val change = velocity[i] + omega * offset
-            velocity[i] = (velocity[i] - omega * change * dt) * decay
-            return to + (offset + change * dt) * decay
-        }
-        fun angle(joint: Joint, from: Float, to: Float, rate: Float): Float {
-            val next = follow(joint, from, from + PixelStack.wrapAngle(to - from))
-            val limit = rate * dt
-            val travel = (next - from).coerceIn(-limit, limit)
-            velocity[joint.ordinal] = velocity[joint.ordinal].coerceIn(-rate, rate)
-            return PixelStack.wrapAngle(from + travel)
-        }
-        // 视线先到、头身跟随。平移弹簧和传感器已按事件时钟积分，避免二次阻尼。
-        val result = goal.copy(
-            yaw = angle(Joint.YAW, last.yaw, goal.yaw, minOf(maxYawRate, 16f)),
-            roll = angle(Joint.ROLL, last.roll, goal.roll, 16f),
-            pitch = follow(Joint.PITCH, last.pitch, goal.pitch),
-            bobY = follow(Joint.BOB, last.bobY, goal.bobY),
-            shakeX = follow(Joint.SHAKE, last.shakeX, goal.shakeX),
-            squash = follow(Joint.SQUASH, last.squash, goal.squash),
-            pawL = follow(Joint.PAW_L, last.pawL, goal.pawL),
-            pawR = follow(Joint.PAW_R, last.pawR, goal.pawR),
-            pawIn = follow(Joint.PAW_IN, last.pawIn, goal.pawIn),
-            gazeX = follow(Joint.LOOK_X, last.gazeX, goal.gazeX, true),
-            gazeZ = follow(Joint.LOOK_Z, last.gazeZ, goal.gazeZ, true),
-            earLag = follow(Joint.EAR_LAG, last.earLag, goal.earLag),
-            earLeft = follow(Joint.EAR_L, last.earLeft, goal.earLeft),
-            earRight = follow(Joint.EAR_R, last.earRight, goal.earRight),
-            neck = follow(Joint.NECK, last.neck, goal.neck),
-            reach = follow(Joint.REACH, last.reach, goal.reach),
-            compress = follow(Joint.COMPRESS, last.compress, goal.compress),
-            stride = follow(Joint.STRIDE, last.stride, goal.stride),
-            stepLift = follow(Joint.STEP_LIFT, last.stepLift, goal.stepLift),
-            airborne = follow(Joint.AIR, last.airborne, goal.airborne),
-            rest = follow(Joint.REST, last.rest, goal.rest),
-            focus = follow(Joint.FOCUS, last.focus, goal.focus),
-            excitement = follow(Joint.EXCITEMENT, last.excitement, goal.excitement),
-            idleWeight = follow(Joint.IDLE, last.idleWeight, goal.idleWeight),
+        if (!ready) return goal.also { reset(it) }
+        record(goal, COUNT)
+        frame[COUNT * 3] = dtSec
+        frame[COUNT * 3 + 1] = stiffness
+        frame[COUNT * 3 + 2] = minOf(maxYawRate, 16f)
+        NativeRig.solve(5, frame)
+        return goal.copy(
+            yaw = frame[0],
+            pitch = frame[1],
+            roll = frame[2],
+            bobY = frame[3],
+            shakeX = frame[4],
+            squash = frame[5],
+            pawL = frame[6],
+            pawR = frame[7],
+            pawIn = frame[8],
+            gazeX = frame[9],
+            gazeZ = frame[10],
+            earLag = frame[11],
+            earLeft = frame[12],
+            earRight = frame[13],
+            neck = frame[14],
+            reach = frame[15],
+            compress = frame[16],
+            stride = frame[17],
+            stepLift = frame[18],
+            airborne = frame[19],
+            rest = frame[20],
+            focus = frame[21],
+            excitement = frame[22],
+            idleWeight = frame[23],
         )
-        current = result
-        return result
     }
 }

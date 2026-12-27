@@ -880,7 +880,7 @@ internal fun SessionComposer(
                         style = MaterialTheme.typography.titleLarge)
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        color = MaterialTheme.colorScheme.surface,
                         border = BorderStroke(0.5.dp, extras.hairline),
                     ) {
                         Row(
@@ -926,7 +926,7 @@ internal fun SessionComposer(
                                 action()
                             },
                             shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            color = MaterialTheme.colorScheme.surface,
                             border = BorderStroke(0.5.dp, extras.hairline),
                             modifier = Modifier
                                 .weight(1f)
@@ -1138,7 +1138,8 @@ internal fun PendingAttachmentChip(
     val icon = att.kind.icon
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(
             modifier = Modifier.padding(start = 10.dp).clickable {
@@ -1163,7 +1164,7 @@ internal fun PendingAttachmentChip(
                     text = att.name,
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    overflow = TextOverflow.MiddleEllipsis,
                 )
                 Text(
                     text = buildString {
@@ -1325,7 +1326,8 @@ private fun PendingQuoteChip(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
@@ -1366,6 +1368,7 @@ internal fun QuotePreviewDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text(tr(R.string.docklet_quote_2, author), maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
             Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
@@ -1393,7 +1396,7 @@ private fun SlashCommandAutocompleteSheet(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(0.5.dp, extras.hairline),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -1488,7 +1491,8 @@ private fun SlashCommandAutocompleteSheet(
                     Surface(
                         onClick = onToggleLivePty,
                         shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(0.5.dp, extras.hairline),
                     ) {
                         Text(
                             text = tr(R.string.docklet_switch_to_terminal),
@@ -1573,7 +1577,7 @@ private fun FileMentionAutocompleteSheet(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(0.5.dp, extras.hairline),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {

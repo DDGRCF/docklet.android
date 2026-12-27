@@ -2,7 +2,6 @@ package dev.ddgrcf.sidekick.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -35,7 +34,7 @@ internal fun SessionNoticeLayer(content: @Composable () -> Unit) {
     Box {
         content()
         if (notices.windows.lastOrNull() === window) {
-            SnackbarHost(notices.host, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+            SessionSnackbarHost(notices.host, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
         }
     }
 }

@@ -30,13 +30,14 @@ class MediaExportTest {
     fun equivalentLinksShareOnePendingTransferThenOpenTheSavedCopy() = runBlocking {
         var rows = emptyList<DownloadRow>()
         var starts = 0
+        val transfers = mutableListOf<Pair<String, Boolean>>()
         val task = Job()
         val jobs = mutableMapOf<String, Job>()
         suspend fun open(req: DownloadRequest) = req.openWorkspaceCopy({ rows }, jobs, { requested ->
             starts++
             jobs[requested.key] = task
             rows = listOf(DownloadRow(DownloadRecord(requested), FileDownloadUi(active = true), ""))
-        }) { it.uri.ifBlank { null } }
+        }, onTransfer = { row, repeated -> transfers += row.key to repeated }) { it.uri.ifBlank { null } }
         val first = async(start = CoroutineStart.UNDISPATCHED) { open(report) }
         val alias = report.copy(session = "resumed", path = "/repo/out//./report.pdf")
         val second = async(start = CoroutineStart.UNDISPATCHED) { open(alias) }
@@ -46,7 +47,25 @@ class MediaExportTest {
         assertEquals("saved", second.await())
         assertEquals("saved", open(alias))
         assertEquals(1, starts)
+        assertEquals(listOf(report.key to false, report.key to true), transfers)
         assertFalse(report.matchesLink(alias.copy(path = "/repo/symlink/../out/report.pdf")))
+    }
+
+    @Test
+    fun apkLinkReportsTheTransferWithoutWaitingForInstallation() = runBlocking {
+        val apk = report.copy(name = "update.apk", path = "update.apk")
+        var rows = emptyList<DownloadRow>()
+        val jobs = mutableMapOf<String, Job>()
+        val transfers = mutableListOf<Boolean>()
+        suspend fun click() = apk.openWorkspaceCopy<String>({ rows }, jobs, {
+            check(jobs.isEmpty())
+            jobs[it.key] = Job()
+            rows = listOf(DownloadRow(DownloadRecord(it), FileDownloadUi(active = true), ""))
+        }, onTransfer = { _, repeated -> transfers += repeated }) { error("不应自动打开安装器") }
+        assertNull(click())
+        assertNull(click())
+        assertEquals(listOf(false, true), transfers)
+        jobs.getValue(apk.key).cancel()
     }
 
     @Test
@@ -88,10 +107,11 @@ class MediaExportTest {
         var rows = listOf(stale)
         val task = Job()
         var starts = 0
+        val transfers = mutableListOf<Boolean>()
         suspend fun click(duringLookup: () -> Unit = {}) = report.openWorkspaceCopy({ rows }, mapOf(report.key to task), {
             starts++
             rows = listOf(DownloadRow(DownloadRecord(report), FileDownloadUi(active = true), ""))
-        }) {
+        }, onTransfer = { _, repeated -> transfers += repeated }) {
             if (it.uri == "gone") duringLookup()
             it.uri.takeIf { uri -> uri == "saved" }
         }
@@ -104,6 +124,7 @@ class MediaExportTest {
         assertEquals("saved", first.await())
         assertEquals("saved", second.await())
         assertEquals(1, starts)
+        assertEquals(listOf(false, true), transfers)
     }
 
     @Test

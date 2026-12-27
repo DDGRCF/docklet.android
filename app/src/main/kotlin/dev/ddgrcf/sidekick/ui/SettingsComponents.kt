@@ -78,13 +78,14 @@ internal fun SettingsButton(
         SettingsAction.Destructive -> ButtonDefaults.buttonColors(
             containerColor = colors.errorContainer, contentColor = colors.onErrorContainer,
         )
-        SettingsAction.Secondary -> ButtonDefaults.buttonColors(
-            containerColor = colors.secondaryContainer, contentColor = colors.onSecondaryContainer,
-        )
+        SettingsAction.Secondary -> ButtonDefaults.outlinedButtonColors()
     }
     Button(
         onClick = onClick, modifier = target, enabled = enabled,
         shape = SettingsTokens.ControlShape, contentPadding = SettingsTokens.ButtonContentPadding,
+        border = if (action == SettingsAction.Secondary) {
+            BorderStroke(1.dp, if (enabled) colors.outlineVariant else colors.onSurface.copy(alpha = .12f))
+        } else null,
         elevation = null, colors = palette, content = content,
     )
 }

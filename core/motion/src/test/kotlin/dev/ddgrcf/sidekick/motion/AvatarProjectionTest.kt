@@ -47,8 +47,10 @@ class AvatarProjectionTest {
 
     @Test fun marksScaleWithThePortraitInsteadOfStayingAtDesignCoordinates() {
         fun checkCenter(pose: StackPose, x: Float, y: Float) {
-            pixels.fill(0)
-            PixelStack.drawMarks("cat", pose, pixels, n, anchors)
+            val canvas = SculptCanvas.acquireBuffer().canvas
+            canvas.reset(0f)
+            PixelStack.queueMarks("cat", pose, canvas)
+            canvas.finish(pixels, outline = false)
             val lit = pixels.indices.filter { pixels[it] != 0 }
             assertTrue(lit.isNotEmpty())
             val cx = (lit.minOf { it % n } + lit.maxOf { it % n }) / (2f * n)
@@ -77,7 +79,7 @@ class AvatarProjectionTest {
 
     @Test fun breathTouchesTheMovingJawAndStopsAtRest() {
         val plain = IntArray(n * n)
-        for (actor in PixelStack.characters.filter { PixelStack.signatureBurst(it.id) == "fire" && it.id != "phoenix" }) {
+        for (actor in PixelStack.characters.filter { PixelStack.signatureBurst(it.id) == "fire" && it.id !in setOf("phoenix", "blazing_ape") }) {
             val action = PixelStack.signatureAction(actor.id)
             val duration = PixelStack.clipDurationMs(action)
             var visible = 0
@@ -93,6 +95,32 @@ class AvatarProjectionTest {
                 if (pixels.indices.any { pixels[it] != plain[it] && abs(it % n - x) <= 9 && abs(it / n - y) <= 9 }) visible++
             }
             assertTrue(visible >= 3, actor.id)
+        }
+    }
+
+    @Test fun apeHitsTheGroundTwiceAfterLiftingBothFists() {
+        val actor = PixelStack.characters[44]
+        val action = actor.body.signature
+        val plain = IntArray(n * n)
+        var raised = 0f
+        for (step in listOf(8, 11, 19, 21)) {
+            val time = PixelStack.clipDurationMs(action) * step / 32
+            val pose = PixelStack.pose(action, time, localElapsedMs = time)
+            PixelStack.render(actor, pose, pixels, null, anchors)
+            val height = (anchors.y("pawL") + anchors.y("pawR")) * 0.5f
+            if (step == 8 || step == 19) {
+                raised = height
+                continue
+            }
+            assertTrue(height > raised + 0.06f, "第 $step 帧双拳没有落下")
+            PixelStack.render(actor, pose.copy(fxMark = null), plain)
+            val ground = (anchors.y("feet").coerceIn(86f / 128, 109f / 128) * n).toInt()
+            for (hand in listOf("pawL", "pawR")) {
+                val x = (anchors.x(hand).coerceIn(27f / 128, 100f / 128) * n).toInt()
+                assertTrue(pixels.indices.any { pixels[it] != plain[it] &&
+                    abs(it % n - x) < n / 10 && it / n in ground..ground + n / 10 },
+                    "第 $step 帧 $hand 下方没有冲击")
+            }
         }
     }
 

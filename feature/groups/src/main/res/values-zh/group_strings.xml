@@ -46,8 +46,10 @@
     <string name="group_replying">正在输入…</string>
     <string name="group_typing">%1$s 正在输入…</string>
     <string name="group_followup">接话</string>
-    <string name="group_thinking">思考中</string>
-    <string name="group_reviewing">在看大家发言</string>
+    <string name="group_progress_members">正在处理的成员：%1$s</string>
+    <string name="group_progress_expand">展开成员头像</string>
+    <string name="group_progress_collapse">收起成员头像</string>
+    <string name="group_progress_all">查看所有活跃成员</string>
     <string name="group_member_think">思考中</string>
     <string name="group_member_review">接话中</string>
     <string name="group_new_messages">新消息</string>

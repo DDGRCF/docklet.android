@@ -1208,6 +1208,7 @@ internal fun BridgeContent(
 
     pendingStopSession?.let { target ->
         AlertDialog(
+            containerColor = MaterialTheme.colorScheme.surface,
             onDismissRequest = { pendingStopSession = null },
             title = { Text(tr(if (target.sid.isDesktopLink()) R.string.desktop_detach else R.string.docklet_stop_and_remove_session)) },
             text = { Text(if (target.sid.isDesktopLink()) tr(R.string.desktop_detach_hint)
@@ -1622,7 +1623,7 @@ private fun SessionListRow(
         } else {
             Box(
                 Modifier.size(ProjectIconSlot).background(
-                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .09f),
+                    MaterialTheme.colorScheme.surfaceContainer,
                     ProjectTileShape,
                 ),
                 contentAlignment = Alignment.Center,

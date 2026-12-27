@@ -965,6 +965,7 @@ private fun AgentDefaultButton(
     if (confirmUpdate) {
         AlertDialog(
             onDismissRequest = { confirmUpdate = false },
+            containerColor = MaterialTheme.colorScheme.surface,
             title = { Text(tr(R.string.docklet_update_default_2)) },
             text = {
                 Text(
@@ -992,6 +993,7 @@ private fun AgentDefaultButton(
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
+            containerColor = MaterialTheme.colorScheme.surface,
             title = { Text(tr(R.string.docklet_clear_default_2)) },
             text = { Text(tr(R.string.docklet_new_sessions_will_use_the_agent)) },
             confirmButton = {
@@ -1087,6 +1089,7 @@ fun SessionSettingsBottomSheet(
     if (confirmFull && canChange && RuntimeModeUi.FULL_ACCESS in runtimeModes) {
         AlertDialog(
             onDismissRequest = { confirmFull = false },
+            containerColor = MaterialTheme.colorScheme.surface,
             title = { Text(tr(R.string.docklet_allow_full_access)) },
             text = {
                 Text(if (codex) tr(R.string.docklet_starting_with_the_next_input_codex)
@@ -1305,7 +1308,7 @@ fun SessionSettingsBottomSheet(
                 item(key = "models-summary") {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        color = MaterialTheme.colorScheme.surface,
                         border = BorderStroke(0.5.dp, SidekickThemeExtras.colors.hairline),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1531,6 +1534,7 @@ fun DockedApprovalCard(
     if (confirmAlways && "acceptAlways" in actions) {
         AlertDialog(
             onDismissRequest = { confirmAlways = false },
+            containerColor = MaterialTheme.colorScheme.surface,
             title = { Text(tr(R.string.docklet_always_allow)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1670,7 +1674,7 @@ fun DockedApprovalCard(
                     Surface(
                         onClick = { decide("decline") },
                         shape = shape,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        color = Color.Transparent,
                         border = BorderStroke(0.5.dp, extras.hairline),
                         modifier = Modifier.weight(0.55f).heightIn(min = 48.dp),
                     ) {
@@ -1705,7 +1709,7 @@ fun DockedApprovalCard(
                         Surface(
                             onClick = { showScopes = true },
                             shape = shape,
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            color = Color.Transparent,
                             border = BorderStroke(0.5.dp, extras.hairline),
                             modifier = Modifier.size(48.dp),
                         ) {
@@ -1721,7 +1725,7 @@ fun DockedApprovalCard(
                             expanded = showScopes,
                             onDismissRequest = { showScopes = false },
                             shape = RoundedCornerShape(16.dp),
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            containerColor = MaterialTheme.colorScheme.surface,
                             border = BorderStroke(0.5.dp, extras.hairline),
                         ) {
                             val menuColors = MenuDefaults.itemColors(
@@ -1790,7 +1794,7 @@ private fun DockedCardBtwPill(
         },
         interactionSource = interactionSource,
         shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(0.5.dp, extras.hairline),
         modifier = modifier.graphicsLayer {
             scaleX = pressScale
@@ -1846,7 +1850,7 @@ internal fun QuestionDetailHoverDialog(
                 .heightIn(max = 540.dp)
                 .testTag("question_hover_preview_dialog"),
             shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(0.5.dp, extras.hairline),
             shadowElevation = 6.dp,
         ) {
@@ -2173,7 +2177,7 @@ internal fun DockedUserInputCard(
                                     },
                                 ),
                             shape = RoundedCornerShape(12.dp),
-                            color = if (isPicked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.45f),
+                            color = if (isPicked) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                             border = BorderStroke(
                                 width = if (isPicked) 1.dp else 0.5.dp,
                                 color = if (isPicked) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else extras.hairline,
@@ -2736,13 +2740,13 @@ fun WorkspaceContextSheet(
     onDismiss: () -> Unit,
 ) {
     val view = LocalView.current
-    var selectedTab by remember(initialTab) { mutableStateOf(if (initialTab == "files") "files" else "diff") }
+    var showFiles by rememberSaveable(initialTab) { mutableStateOf(initialTab == "files") }
 
     val changedCount = workspaceContext.changedFiles.size
 
     // Restores the directory this session last stayed in when the file tab becomes visible.
-    LaunchedEffect(selectedTab) {
-        if (selectedTab == "files") onOpenFileBrowser()
+    LaunchedEffect(showFiles) {
+        if (showFiles) onOpenFileBrowser()
     }
 
     DockletSheet(onDismissRequest = onDismiss) {
@@ -2750,7 +2754,7 @@ fun WorkspaceContextSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .heightIn(max = 580.dp)
+                .height(580.dp)
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -2789,12 +2793,8 @@ fun WorkspaceContextSheet(
                     contentDescription = tr(R.string.docklet_refresh_workspace_context),
                     onClick = {
                         SidekickHaptics.click(view)
-                        if (selectedTab == "files") {
-                            onReloadFileBrowser()
-                            onRefresh(true)
-                        } else {
-                            onRefresh(selectedTab == "diff")
-                        }
+                        if (showFiles) onReloadFileBrowser()
+                        onRefresh(true)
                     },
                 )
                 IconButton(
@@ -2805,42 +2805,45 @@ fun WorkspaceContextSheet(
                 }
             }
 
-            WorkspaceSheetSegmentedTabs(
-                selectedTab = selectedTab,
-                changedCount = changedCount,
-                onSelectDiff = {
-                    selectedTab = "diff"
-                    if (workspaceContext.gitDiff.isBlank()) {
-                        onRefresh(true)
-                    }
+            SheetPages(
+                first = SheetPageTab(
+                    label = if (changedCount > 0) tr(R.string.docklet_changes_diff, changedCount) else tr(R.string.docklet_changes_diff_2),
+                    icon = ProjectIcons.Code,
+                    modifier = Modifier.testTag("workspace_sheet_tab_diff"),
+                ),
+                second = SheetPageTab(
+                    label = tr(R.string.docklet_file),
+                    icon = OpenFolderIcon,
+                    modifier = Modifier.testTag("workspace_sheet_tab_files"),
+                ),
+                showSecond = showFiles,
+                onSelect = { files ->
+                    SidekickHaptics.tick(view)
+                    showFiles = files
+                    if (!files && workspaceContext.gitDiff.isBlank()) onRefresh(true)
                 },
-                onSelectFiles = { selectedTab = "files" },
-            )
-
-            if (selectedTab == "files") {
-                WorkspaceFileBrowser(
-                    state = fileBrowser,
-                    changedFiles = workspaceContext.changedFiles,
-                    onToggleDir = onToggleDir,
-                    onOpenFile = onOpenFile,
-                    onRetryDir = onRetryDir,
-                    onReloadRoot = onReloadFileBrowser,
-                    onCollapseLastDir = onCollapseLastDir,
-                    onBackAtRoot = onDismiss,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f, fill = false),
-                )
-            } else {
-                WorkspaceDiffContent(
-                    workspaceContext = workspaceContext,
-                    loading = loading,
-                    onAttachSummary = onAttachDiffSummary,
-                    onDismiss = onDismiss,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f, fill = false),
-                )
+            ) { files ->
+                if (files) {
+                    WorkspaceFileBrowser(
+                        state = fileBrowser,
+                        changedFiles = workspaceContext.changedFiles,
+                        onToggleDir = onToggleDir,
+                        onOpenFile = onOpenFile,
+                        onRetryDir = onRetryDir,
+                        onReloadRoot = onReloadFileBrowser,
+                        onCollapseLastDir = { showFiles && onCollapseLastDir() },
+                        onBackAtRoot = onDismiss,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    WorkspaceDiffContent(
+                        workspaceContext = workspaceContext,
+                        loading = loading,
+                        onAttachSummary = onAttachDiffSummary,
+                        onDismiss = onDismiss,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
         }
     }
@@ -2860,36 +2863,6 @@ fun WorkspaceContextSheet(
 }
 
 @Composable
-private fun WorkspaceSheetSegmentedTabs(
-    selectedTab: String,
-    changedCount: Int,
-    onSelectDiff: () -> Unit,
-    onSelectFiles: () -> Unit,
-) {
-    val view = LocalView.current
-    SheetTabs {
-        SheetTab(
-            label = if (changedCount > 0) tr(R.string.docklet_changes_diff, changedCount) else tr(R.string.docklet_changes_diff_2),
-            icon = ProjectIcons.Code,
-            selected = selectedTab == "diff",
-            modifier = Modifier.testTag("workspace_sheet_tab_diff"),
-        ) {
-            SidekickHaptics.tick(view)
-            onSelectDiff()
-        }
-        SheetTab(
-            label = tr(R.string.docklet_file),
-            icon = OpenFolderIcon,
-            selected = selectedTab == "files",
-            modifier = Modifier.testTag("workspace_sheet_tab_files"),
-        ) {
-            SidekickHaptics.tick(view)
-            onSelectFiles()
-        }
-    }
-}
-
-@Composable
 private fun WorkspaceActionButton(
     icon: ImageVector,
     label: String,
@@ -2897,27 +2870,14 @@ private fun WorkspaceActionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val extras = SidekickThemeExtras.colors
-    val containerColor = if (emphasized) {
-        MaterialTheme.colorScheme.primaryContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerLow
-    }
-    val contentColor = if (emphasized) {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
-    val borderColor = if (emphasized) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
-    } else {
-        extras.hairline
-    }
+    val colors = MaterialTheme.colorScheme
+    val contentColor = if (emphasized) colors.primary else colors.onSurface
+    val borderColor = if (emphasized) colors.primary.copy(alpha = 0.4f) else colors.outlineVariant
     Surface(
         onClick = onClick,
         modifier = modifier.defaultMinSize(minHeight = 44.dp),
         shape = RoundedCornerShape(10.dp),
-        color = containerColor,
+        color = Color.Transparent,
         contentColor = contentColor,
         border = BorderStroke(0.5.dp, borderColor),
     ) {
@@ -2929,7 +2889,7 @@ private fun WorkspaceActionButton(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (emphasized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (emphasized) colors.primary else colors.onSurfaceVariant,
                 modifier = Modifier.size(16.dp),
             )
             Spacer(Modifier.width(6.dp))
@@ -2962,7 +2922,7 @@ internal fun SessionUsageSection(
 
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(0.5.dp, extras.hairline),
         modifier = Modifier
             .fillMaxWidth()
@@ -3219,7 +3179,7 @@ private fun SettingsTactileIconButton(
             urgent && pressed && enabled -> MaterialTheme.colorScheme.errorContainer
             urgent -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f)
             (pressed && enabled) || highlighted -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-            else -> MaterialTheme.colorScheme.surfaceContainerHigh
+            else -> MaterialTheme.colorScheme.surfaceContainerLow
         },
         animationSpec = tween(durationMillis = 90),
         label = "settings_chip_bg",
@@ -3228,7 +3188,7 @@ private fun SettingsTactileIconButton(
         targetValue = when {
             urgent -> MaterialTheme.colorScheme.onErrorContainer
             (pressed && enabled) || highlighted -> MaterialTheme.colorScheme.primary
-            else -> MaterialTheme.colorScheme.onSurface
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
         },
         animationSpec = tween(durationMillis = 90),
         label = "settings_chip_fg",

@@ -128,7 +128,7 @@ internal fun OfflinePushSettingsPage(
             ) {
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
                     border = BorderStroke(0.5.dp, SidekickThemeExtras.colors.hairline),
                 ) {
                     Row(
@@ -449,6 +449,7 @@ internal fun OfflinePushSettingsPage(
 
     if (showSecurityInfo) {
         AlertDialog(
+            containerColor = MaterialTheme.colorScheme.surface,
             onDismissRequest = { showSecurityInfo = false },
             title = { Text(tr(R.string.docklet_offline_push_privacy)) },
             text = {

@@ -25,15 +25,35 @@ class DesktopLayoutTest {
     @get:Rule val compose = createComposeRule()
 
     @Test fun retryKeepsTheRequestedAccessUnlessViewOnlyIsExplicit() {
-        val attempts = mutableListOf<Boolean>()
-        var control by mutableStateOf(true)
-        compose.setContent { DesktopRetryActions(control) { attempts += it } }
+        var options by mutableStateOf(DesktopPreviewOptions(chooseAgain = true))
+        compose.setContent { DesktopRetryActions(options, preparing = false) { options = it } }
         compose.onNodeWithText("重新连接").performClick()
+        compose.runOnIdle { assertEquals(DesktopPreviewOptions(), options) }
         compose.onNodeWithText("仅查看").performClick()
-        compose.runOnIdle { control = false }
+        compose.runOnIdle { assertEquals(DesktopPreviewOptions(pointer = false), options) }
         compose.onNodeWithText("仅查看").assertDoesNotExist()
         compose.onNodeWithText("重新连接").performClick()
-        compose.runOnIdle { assertEquals(listOf(true, false, false), attempts) }
+        compose.runOnIdle {
+            assertEquals(DesktopPreviewOptions(pointer = false, softwareRetry = true), options)
+        }
+    }
+
+    @Test fun chooseAgainKeepsAccessAndDiscardsResumeSourceAndSoftwareFallback() {
+        var options by mutableStateOf(DesktopPreviewOptions())
+        compose.setContent { DesktopRetryActions(options, preparing = true) { options = it } }
+        for (pointer in listOf(true, false)) {
+            compose.runOnIdle {
+                options = DesktopPreviewOptions(pointer = pointer, restoring = true, selected = 3, softwareRetry = true)
+            }
+            compose.onNodeWithText("在电脑上重新选择").assertIsDisplayed().performClick()
+            compose.runOnIdle {
+                assertEquals(DesktopPreviewOptions(pointer = pointer, chooseAgain = true), options)
+            }
+            compose.onNodeWithText("重新连接").performClick()
+            compose.runOnIdle {
+                assertEquals(DesktopPreviewOptions(pointer = pointer, softwareRetry = true), options)
+            }
+        }
     }
 
     @Test fun boundsFollowKeyboardAndSmallWindows() {

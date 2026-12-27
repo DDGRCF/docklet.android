@@ -64,7 +64,7 @@ internal fun QuotaPlaceholder(loading: Boolean) {
             LinearProgressIndicator(
                 modifier = Modifier.width(40.dp).height(2.dp),
                 color = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
-                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                trackColor = MaterialTheme.colorScheme.outlineVariant,
             )
         } else {
             Text("—", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

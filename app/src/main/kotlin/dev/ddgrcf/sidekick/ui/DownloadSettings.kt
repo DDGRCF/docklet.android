@@ -73,6 +73,7 @@ internal fun DownloadSettings(protectedPaths: () -> Set<String>, onNotify: (Stri
             })
     }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false },
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text(tr(R.string.docklet_clear_attachment_cache_2)) },
         text = { Text(tr(R.string.docklet_only_app_cache_older_than_24)) },
         confirmButton = { SettingsButton(SettingsAction.Destructive, {

@@ -2,6 +2,7 @@ package dev.ddgrcf.sidekick
 
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.compositeOver
+import dev.ddgrcf.sidekick.ui.selectedTabSurface
 import dev.ddgrcf.sidekick.ui.sendButtonBackground
 import dev.ddgrcf.sidekick.ui.sendButtonForeground
 import androidx.compose.ui.graphics.asImageBitmap
@@ -12,7 +13,12 @@ import dev.ddgrcf.sidekick.ui.HandoverFeedback
 import dev.ddgrcf.sidekick.data.HandoverInbox
 import dev.ddgrcf.sidekick.data.HandoverReceipt
 import dev.ddgrcf.sidekick.ui.DownloadNotice
+import dev.ddgrcf.sidekick.ui.DownloadNotifications
+import dev.ddgrcf.sidekick.ui.DownloadRows
 import dev.ddgrcf.sidekick.ui.DownloadRow
+import dev.ddgrcf.sidekick.ui.DownloadRowHeader
+import dev.ddgrcf.sidekick.ui.DownloadBatchMenu
+import dev.ddgrcf.sidekick.ui.SessionSnackbarHost
 import dev.ddgrcf.sidekick.ui.ToolIcon
 import dev.ddgrcf.sidekick.ui.ToolVisuals
 import dev.ddgrcf.sidekick.ui.DownloadRecord
@@ -189,12 +195,14 @@ class AppUiTest {
         lateinit var extras: dev.ddgrcf.sidekick.ui.theme.SidekickExtendedColors
         var button = androidx.compose.ui.graphics.Color.Unspecified
         var switchTrack = androidx.compose.ui.graphics.Color.Unspecified
+        var selectedTab = androidx.compose.ui.graphics.Color.Unspecified
         composeRule.setContent {
             SidekickTheme(darkTheme = dark.value) {
                 colors = androidx.compose.material3.MaterialTheme.colorScheme
                 extras = dev.ddgrcf.sidekick.ui.theme.SidekickThemeExtras.colors
                 button = androidx.compose.material3.ButtonDefaults.buttonColors().containerColor
                 switchTrack = androidx.compose.material3.SwitchDefaults.colors().checkedTrackColor
+                selectedTab = colors.selectedTabSurface
             }
         }
         for (night in listOf(false, true)) {
@@ -207,6 +215,9 @@ class AppUiTest {
                 assertEquals(colors.primary, colors.secondary)
                 assertEquals(colors.primary, button)
                 assertEquals(colors.primary, switchTrack)
+                assertEquals(colors.outlineVariant, extras.hairline)
+                assertEquals(colors.surfaceVariant, colors.surfaceContainerLow)
+                assertTrue(selectedTab.luminance() > colors.surfaceContainerLow.luminance())
                 assertEquals(colors.primary, colors.sendButtonBackground(true))
                 val idle = colors.sendButtonBackground(false)
                 assertEquals(colors.primaryContainer, idle)
@@ -217,6 +228,9 @@ class AppUiTest {
                     colors.onBackground to colors.background,
                     colors.onPrimary to colors.primary,
                     colors.primary to colors.surface,
+                    colors.primary to selectedTab,
+                    colors.onSurfaceVariant to colors.surface,
+                    colors.onSurfaceVariant to colors.surfaceContainer,
                     colors.primary to colors.background,
                     colors.onPrimaryContainer to colors.primaryContainer,
                     colors.onSurfaceVariant to colors.primaryContainer,
@@ -1023,6 +1037,109 @@ class AppUiTest {
         assertEquals("重试", DownloadNotice(failed).action)
         assertEquals("report.pdf · 连接超时，请重试", DownloadNotice(failed).text)
         assertEquals(null, DownloadNotice(saved, "没有文件访问权限").action)
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w360dp-h720dp")
+    fun downloadNoticeFindsTheExactRowAfterProgressUpdatesAndRepeatedClicks() {
+        val events = kotlinx.coroutines.flow.MutableSharedFlow<DownloadNotice>(extraBufferCapacity = 2)
+        val host = androidx.compose.material3.SnackbarHostState()
+        val rows = (1..40).map { i ->
+            val request = DownloadRequest("b", "s", "report.pdf", path = "/dir$i/report.pdf")
+            DownloadRow(DownloadRecord(request), dev.ddgrcf.sidekick.vm.FileDownloadUi(active = true), "")
+        }
+        val target = rows[34]
+        val located = mutableListOf<String>()
+        var open by mutableStateOf(false)
+        var selected by mutableStateOf<String?>(null)
+        composeRule.setContent {
+            SidekickTheme(darkTheme = false) {
+                DownloadNotifications(events, host, onViewDownload = {
+                    open = true
+                    selected = it
+                }) { error("不应重发") }
+                if (open) {
+                    androidx.compose.foundation.layout.Column {
+                        DownloadRows(rows, selected, onDownloadLocated = {
+                            located += checkNotNull(selected)
+                            selected = null
+                        }) { row -> androidx.compose.material3.Text(row.request.path) }
+                    }
+                }
+                SessionSnackbarHost(host)
+            }
+        }
+        composeRule.runOnIdle { events.tryEmit(DownloadNotice(target)) }
+        composeRule.onNodeWithText("正在下载 report.pdf").assertIsDisplayed()
+        composeRule.onNodeWithText("查看").assertIsDisplayed()
+        composeRule.runOnIdle {
+            val updated = target.copy(progress = target.progress.copy(bytes = 512L))
+            events.tryEmit(DownloadNotice(updated, alreadyDownloading = true))
+        }
+        composeRule.onNodeWithText("已经在下载了").assertIsDisplayed()
+        composeRule.onNodeWithText("正在下载 report.pdf").assertDoesNotExist()
+        composeRule.onNodeWithText("查看").performClick()
+        composeRule.onNodeWithText(target.request.path).assertIsDisplayed()
+        composeRule.runOnIdle { assertEquals(listOf(target.key), located) }
+        // 已打开下载记录后滚走，再按已保存提示的「查看」，仍应回到同一行。
+        composeRule.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        composeRule.onNodeWithText(rows.first().request.path).assertIsDisplayed()
+        composeRule.runOnIdle {
+            events.tryEmit(DownloadNotice(target.copy(
+                record = target.record.copy(uri = "content://report"),
+                progress = target.progress.copy(active = false),
+            )))
+        }
+        composeRule.onNodeWithText("已保存 report.pdf").assertIsDisplayed()
+        composeRule.onNodeWithText("查看").performClick()
+        composeRule.onNodeWithText(target.request.path).assertIsDisplayed()
+        composeRule.runOnIdle { assertEquals(listOf(target.key, target.key), located) }
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h640dp")
+    fun downloadRowKeepsOnePrimaryActionAndOneRedownloadEntry() {
+        val name = "Docklet-" + "长文件名".repeat(10) + "-0.3.80.apk"
+        val request = DownloadRequest("b", "s", name, path = "/out/$name")
+        val active = DownloadRow(DownloadRecord(request), dev.ddgrcf.sidekick.vm.FileDownloadUi(active = true), "")
+        var row by mutableStateOf(active)
+        var action = ""
+        var cleared = emptySet<String>()
+        composeRule.setContent {
+            SidekickTheme(darkTheme = true) {
+                androidx.compose.foundation.layout.Column {
+                    DownloadBatchMenu(listOf(row), onPause = {}, onResume = {}, onClear = { cleared = it })
+                    DownloadRowHeader(row, apk = true,
+                        onOpen = { action = "open" }, onShare = { action = "share" }, onSaveAs = { action = "save" },
+                        onStart = { action = "start" }, onPause = { action = "pause" }, onRemove = { action = "remove" })
+                }
+            }
+        }
+        val batch = composeRule.onNodeWithContentDescription("批量管理下载")
+        batch.assertIsNotEnabled()
+        val top = composeRule.onNodeWithText(name).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+        composeRule.onNodeWithText("暂停").performClick()
+        assertEquals("pause", action)
+        composeRule.onNodeWithText("取消").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("更多文件操作").performClick()
+        composeRule.onNodeWithText("取消").assertIsDisplayed()
+        composeRule.runOnIdle {
+            row = active.copy(record = active.record.copy(uri = "content://saved"), progress = active.progress.copy(active = false))
+        }
+        assertEquals(top, composeRule.onNodeWithText(name).fetchSemanticsNode().boundsInRoot.top)
+        composeRule.onNodeWithText("取消").assertDoesNotExist()
+        composeRule.onNodeWithText("安装").assertIsDisplayed().performClick()
+        assertEquals("open", action)
+        composeRule.onNodeWithText("分享").assertDoesNotExist()
+        composeRule.onNodeWithText("重新下载").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("更多文件操作").performClick()
+        composeRule.onNodeWithText("分享").assertIsDisplayed()
+        composeRule.onNodeWithText("另存为").assertIsDisplayed()
+        composeRule.onNodeWithText("重新下载").assertIsDisplayed().performClick()
+        assertEquals("start", action)
+        batch.assertIsEnabled().performClick()
+        composeRule.onNodeWithText("清除 1 条完成记录").performClick()
+        assertEquals(setOf(request.key), cleared)
     }
 
     @Test
@@ -3267,6 +3384,35 @@ class AppUiTest {
         composeRule.onNodeWithText("Old task").performTouchInput { longClick() }
         composeRule.onNodeWithText("从列表移除").assertIsDisplayed().performClick()
         assertEquals(listOf("conv-1"), deletedHistory)
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w390dp-h844dp")
+    fun workspaceSwitchPreservesHeightAndFileFilter() {
+        var visits = 0
+        composeRule.setContent {
+            SidekickTheme(darkTheme = false) {
+                WorkspaceContextSheet(
+                    workspaceContext = WorkspaceContextUi(cwd = "/repo", gitBranch = "main"),
+                    loading = false, initialTab = "diff", onRefresh = {}, onAttachDiffSummary = {},
+                    onOpenFileBrowser = { visits++ }, onDismiss = {},
+                )
+            }
+        }
+        val files = composeRule.onNodeWithTag("workspace_sheet_tab_files")
+        val diff = composeRule.onNodeWithTag("workspace_sheet_tab_diff")
+        val search = composeRule.onNodeWithTag("workspace_files_filter")
+        val header = files.fetchSemanticsNode().boundsInRoot
+        assertEquals(0, visits)
+        files.performClick()
+        search.assertIsDisplayed().performTextInput("docklet")
+        diff.performClick()
+        assertEquals(header, files.fetchSemanticsNode().boundsInRoot)
+        search.assertDoesNotExist()
+        files.performClick()
+        search.assertTextContains("docklet")
+        assertEquals(header, files.fetchSemanticsNode().boundsInRoot)
+        assertEquals(2, visits)
     }
 
     @Test
@@ -5769,6 +5915,67 @@ class AppUiTest {
             .performClick()
         composeRule.waitForIdle()
         assertEquals(2, interruptClicks)
+    }
+
+    @Test
+    fun chatReopensAtBookmarkBeforeShowingLiveDraft() {
+        val history = (1..48).map { n ->
+            MessageEntity("reading", "first-frame", n.toLong(), "ROLE_USER", "阅读段落 $n",
+                createdMs = n.toLong(), model = null)
+        }
+        var open by mutableStateOf(true)
+        var loadState by mutableStateOf(TranscriptLoadState.READY)
+        var streaming by mutableStateOf(false)
+        composeRule.setContent {
+            SidekickTheme(darkTheme = false) {
+                if (open) SessionContent(
+                    title = "首屏定位", tool = "codex", structuredHistory = true,
+                    connectionState = ConnectionState.CONNECTED,
+                    initialReadingKey = dev.ddgrcf.sidekick.ui.chatReadingKey("reading", "first-frame"),
+                    transcriptLoadState = loadState,
+                    messages = if (loadState == TranscriptLoadState.READY) history else emptyList(),
+                    streamingDraft = if (streaming) StreamingMessageState(active = true, text = "正在生成的尾部消息")
+                        else StreamingMessageState(),
+                    decodeParts = { listOf(UiPart.Text(it)) }, screenLines = emptyList(),
+                    screenRevision = 1L, toast = null, onClearToast = {}, onBack = {},
+                    onSendInput = { _, _ -> }, onSendKey = {}, onFocusChanged = {},
+                )
+            }
+        }
+        fun anchorY() = composeRule.onNodeWithText("阅读段落 15").assertIsDisplayed()
+            .fetchSemanticsNode().positionInRoot.y
+        composeRule.onNodeWithTag("chat_list").performScrollToIndex(14)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chat_list").performSemanticsAction(
+            androidx.compose.ui.semantics.SemanticsActions.ScrollBy,
+        ) { it(0f, 16f) }
+        val top = anchorY()
+        open = false
+        composeRule.waitForIdle()
+        composeRule.mainClock.autoAdvance = false
+        try {
+            for (stage in listOf(TranscriptLoadState.LOADING_CACHE, TranscriptLoadState.SYNCING)) {
+                composeRule.runOnIdle {
+                    loadState = stage
+                    streaming = true
+                    open = true
+                }
+                repeat(3) {
+                    composeRule.mainClock.advanceTimeByFrame()
+                    composeRule.onNodeWithTag("chat_list").assertDoesNotExist()
+                    composeRule.onNodeWithText("正在生成的尾部消息").assertDoesNotExist()
+                }
+            }
+            composeRule.runOnIdle { loadState = TranscriptLoadState.READY }
+            repeat(3) {
+                composeRule.mainClock.advanceTimeByFrame()
+                composeRule.onNodeWithText("阅读段落 48").assertDoesNotExist()
+                composeRule.onNodeWithText("正在生成的尾部消息").assertDoesNotExist()
+                assertEquals(top, anchorY(), 1f)
+            }
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+        }
     }
 
     @Test

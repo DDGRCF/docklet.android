@@ -160,7 +160,8 @@ internal class AgentIdentities(
         private const val LEGACY_DAY = "evolution-start-day"
         const val PREFS_NAME = "conversation-avatars"
 
-        // 通知可能先于界面启动。首次打开时一次写回所有工作站的退役编号，保留其余字段。
+        // v2 以前的 36 是退役的方块机甲。沿用原迁移标记，避免把新保存的雷伊再次改成 18。
+        // 通知可能先于界面启动，读取和保存都先完成这一轮跨工作站迁移。
         private const val CATALOG_MIGRATED = "avatar-catalog-v2"
 
         private fun isPortraitKey(path: String): Boolean {

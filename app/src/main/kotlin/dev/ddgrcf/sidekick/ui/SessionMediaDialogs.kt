@@ -98,6 +98,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -124,6 +125,7 @@ private fun PreviewCaption(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     detail: String?,
+    overflow: TextOverflow,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -133,7 +135,7 @@ private fun PreviewCaption(
     ) {
         Icon(icon, null, Modifier.size(15.dp), tint = Color.White.copy(alpha = 0.88f))
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = Color.White,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+            maxLines = 1, overflow = overflow)
         if (detail != null) Text(detail, style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1)
     }
 }
@@ -162,6 +164,7 @@ internal fun MediaPartCard(
         DocumentAttachment(media, doc, resolvedPath, downloadProgress != null, downloadError, onAutoFetch, onOpenFile)
         return
     }
+    val labelOverflow = if (media.caption.isBlank()) TextOverflow.MiddleEllipsis else TextOverflow.Ellipsis
     when (media.kind.lowercase()) {
         "image" -> {
             val imageLabel = media.caption.ifBlank { media.name.ifBlank { tr(R.string.docklet_image) } }
@@ -249,7 +252,7 @@ internal fun MediaPartCard(
                                 media.sizeBytes > 0L -> formatByteSize(media.sizeBytes)
                                 else -> null
                             }
-                            PreviewCaption(AttachmentIcons.Image, imageLabel, detail, Modifier.align(Alignment.BottomStart))
+                            PreviewCaption(AttachmentIcons.Image, imageLabel, detail, labelOverflow, Modifier.align(Alignment.BottomStart))
                         }
                         // The menu must be anchored to a Box wrapping only the button;
                         // as a child of the full-image Box it positioned from the image corner.
@@ -276,7 +279,11 @@ internal fun MediaPartCard(
                                     }
                                 }
                             }
-                            DropdownMenu(expanded = showImageMenu, onDismissRequest = { showImageMenu = false }) {
+                            DropdownMenu(
+                                expanded = showImageMenu,
+                                onDismissRequest = { showImageMenu = false },
+                                containerColor = MaterialTheme.colorScheme.surface,
+                            ) {
                                 val publicSave = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q
                                 if (publicSave || (session != null && media.mediaId.isNotBlank())) {
                                     DropdownMenuItem(
@@ -361,7 +368,7 @@ internal fun MediaPartCard(
                                     text = imageLabel,
                                     style = MaterialTheme.typography.titleSmall,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    overflow = labelOverflow,
                                 )
                                 val meta = buildList {
                                     if (media.width > 0 && media.height > 0) add("${media.width}×${media.height}")
@@ -428,7 +435,7 @@ internal fun MediaPartCard(
                                 Icon(Icons.Rounded.PlayArrow, tr(R.string.docklet_video_preview), Modifier.size(26.dp), tint = Color.White)
                             }
                         }
-                        PreviewCaption(AttachmentIcons.Video, label, detail, Modifier.align(Alignment.BottomStart))
+                        PreviewCaption(AttachmentIcons.Video, label, detail, labelOverflow, Modifier.align(Alignment.BottomStart))
                     }
                 }
                 if (LocalDownloads.current != null && media.mediaId.isNotBlank()) {
@@ -580,7 +587,7 @@ internal fun MediaPartCard(
                             text = media.caption.ifBlank { media.name.ifBlank { tr(R.string.docklet_voice) } },
                             style = MaterialTheme.typography.labelMedium,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            overflow = labelOverflow,
                         )
                         if (isPlaying) player?.let { PlaybackSpeed(it, MaterialTheme.colorScheme.primary) }
                         AudioWaveformBars(
@@ -618,12 +625,13 @@ internal fun MediaPartCard(
 internal fun SessionAttachmentsSheet(
     attachments: List<SessionAttachmentEntry>,
     fetchedMediaPaths: Map<String, String>,
+    initialDownloadKey: String? = null,
+    onDownloadLocated: () -> Unit = {},
     onLocate: (SessionAttachmentEntry) -> Unit,
     onOpenMedia: (UiPart.Media) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var downloads by rememberSaveable { mutableStateOf(false) }
-    val tabState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    var downloads by rememberSaveable { mutableStateOf(initialDownloadKey != null) }
     var filterKind by rememberSaveable { mutableStateOf("all") }
     var query by rememberSaveable { mutableStateOf("") }
     val session = LocalDownloads.current
@@ -649,6 +657,14 @@ internal fun SessionAttachmentsSheet(
 
     DockletSheet(onDismissRequest = onDismiss) {
         SessionNoticeLayer {
+            val focus = LocalFocusManager.current
+            LaunchedEffect(initialDownloadKey) {
+                if (initialDownloadKey != null) {
+                    focus.clearFocus()
+                    downloads = true
+                }
+            }
+            val showDownloads = session != null && downloads
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -664,26 +680,27 @@ internal fun SessionAttachmentsSheet(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = if (attachments.isEmpty()) tr(R.string.docklet_attachment) else tr(R.string.docklet_attachments_2, attachments.size),
+                        text = if (showDownloads || attachments.isEmpty()) tr(R.string.docklet_attachment) else tr(R.string.docklet_attachments_2, attachments.size),
                         modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     IconButton(onClick = onDismiss) {
                         Icon(Icons.Rounded.Close, contentDescription = tr(R.string.docklet_close))
                     }
                 }
 
-                if (session != null) {
-                    SheetTabs {
-                        SheetTab(tr(R.string.docklet_this_session), selected = !downloads) { downloads = false }
-                        SheetTab(tr(R.string.docklet_downloads), selected = downloads) { downloads = true }
-                    }
-                }
-                val showDownloads = session != null && downloads
-                tabState.SaveableStateProvider(showDownloads) {
-                    if (showDownloads) {
-                        DownloadList()
-                        return@SaveableStateProvider
+                SheetPages(
+                    first = SheetPageTab(tr(R.string.docklet_this_session)),
+                    second = SheetPageTab(tr(R.string.docklet_downloads)),
+                    showSecond = showDownloads,
+                    showTabs = session != null,
+                    onSelect = { downloads = it },
+                ) { downloadPage ->
+                    if (downloadPage) {
+                        DownloadList(initialDownloadKey, onDownloadLocated)
+                        return@SheetPages
                     }
                     if (attachments.isNotEmpty()) {
                         SidekickSearchField(
@@ -786,7 +803,7 @@ internal fun SessionAttachmentsSheet(
                                 Surface(
                                     onClick = { onOpenMedia(media) },
                                     shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    color = MaterialTheme.colorScheme.surface,
                                     border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
@@ -799,7 +816,7 @@ internal fun SessionAttachmentsSheet(
                                     ) {
                                         Surface(
                                             shape = RoundedCornerShape(8.dp),
-                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            color = MaterialTheme.colorScheme.surfaceContainerLow,
                                             modifier = Modifier.size(44.dp),
                                         ) {
                                             Box(contentAlignment = Alignment.Center) {
@@ -837,7 +854,7 @@ internal fun SessionAttachmentsSheet(
                                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                                                 color = MaterialTheme.colorScheme.onSurface,
                                                 maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
+                                                overflow = TextOverflow.MiddleEllipsis,
                                             )
                                             val meta = buildList {
                                                 add(entry.senderLabel)
@@ -871,7 +888,7 @@ internal fun SessionAttachmentsSheet(
                                             Icon(
                                                 imageVector = Icons.Rounded.MyLocation,
                                                 contentDescription = tr(R.string.docklet_go_to_original_message),
-                                                tint = MaterialTheme.colorScheme.primary,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                         }
                                     }
@@ -1159,7 +1176,7 @@ internal fun HandoverBottomSheet(
             Text(tr(R.string.docklet_hand_off_to_another_agent_on), style = MaterialTheme.typography.titleLarge)
 
             Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                color = MaterialTheme.colorScheme.surface,
                 shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(0.5.dp, extras.hairline),
                 modifier = Modifier.fillMaxWidth(),
@@ -1301,7 +1318,7 @@ internal fun HandoverBottomSheet(
                     }
                 }
                 Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth(),
@@ -1446,7 +1463,7 @@ private fun HandoverContextChip(
         color = if (highlighted) {
             MaterialTheme.colorScheme.primaryContainer
         } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh
+            MaterialTheme.colorScheme.surfaceContainerLow
         },
     ) {
         Text(

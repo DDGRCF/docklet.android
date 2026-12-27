@@ -261,6 +261,66 @@ internal object SculptFur {
         }
     }
 
+    // 从耳窝内侧绕过耳缘、耳背，再回到耳窝。猫、狐在下段最宽，兔耳在上段最宽。
+    private val earX = floatArrayOf(0f, 0.42f, 0.62f, 0.80f, 1f, 0.77f, 0.42f, 0f,
+        -0.42f, -0.77f, -1f, -0.80f, -0.62f, -0.42f, 0f)
+    private val earZ = floatArrayOf(0.31f, 0.47f, 0.82f, 0.80f, 0.12f, -0.69f, -0.94f, -1f,
+        -0.94f, -0.69f, 0.12f, 0.80f, 0.82f, 0.47f, 0.31f)
+    private val earLevels = floatArrayOf(0f, 0.10f, 0.28f, 0.5f, 0.74f, 0.9f, 0.97f, 1f)
+    private val catWidth = floatArrayOf(0f, 13.7f, 13.3f, 11.1f, 7.5f, 4.5f, 2.45f, 0f)
+    private val foxWidth = floatArrayOf(0f, 13.1f, 13.2f, 10.9f, 6.8f, 3.2f, 1.48f, 0f)
+    private val bunnyWidth = floatArrayOf(0f, 7.1f, 9.2f, 10.8f, 11.2f, 8.8f, 4.9f, 0f)
+
+    private fun Canvas.pinna(model: FigurineDynamics, ear: RigChain, s: Int, fur: Int, lining: Int, edge: Int) {
+        val bunny = model == BUNNY
+        val widths = when (model) { BUNNY -> bunnyWidth; FOX -> foxWidth; else -> catWidth }
+        val lip = mix(fur, WHITE_ARGB, if (bunny) 0.1f else 0.38f)
+        val pink = mix(lining, WHITE_ARGB, if (bunny) 0.28f else 0.18f)
+        val shade = mix(pink, if (model == FOX) fur else 0xFFB75A73.toInt(), 0.38f)
+        val tilt = ((ear.x - ear.rootX) * 0.34f / max(9f, ear.rootY - ear.y)).coerceIn(-0.3f, 0.3f)
+        val turn = s * if (bunny) 0.13f else 0.26f
+        var x = ear.rootX; var y = ear.rootY; var z = ear.rootZ
+        var w = 0f; var d = 0f
+        for (k in 1..earLevels.lastIndex) {
+            val u = earLevels[k] * 2f - 1f
+            fun center(root: Float, middle: Float, tip: Float) =
+                middle + if (u < 0f) (middle - root) * u else (tip - middle) * u
+            val tx = center(ear.rootX, ear.midX, ear.x)
+            val ty = center(ear.rootY, ear.midY, ear.y)
+            val tz = center(ear.rootZ, ear.midZ, ear.z)
+            val tw = widths[k]
+            val td = tw * (if (bunny) 0.59f else 0.76f)
+            val shell = if (k < 5) fur else mix(fur, edge, (k - 4) * 0.34f)
+            for (i in 0 until earX.lastIndex) {
+                val j = i + 1
+                val a = earX[i]; val b = earX[j]
+                val h = earZ[i]; val l = earZ[j]
+                val tint = when (min(i, earX.lastIndex - j)) {
+                    0 -> pink
+                    1 -> shade
+                    2 -> lip
+                    else -> shell
+                }
+                val ca = if (k <= 2) fur else tint
+                val cb = if (k == 1 || k >= 6) shell else tint
+                quad(x + w * a, y + w * a * tilt, z + d * h - w * a * turn, ca,
+                    x + w * b, y + w * b * tilt, z + d * l - w * b * turn, ca,
+                    tx + tw * b, ty + tw * b * tilt, tz + td * l - tw * b * turn, cb,
+                    tx + tw * a, ty + tw * a * tilt, tz + td * h - tw * a * turn, cb)
+            }
+            x = tx; y = ty; z = tz; w = tw; d = td
+        }
+        // 短绒止于耳窝下部，随中段折叠，不穿出耳背。
+        for (i in -1..1) {
+            val a = i * 2.15f
+            val x0 = ear.midX + a
+            val z0 = ear.midZ + (if (bunny) 2.5f else 3.7f) - a * turn
+            lock(x0 - s * 1.3f, ear.midY + 6f, z0,
+                x0 + s * 1.25f, ear.midY - 4.2f + abs(i) * 2.8f, z0 + 0.55f,
+                1.72f, -s * 0.5f, pink, mix(pink, WHITE_ARGB, 0.72f))
+        }
+    }
+
     /** 耳背、耳缘和凹入的耳腔共同随耳根偏转。 */
     fun ears(c: Canvas, ch: PixelCharacter, model: FigurineDynamics, p: StackPose, y: Float) {
         val spirit = model == NINE_TAIL_FOX
@@ -270,56 +330,35 @@ internal object SculptFur {
         val root = if (bunny) WHITE_ARGB else pal[1]
         val rim = if (fox) pal[8] else if (spirit) pal[7] else pal[2]
         val lining = if (fox) CREAM_ARGB else if (spirit) pal[9] else pal[7]
-        val z = if (spirit) 14f else 1f
+        if (spirit) {
+            c.limb.prepare(ch, p, model.ordinal, c.headRig)
+            c.limb.data[33] = y
+            NativeRig.solve(17, c.limb.data)
+        }
         for (s in -1..1 step 2) with(c) {
             part = s.toByte()
-            val pull = headRig.lift(s)
-            val fold = max(0f, -pull)
-            val listen = (s * p.gazeX).coerceIn(0f, 1f) * ch.style.curiosity
-            val spread = when {
-                bunny -> p.compress * 12f - p.airborne * 5f
-                spirit -> 0f
-                else -> abs(p.depth) * 6f - listen * 4f
-            }
-            val move = headRig.bend(s, p) + s * spread + p.earLag * 7f + p.balanceX * 3f +
-                sin(p.animSec * 4.6f + s * 2f) * p.resting(2.4f, 0.4f) + s * (p.rest * 10f - p.focus * 4f)
-            val x = s * when { spirit -> 13f; bunny -> 15f; else -> 22f }
-            val baseY = y - when { spirit -> 7f; bunny -> 25f; else -> 15f }
-            val tx = s * when { spirit -> 29f; bunny -> 23f; fox -> 39f; else -> 34f } + move
-            val ty = y - ch.form.reach * (if (bunny) 6f else 11f) - when { spirit -> 44f; bunny -> 81f; fox -> 56f; else -> 51f } +
-                p.rest * 7f + abs(move) * 0.20f + s * p.balanceX * 2f - pull * (if (bunny) 0.80f else 0.55f)
-            val tz = z - 5f + p.balanceY * 5f - p.depth * (if (bunny) 16f else 10f) +
-                fold * 0.6f + if (spirit) 0f else listen * 7f
-            // 耳根保持支撑，拖低时由耳尖向前折，长耳中段比耳尖少摆一些。
-            val mx = x + (tx - x) * 0.54f + s * 1.5f - move * (if (bunny) 0.27f else 0.13f)
-            val my = baseY + (ty - baseY) * 0.54f - fold * 0.26f
-            val mz = z + (tz - z) * (if (bunny) 0.28f else 0.5f)
-            val w = if (spirit) 10f else if (bunny) 9f else 15f
-            val wt = if (bunny) 11f else w * 0.69f
-            band(x, baseY, z, w, 0f, 10f, root, mx, my, mz, wt, 0f, 7f, root, root, lining, stride = 2)
-            val ex = tx - (tx - mx) * 0.16f; val ey = ty - (ty - my) * 0.16f
-            band(mx, my, mz, wt, 0f, 7f, root, ex, ey, tz, if (bunny) 6f else 3f, 0f, 4f, rim, lining, lining, stride = 2)
-            band(ex, ey, tz, if (bunny) 6f else 3f, 0f, 4f, rim, tx, ty, tz, 0f, 0f, 0f, rim, stride = 2)
-            line(x, baseY - 3f, z + 9f, mx, my, mz + 7f, w * 0.34f, wt * 0.49f, lining, flat = true)
-            line(mx, my, mz + 7f, ex, ey + 2f, tz + 4f, wt * 0.49f, 0.8f, lining, flat = true)
+            val ear = limb.ear(s)
+            val x = ear.rootX; val baseY = ear.rootY; val z = ear.rootZ
+            val mx = ear.midX; val my = ear.midY; val mz = ear.midZ
+            val tx = ear.x; val ty = ear.y; val tz = ear.z
+            val wt = when (model) { BUNNY -> bunnyWidth[3]; CAT -> catWidth[3]; FOX -> foxWidth[3]; else -> 10f * 0.69f }
             val light = mix(lining, WHITE_ARGB, 0.64f)
-            line(mx - s * wt * 0.28f, my, mz + 11f, ex, ey + 3f, tz + 5f,
-                1.14f, 0.34f, light, lining, flat = true)
-            for (i in 0..1) {
-                val u = mx + s * (i - 0.5f) * wt * 0.40f
-                tri(u - 2.4f, my + 7f, mz + 11f, root, u + 2.4f, my + 7f, mz + 11f, light,
-                    u + s * 2.6f, my - 4f - 4f * i, mz + 12f, light)
-            }
-            if (!spirit) {
-                for (k in -1..1) {
-                    val x0 = mx + k * wt * 0.34f
-                    val len = if (bunny) 13f else 7f
-                    lock(x0, my + len * 0.64f, mz + 10.7f, x0 + s * 1.4f, my - len * (0.7f - abs(k) * 0.3f),
-                        mz + 10f, 1.56f, -s * 0.54f, lining, light)
+            if (spirit) {
+                val w = 10f
+                band(x, baseY, z, w, 0f, 10f, root, mx, my, mz, wt, 0f, 7f, root, root, lining, stride = 2)
+                val ex = tx - (tx - mx) * 0.16f; val ey = ty - (ty - my) * 0.16f
+                band(mx, my, mz, wt, 0f, 7f, root, ex, ey, tz, 3f, 0f, 4f, rim, lining, lining, stride = 2)
+                band(ex, ey, tz, 3f, 0f, 4f, rim, tx, ty, tz, 0f, 0f, 0f, rim, stride = 2)
+                line(x, baseY - 3f, z + 9f, mx, my, mz + 7f, w * 0.34f, wt * 0.49f, lining, flat = true)
+                line(mx, my, mz + 7f, ex, ey + 2f, tz + 4f, wt * 0.49f, 0.8f, lining, flat = true)
+                line(mx - s * wt * 0.28f, my, mz + 11f, ex, ey + 3f, tz + 5f,
+                    1.14f, 0.34f, light, lining, flat = true)
+                for (i in 0..1) {
+                    val u = mx + s * (i - 0.5f) * wt * 0.40f
+                    tri(u - 2.4f, my + 7f, mz + 11f, root, u + 2.4f, my + 7f, mz + 11f, light,
+                        u + s * 2.6f, my - 4f - 4f * i, mz + 12f, light)
                 }
-                line(mx + s * wt * 0.53f, my, mz + 6.2f, ex + s, ey, tz + 3.6f,
-                    0.86f, 0.34f, rim, light, flat = true)
-            }
+            } else pinna(model, ear, s, root, lining, rim)
             val tuft = ch.form.crest
             if (tuft > 0f) {
                 featherBlade(mx + s * wt * 0.72f, my + 3f, mz, mx + s * (wt + tuft * 9f),
@@ -366,33 +405,51 @@ internal object SculptFur {
         }
     }
 
+    private const val TAIL_STRIDE = 14 * 4
+    private const val TAIL_SIZE = 44 + TAIL_STRIDE
+    const val FOX_SIZE = 55 + 9 * TAIL_STRIDE
+
     /** 毛束沿切线渐收，尾尖的色带与根部在同一曲面上。 */
     fun tail(c: Canvas, p: StackPose, x: Float, y: Float, z: Float,
              tx: Float, ty: Float, tz: Float, archX: Float, archY: Float,
              width: Float, base: Int, tip: Int, phase: Float, trail: Float,
              striped: Boolean = false, end: Vec3? = null) {
-        var ax = x; var ay = y; var az = z
+        val rig = c.furTail
+        rig.curvePose(p)
+        rig[32] = x
+        rig[33] = y
+        rig[34] = z
+        rig[35] = tx
+        rig[36] = ty
+        rig[37] = tz
+        rig[38] = archX
+        rig[39] = archY
+        rig[40] = width
+        rig[41] = phase
+        rig[42] = trail
+        rig[43] = if (striped) 1f else 0f
+        NativeRig.solve(35, rig, TAIL_SIZE)
+        drawTail(c, 44, base, tip, striped, end)
+    }
+
+    fun foxTail(c: Canvas, index: Int, base: Int, tip: Int, end: Vec3?) {
+        drawTail(c, 55 + index * TAIL_STRIDE, base, tip, striped = false, end = end)
+    }
+
+    private fun drawTail(c: Canvas, start: Int, base: Int, tip: Int, striped: Boolean, end: Vec3? = null) {
+        val rig = c.furTail
+        var ax = rig[start]
+        var ay = rig[start + 1]
+        var az = rig[start + 2]
         var wx = 0f; var wy = 0f; var d = 0f
         var previous = base
         val half = mix(base, OUTLINE_ARGB, 0.20f)
-        val flow = p.resting(1f + p.excitement * 0.75f, 0.3f) * p.motionScale
-        val curlX = cos(phase)
-        val curlY = sin(phase)
         for (i in 1..13) {
-            val u = i / 13f
-            val bend = sin(u * PI.toFloat())
-            val wave = sin(p.animSec * 3f + phase - u * 3f) * u * flow
-            val curl = sin(u * PI.toFloat() * 2f) * u * u * (if (striped) 3f else 9f)
-            var bx = x + (tx - x) * u + bend * archX + u * u * p.balanceX * 7f + wave * 2f + curl * curlX
-            val by = y + (ty - y) * u + bend * archY + wave * 3f - p.depth * u * u * 6f + curl * curlY
-            var bz = z + (tz - z) * u + (p.balanceY * 6f + wave * 4f - p.depth * 10f) * u
-            // 尾根跟上身体，越接近尾尖越保留原朝向。截面和高光都由转过的曲线生成。
-            if (trail != 0f) tailJoint(x, z, bx - x, bz - z, trail * u) { px, pz ->
-                bx = px
-                bz = pz
-            }
-            val r = if (striped) width * min(1f, (1f - u) * 9f)
-                else width * (0.38f * (1f - u) + bend * (0.55f + 0.64f * u))
+            val at = start + i * 4
+            val bx = rig[at]
+            val by = rig[at + 1]
+            val bz = rig[at + 2]
+            val r = rig[at + 3]
             val k = r / hypot(bx - ax, by - ay).coerceAtLeast(0.1f)
             val vx = (ay - by) * k; val vy = (bx - ax) * k
             val col = when {
@@ -438,10 +495,14 @@ internal object SculptFur {
     fun lionTail(c: Canvas, ch: PixelCharacter, p: StackPose, y: Float) = with(c) {
         val fur = ch.paletteArgb[1]
         val root = ch.paletteArgb[8]; val tip = ch.paletteArgb[7]
-        val sway = sin(p.animSec * 3f) * p.resting(6f + p.excitement * 4f, 1f) * p.motionScale
-        val tx = 54f + p.earLag * 4f
-        val ty = y + 15f + sway + p.rest * 20f
-        val tz = -23f - p.depth * 10f
+        val rig = c.furTail
+        rig.curvePose(p)
+        rig[32] = y
+        NativeRig.solve(37, rig, 37)
+        val tx = rig[33]
+        val ty = rig[34]
+        val tz = rig[35]
+        val sway = rig[36]
         line(12f, y + 36f, -16f, 38f, y + 31f, -20f, 4.2f, 3.4f, fur)
         line(38f, y + 31f, -20f, tx, ty, tz, 3.4f, 2.8f, fur)
         band(tx, ty, tz, 2f, 2f, 3f, root, tx + 6f, ty - 6f, tz, 6f, 4f, 7f, root)
@@ -450,54 +511,55 @@ internal object SculptFur {
     }
 
     fun wag(c: Canvas, ch: PixelCharacter, model: FigurineDynamics, p: StackPose, y: Float) {
-        val dog = model == DOG; val fox = model == FOX; val cat = model == CAT
-        val wave = sin(p.animSec * (if (fox) 3.2f else 4f)) * p.resting(6f + p.excitement * 6f, 2f)
-        // 犬尾从尾根快速甩动，猫尾卷尖，虎尾在前扑时向外伸直。
-        val eager = max(p.excitement, minOf(1f, p.pawL / 2.6f, p.pawR / 2.6f))
-        val wag = sin(p.animSec * 8f) * 3f + sin(p.animSec * 16f) * eager * 8f
-        val tx = 7f * ch.form.reach + when {
-            dog -> 56f + wag
-            fox -> 64f + wave
-            cat -> 38f + wave - p.focus * 6f
-            else -> 47f + wave * 0.6f + p.reach * 10f
+        val rig = c.furTail
+        rig.curvePose(p, ch.form)
+        rig[32] = y
+        rig[33] = when (model) {
+            DOG -> 0f
+            FOX -> 1f
+            CAT -> 2f
+            else -> 3f
         }
-        val ty = when { dog -> 7f + wag; fox -> -14f; cat -> -10f; else -> 5f + wave }
-        val stripe = ch.paletteArgb[8]
-        tail(c, p, 10f, y + 37f, -12f, tx, y + p.resting(ty, 38f), -28f,
-            when { dog -> 9f; cat -> 19f; else -> 13f }, if (fox) 12f else 2f,
-            (if (fox) 14f else if (dog) 9f else 6.5f) + 4f * ch.form.softness,
-            ch.paletteArgb[1], if (dog || fox) ch.paletteArgb[9] else stripe, 0f,
-            p.figurineTrail * when { dog -> 0.62f; cat -> 0.84f; fox -> 0.97f; else -> 0.72f },
-            striped = !dog && !fox)
+        NativeRig.solve(36, rig, TAIL_SIZE)
+        val striped = model != DOG && model != FOX
+        drawTail(c, 44, ch.paletteArgb[1], ch.paletteArgb[if (striped) 8 else 9], striped)
     }
 
-    fun dogEars(c: Canvas, ch: PixelCharacter, p: StackPose, y: Float) {
+    fun dogEars(c: Canvas, ch: PixelCharacter) {
         for (s in -1..1 step 2) with(c) {
             val ear = ch.paletteArgb[8]
             val hi = mix(ear, ch.paletteArgb[2], 0.38f)
-            val swing = p.resting(1.7f + p.excitement * 2.5f, 0.35f)
-            val wag = sin(p.animSec * 4.8f + s * 0.5f) * swing + p.earLag * 5f + p.balanceX * 5f
-            val spread = (46f + 4f * p.excitement + s * (wag + headRig.bend(s, p))).coerceIn(36f, 64f)
-            val x = s * spread
-            val ey = y + 19f + 11f * ch.form.softness + sin(p.animSec * 5.2f + s) * swing - s * p.balanceX * 4f -
-                abs(spread - 46f) * 0.35f - headRig.lift(s) * 0.75f - abs(p.depth) * 5f
-            val z = 4f - p.depth * 15f + p.balanceY * 7f
-            val mx = s * 16f + x * 0.64f
-            val mz = 2f + (z - 2f) * 0.56f
+            val joint = limb.ear(s)
+            val bx = joint.rootX; val by = joint.rootY; val bz = joint.rootZ
+            val x = joint.x; val ey = joint.y; val z = joint.z
+            val mx = joint.midX; val my = joint.midY; val mz = joint.midZ
+            val hx = (bx + mx) * 0.5f + s * 2.5f
+            val hy = (by + my) * 0.5f; val hz = (bz + mz) * 0.5f
+            val lx = (mx + x) * 0.5f + s * 1.15f
+            val ly = (my + ey) * 0.5f; val lz = (mz + z) * 0.5f + 0.8f
             part = s.toByte()
-            band(s * 28f, y - 27f, 0f, 0f, 0f, 0f, hi, s * 36f, y - 17f, 2f, 10f, 0f, 13f, hi)
-            band(s * 36f, y - 17f, 2f, 10f, 0f, 13f, hi, mx, ey - 11f, mz, 12f, 0f, 10f, ear)
-            band(mx, ey - 11f, mz, 12f, 0f, 10f, ear, x, ey, z, 10f, 0f, 8f, ear)
-            band(x, ey, z, 10f, 0f, 8f, ear, x - s * 4f, ey + 6f, z, 0f, 0f, 0f, ear)
+            // 翻折处包住颅骨，耳垂沿中段向外鼓起，末端卷回面颊。
+            band(bx - s * 7f, by - 5f, bz, 0f, 0f, 0f, hi,
+                bx, by, bz, 9.8f, s * 2.2f, 9.8f, hi, stride = 2)
+            band(bx, by, bz, 9.8f, s * 2.2f, 9.8f, hi,
+                hx, hy, hz, 11.9f, s * 0.7f, 12.7f, ear, stride = 2)
+            band(hx, hy, hz, 11.9f, s * 0.7f, 12.7f, ear,
+                mx, my, mz, 13.1f, 0f, 13.8f, ear, stride = 2)
+            band(mx, my, mz, 13.1f, 0f, 13.8f, ear, lx, ly, lz, 13f, -s * 0.8f, 11.9f, ear, stride = 2)
+            band(lx, ly, lz, 13f, -s * 0.8f, 11.9f, ear, x, ey, z, 10.6f, -s * 1.3f, 8.5f, ear, stride = 2)
+            band(x, ey, z, 10.6f, -s * 1.3f, 8.5f, ear,
+                x - s * 1.6f, ey + 4.6f, z, 6.8f, -s * 0.8f, 5.7f, ear, stride = 2)
+            band(x - s * 1.6f, ey + 4.6f, z, 6.8f, -s * 0.8f, 5.7f, ear,
+                x - s * 3f, ey + 6.7f, z, 0f, 0f, 0f, hi, stride = 2)
             for (k in -1..1) {
                 val u = s * k * 5f
                 val xx = x + u
                 val yy = ey + 6f + k * 1.4f - abs(k) * 4.6f
                 val color = mix(ear, hi, 0.6f - k * 0.3f)
-                lock(s * 35f + u, y - 15f, 13f, xx + s * 3f, yy - 4f, z + 8f,
-                    3.54f, -s * 2.2f, ear, color)
-                lock(mx + u, ey - 15f + k * 2f, mz + 9f, xx - s * 2f, yy, z + 3f,
-                    3.32f, -s * 1.2f, ear, hi)
+                lock(bx + u, by + 1f, bz + 9.6f, mx + u, my + 4f, mz + 12.3f,
+                    3.54f, s * 2.2f, hi, color)
+                lock(mx + u, my - 4f + k * 2f, mz + 12f, xx - s * 2f, yy, z + 3f,
+                    3.32f, s * 1.2f, ear, hi)
             }
             anchors.place(this, if (s < 0) "earL" else "earR", x, ey, z)
             part = 0
@@ -533,6 +595,8 @@ internal object SculptFur {
     }
 
     fun snoutDepth(model: FigurineDynamics) = when (model) {
+        PANDA -> 43f
+        CAPYBARA -> 53f
         DOG -> 41f
         BUNNY -> 37.5f
         LION -> 37f
@@ -548,7 +612,7 @@ internal object SculptFur {
         val lion = model == LION
         val nose = ch.paletteArgb[10]
         val ink = if (cat) ch.paletteArgb[8] else OUTLINE_ARGB
-        val w = when { cat -> 2.7f; fox -> 3.1f; lion -> 4.4f; dog -> 4.9f; else -> 3.8f }
+        val w = when { model == PANDA -> 5.3f; cat -> 2.7f; fox -> 3.1f; lion -> 4.4f; dog -> 4.9f; else -> 3.8f }
         val smile = when { cat -> 4.5f; fox -> 6f; dog -> 7f; else -> 6.5f }
         val ny = y - if (cat || fox) 5f else 6f
         with(c) {

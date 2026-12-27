@@ -23,12 +23,14 @@ data class PixelCharacter(
     val form = growth?.form ?: hatchling
     val temperament = growth?.temperament ?: Temperament(id.hashCode())
     internal val body = CompanionBody.requireBody(id)
+    internal val detail = avatarDetail(id)
     internal val style = MotionStyle(body.physique, temperament, growth?.preference)
     val proportion = growth?.let { 1f + (it.study - it.train) * 0.000055f - it.bond * 0.000025f } ?: 1f
 
     override fun equals(other: Any?): Boolean =
         other is PixelCharacter && id == other.id && growth == other.growth && accessory == other.accessory &&
-            bgArgb == other.bgArgb && paletteArgb.contentEquals(other.paletteArgb)
+            bgArgb == other.bgArgb && eyeArgb == other.eyeArgb && pawArgb == other.pawArgb &&
+            bodyHiArgb == other.bodyHiArgb && screenFace == other.screenFace && paletteArgb.contentEquals(other.paletteArgb)
 
     override fun hashCode(): Int = (id.hashCode() * 31 + bgArgb) * 31 + growth.hashCode()
 }
@@ -126,9 +128,20 @@ data class StackPose(
     internal val orbitClock: Float = -1f,
     val scene: SceneFrame? = null,
     val feeding: Float = 0f,
+    /** 片段名独立于表情，微笑和触摸反馈不会抹掉招牌动作。 */
+    internal val clip: String = mood,
+    /** 单次打滑的有向进度。归零后静止斜持不再生成轨迹。 */
+    val slipPhase: Float = 0f,
+    /** 抓边期间手掌是支撑点，不能被后续招牌片段抬起或放开。 */
+    internal val gripping: Boolean = false,
 )
 
-/** 头像动作、材质和 384×384 绘制入口。 */
+/** 只改变栅格尺寸，姿态、相机和归一化锚点保持一致。 */
+enum class AvatarResolution(val side: Int) {
+    THUMBNAIL(128), LIST(192), FULL(PixelStack.RESOLUTION),
+}
+
+/** 头像动作、材质和绘制入口。 */
 object PixelStack {
     const val RESOLUTION = 384
 
@@ -356,7 +369,7 @@ object PixelStack {
     /** 玩偶本体描边色（#21234E）。 */
     const val OUTLINE_COLOR: Int = OUTLINE_ARGB
 
-    /** 全部 44 个通用动作 + 1 个物种专属招牌入口（按角色自动映射为 9 种独立招牌动作）。 */
+    /** 全部 44 个通用动作和一个由伙伴身体映射的招牌入口。 */
     val actions: List<String> = listOf(
         "signature",
         "idle", "wave", "thinking", "dispatch", "working", "summarizing",
@@ -370,9 +383,9 @@ object PixelStack {
     )
 
     private val speciesSignatures = setOf(
-        "roar", "fire_breath", "pounce", "king_roar", "laser_scan",
-        "purr_knead", "tail_wag", "hyper_hop", "foxfire",
-    )
+        "roar", "fire_breath", "pounce", "king_roar", "laser_scan", "antenna_signal",
+        "purr_knead", "tail_wag", "hyper_hop", "foxfire", "bamboo", "yuzu",
+    ) + spriteBursts.keys
 
     internal val observing = setOf("monitoring", "disconnected", "interrupting", "connecting")
     private val actionSet: Set<String> = actions.toSet() + speciesSignatures + setOf("soar", "swim") + observing
@@ -434,17 +447,20 @@ object PixelStack {
         "done" to MotionClip(1180L),
         "failed" to MotionClip(1120L),
         "dispatch" to MotionClip(920L),
-        // 9 个物种专属招牌闭环动作
+        // 物种专属招牌闭环动作
+        "bamboo" to MotionClip(2200L),
+        "yuzu" to MotionClip(2200L),
         "roar" to MotionClip(1160L),
         "fire_breath" to MotionClip(1280L),
         "pounce" to MotionClip(1180L),
         "king_roar" to MotionClip(1180L),
         "laser_scan" to MotionClip(1260L),
+        "antenna_signal" to MotionClip(1560L),
         "purr_knead" to MotionClip(1320L),
         "tail_wag" to MotionClip(1120L),
         "hyper_hop" to MotionClip(1160L),
-        "foxfire" to MotionClip(1260L),
-    )
+        "foxfire" to MotionClip(1680L),
+    ) + spriteBursts.mapValues { MotionClip(2400L) }
 
     fun clipDurationMs(action: String): Long = clips[resolveAction(action)]?.durationMs ?: 1200L
 
@@ -487,87 +503,10 @@ object PixelStack {
         return if (phase in actionSet) phase else "still"
     }
 
-    private fun rgb(hex: String): Int = hex.toInt(16) or 0xFF000000.toInt()
-
-    private fun spec(
-        id: String,
-        tool: String,
-        bg: String,
-        body: String,
-        bodyHi: String,
-        belly: String,
-        headMain: String,
-        headBack: String,
-        headTrim: String,
-        visor: String,
-        accent: String,
-        stripe: String,
-        nose: String,
-        eye: String,
-        paw: String,
-        screenFace: Boolean,
-    ): PixelCharacter {
-        val pal = IntArray(11)
-        pal[1] = rgb(body)
-        pal[2] = rgb(bodyHi)
-        pal[3] = rgb(headMain)
-        pal[4] = rgb(headBack)
-        pal[5] = rgb(headTrim)
-        pal[6] = rgb(visor)
-        pal[7] = rgb(accent)
-        pal[8] = rgb(stripe)
-        pal[9] = rgb(belly)
-        pal[10] = rgb(nose)
-        return PixelCharacter(id, tool, id, rgb(bg), pal, rgb(eye), rgb(paw), pal[2], screenFace)
-    }
-
     fun isPureCreature(id: String): Boolean = HiResSculpt.isPureCreature(id)
 
     /** 槽位已持久化。新角色只能追加，分组由编辑器处理。 */
-    val characters: List<PixelCharacter> = listOf(
-        spec("dino", "dino", "DCF5E5", "3F9B66", "66C488", "F9E79F", "4FAF73", "348553", "8ADBA5", "348553", "FF9E44", "24663E", "244732", "1E2630", "8ADBA5", false),
-        spec("dragon", "dragon", "E0F3F7", "2E7C8F", "55B2C4", "FFE599", "378FA4", "215C6B", "8CE0F0", "215C6B", "FFD15C", "E85D5D", "193842", "1A2836", "8CE0F0", false),
-        spec("tiger", "tiger", "FFF0DB", "F2993F", "FFB86B", "FFF6E8", "F7A244", "D97C26", "FFF6E8", "FFF6E8", "FFD9A8", "3B2820", "D9626B", "231F20", "FFF6E8", false),
-        spec("lion", "lion", "FFF4D6", "E8B454", "F7CE79", "FFF3D6", "F5C362", "C99236", "FFE8B3", "FFF3D6", "A85D2A", "7A3E1A", "4A2A20", "2B1F1B", "FFE8B3", false),
-        spec("robot", "robot", "DFE8FA", "6474A8", "97A7DB", "394570", "DCE4F5", "8594C2", "FEFEFA", "1F264A", "FF83A1", "69F6DA", "1F264A", "69F6DA", "B8C5EA", true),
-        spec("cat", "cat", "FCE8F0", "7A839E", "A6AECC", "FEFEFA", "8B94B0", "616985", "FEFEFA", "FEFEFA", "FF96B7", "4D546B", "FF83A1", "202438", "FEFEFA", false),
-        spec("dog", "dog", "F7EDE1", "C98E59", "E3AF7B", "FFF3E2", "D49B64", "A66E3F", "FFF3E2", "FFF3E2", "7D4C2B", "7D4C2B", "2A2020", "231D1A", "FFF3E2", false),
-        spec("bunny", "bunny", "D5F2EC", "655ADC", "A9A0FF", "DEDFFF", "FEFEFA", "A9A0FF", "DEDFFF", "21234E", "FF83A1", "69F6DA", "FF83A1", "69F6DA", "FEFEFA", false),
-        spec("fox", "fox", "FDEADF", "E86D3A", "FF9461", "FFF5EB", "ED7642", "BA4F22", "FFF5EB", "FFF5EB", "3A2824", "FFF5EB", "2E201E", "231A1A", "3A2824", false),
-        // 第二批：9 只纯动物 / 神兽（槽位 9..17）
-        // 参数顺序：id, tool, bg, body(1), bodyHi(2), belly(9), headMain(3), headBack(4), headTrim(5), visor(6), accent(7), stripe(8), nose(10), eye, paw, screenFace
-        spec("azure_dragon", "dragon", "DCF4F5", "2A9EAC", "6CDCE0", "F8DE8C", "2A9EAC", "2EC4B2", "F6CC5C", "8CE0F0", "FFC04C", "1E6B7A", "193842", "FFE850", "6CDCE0", false),
-        spec("ember_dragon", "dragon", "FDE8DF", "D43E2E", "FF7E40", "FFD476", "D43E2E", "FF8A22", "FFE284", "FFC026", "FFC026", "9E241C", "3E1A16", "FFF460", "FF7E40", false),
-        spec("frost_dragon", "dragon", "E2F3FF", "54A6E8", "BAEAFF", "F2F8FF", "54A6E8", "80E2FF", "D8FAFF", "74ECFC", "74ECFC", "3A72B2", "244668", "76FCFF", "BAEAFF", false),
-        spec("storm_dragon", "dragon", "EAE4FB", "6444C4", "A47EFC", "94ECFF", "6444C4", "78E0FF", "FFEC60", "60F4FF", "60F4FF", "412C88", "241C48", "78FCFF", "A47EFC", false),
-        spec("koi_fish", "koi", "FFF0E8", "F8F4EC", "FFFBF5", "FFFBF5", "F8F4EC", "F2E8D8", "FF985C", "FF985C", "EC4A34", "D83824", "2A2020", "1C182A", "F8F4EC", false),
-        spec("phoenix", "phoenix", "FFF0DF", "E44630", "FF942C", "FFE256", "E44630", "C83222", "FFC23A", "FFC23A", "FF942C", "B8281C", "3A1A14", "1C182A", "FF942C", false),
-        spec("spirit_deer", "deer", "E5F4F8", "E8F2F6", "FEFEFA", "FEFEFA", "E8F2F6", "90C2D4", "F4CA5A", "90C2D4", "F4CA5A", "445878", "243044", "242C44", "E8F2F6", false),
-        spec("nine_tail_fox", "fox9", "FCEEE8", "FCF6F0", "FEFEFA", "FFD0B8", "FCF6F0", "EEDFD6", "EA583E", "EA583E", "EA583E", "B83828", "261C2C", "6CF4E4", "FCF6F0", false),
-        spec("star_jellyfish", "jelly", "E6ECFF", "7CAEFF", "B4D4FF", "B4D4FF", "7CAEFF", "6488E8", "9084FF", "94F8F4", "FF96DE", "6C5CE0", "1E2448", "94F8F4", "7CAEFF", false),
-        // 第三批：9 只干脆利落的 3D 方块风 / 体素机甲（槽位 18..26）
-        // 参数顺序：id, tool, bg, body(1), bodyHi(2), belly(9), headMain(3), headBack(4), headTrim(5), visor(6), accent(7), stripe(8), nose(10), eye, paw, screenFace
-        spec("cube_bot", "robot", "DFE8FA", "5C74B2", "92AAE4", "3A4672", "DCE6F8", "8498C8", "FEFEFA", "242D54", "FF7FA4", "69F6DA", "242D54", "69F6DA", "B4C4EA", true),
-        spec("cube_tv", "robot", "FCEEE6", "D8705C", "F29A82", "FFF4E4", "E8DDD0", "BFB0A0", "FEFEFA", "2C324E", "FF6E5A", "56D6C8", "2C324E", "6EF4E4", "E8DDD0", true),
-        spec("cube_knight", "robot", "E4EAF6", "5A6C90", "8EA2C8", "D8E2F4", "5A6C90", "3E4C6A", "F4C852", "2C3854", "F4C852", "D64A58", "2C3854", "70F2FF", "8EA2C8", true),
-        spec("cube_astro", "robot", "E6ECFA", "EEF2FA", "FEFEFA", "DCE4F4", "EEF2FA", "8898C4", "FEFEFA", "3E4A74", "FF9844", "F6B846", "283254", "72F8FF", "EEF2FA", true),
-        spec("cube_arcade", "robot", "ECE4FC", "6848B8", "9674E4", "3B2D64", "6848B8", "463082", "FFD85A", "242040", "FF6A94", "FFE054", "242040", "68F8E2", "9674E4", true),
-        spec("cube_cat", "cat", "F2E8FC", "9A88D4", "C4B6EE", "FEFEFA", "9A88D4", "7260AE", "FFA2C2", "2A2648", "FF7FA8", "69F6DA", "2A2648", "7CF4FF", "FEFEFA", true),
-        spec("cube_dino", "dino", "E0F4E4", "409E66", "6EC88E", "FCE898", "409E66", "2A7448", "8AE0A8", "244A34", "FF9A3C", "2A7448", "244A34", "7CFFE2", "8AE0A8", true),
-        spec("cube_owl", "robot", "F2EFE2", "728E78", "9EBA9F", "F8F0D8", "728E78", "4F6654", "D8A84E", "363848", "D8A84E", "B47E30", "363848", "FFE45C", "D8A84E", true),
-        spec("cube_core", "robot", "E2E8FA", "3A4278", "6874B8", "242854", "3A4278", "242854", "FF74B0", "1E2242", "FFD84E", "6EF8FF", "1E2242", "6EF8FF", "6874B8", true),
-        // 第四批：9 只超大号方块大头纯头颅玩偶（槽位 27..35）
-        // 参数顺序：id, tool, bg, body(1), bodyHi(2), belly(9), headMain(3), headBack(4), headTrim(5), visor(6), accent(7), stripe(8), nose(10), eye, paw, screenFace
-        spec("head_bot", "robot", "DFE8FA", "E2E8F8", "FEFEFA", "3A4672", "E2E8F8", "889BC8", "FEFEFA", "2C3660", "FF7FA4", "69F6DA", "2C3660", "69F6DA", "E2E8F8", true),
-        spec("head_kitty", "cat", "FCECF4", "F4C8DE", "FFE4F2", "FFF8FC", "F4C8DE", "DC9EBC", "FF92B8", "2A2648", "FF749C", "DC9EBC", "FF749C", "7CF6FF", "F4C8DE", true),
-        spec("head_tv", "robot", "E0F4F0", "7CC4B8", "AEE2D8", "F6EFE4", "7CC4B8", "4F8E84", "FEFEFA", "2C364E", "FF7462", "4F8E84", "2C364E", "74F8EC", "7CC4B8", true),
-        spec("head_shiba", "dog", "FBEEDB", "E49E52", "F7BC74", "FFF4E2", "E49E52", "B8742E", "FFF4E2", "3A2820", "FF8298", "3A2820", "2C201C", "231B18", "E49E52", false),
-        spec("head_frog", "dino", "E2F4DF", "68B85C", "92DA7E", "E8F4B8", "68B85C", "44863A", "FEFEFA", "2E5828", "FF98AE", "44863A", "2E5828", "1F2622", "68B85C", false),
-        spec("head_panda", "cat", "EEF2EE", "F6F6F4", "FEFEFA", "FEFEFA", "F6F6F4", "C8CCC8", "2B2B34", "2B2B34", "60B85A", "2B2B34", "2B2B34", "69F6DA", "F6F6F4", false),
-        spec("head_dev", "robot", "E4EAF6", "485686", "7484BC", "2A3256", "485686", "2E385C", "FEFEFA", "222848", "1F243E", "69F6DA", "222848", "6CF8E8", "485686", true),
-        spec("head_slime", "jelly", "E6F2FF", "6CC2FF", "B4E4FF", "E0F6FF", "6CC2FF", "4494E0", "FEFEFA", "285690", "FF88C8", "60F6DC", "285690", "8EF6FF", "6CC2FF", true),
-        spec("head_king", "lion", "EFE8FA", "5C489E", "8C76CC", "382A66", "5C489E", "3C2C72", "FF6088", "262044", "FFC844", "E0A422", "262044", "FFE85E", "5C489E", true),
-    )
+    val characters: List<PixelCharacter> = avatarCharacters()
 
     fun character(slot: Int, growth: Growth?): PixelCharacter {
         val base = character(slot)
@@ -583,10 +522,10 @@ object PixelStack {
         "codex" -> 4     // robot
         "claude", "claude-code" -> 3 // lion
         "omp" -> 2       // tiger
-        "opencode" -> 0  // dino
+        "opencode" -> 0  // panda
         "devin" -> 6     // dog
         "grok" -> 8      // fox
-        "agy", "antigravity" -> 1 // dragon
+        "agy", "antigravity" -> 1 // capybara
         else -> 7        // bunny
     }.coerceIn(0, characters.lastIndex)
 
@@ -596,9 +535,9 @@ object PixelStack {
     private val noBlink = setOf(
             "done", "failed", "laugh", "angry", "stretch", "eat",
             "cry", "love", "surprised", "scared", "celebrate", "party",
-            "roar", "fire_breath", "pounce", "king_roar", "laser_scan", "hyper_hop",
+            "roar", "fire_breath", "pounce", "king_roar", "laser_scan", "antenna_signal", "hyper_hop",
         )
-    private val yawTurns = setOf("spin", "flip", "foxfire")
+    private val yawTurns = setOf("spin", "flip")
     private val ballistic = setOf("jump", "pounce")
     private val blushing = setOf("shy", "peek", "peek_right", "laugh", "love", "sing", "celebrate", "purr_knead", "tail_wag")
     private val openMouth = setOf("sleep_yawn", "eat", "surprised", "sing", "roar", "fire_breath", "king_roar")
@@ -650,6 +589,18 @@ object PixelStack {
             !interaction.dizzy && tap == 0f && !interaction.surprised &&
             (effectiveAction == "stopped" || (effectiveAction == "sleep_yawn" && (t % 2.8f) > 1.0f) || (tGlobal % blinkWindow) > blinkWindow - 0.16f)
 
+        // 啃竹与泡汤只读当前片段的时钟，单次动作结束时跟随包络回正。
+        val chew = if (effectiveAction == "bamboo") sin(t * 12f) else 0f
+        val soak = if (effectiveAction == "yuzu") env else 0f
+        val pounce = if (effectiveAction == "pounce")
+            smooth01((u - 0.18f) / 0.19f) * smooth01((0.91f - u) / 0.16f) else 0f
+        // 两次发射前先蓄力，灯头在信号向外扩散时短促回弹。
+        val antenna = effectiveAction == "antenna_signal"
+        val pulse = if (antenna) {
+            val distance = min(abs(u - 0.33f), abs(u - 0.68f))
+            smooth01(1f - distance / 0.082f)
+        } else 0f
+        val lift = if (antenna) (-0.60f + 1.52f * smooth01((u - 0.10f) / 0.15f) - pulse) * env else 0f
         val fullSpinYaw = effectiveAction in yawTurns
         var yaw = when (effectiveAction) {
             in observing -> sin(t * 1.15f) * 0.12f
@@ -674,6 +625,8 @@ object PixelStack {
             "laugh" -> sin(u * 4f * PI.toFloat()) * 0.15f
             "angry" -> sin(u * 6f * PI.toFloat()) * 0.14f
             "eat" -> sin(u * 3f * PI.toFloat()) * 0.14f
+            "bamboo" -> 0.085f * sin(t * 3.6f)
+            "yuzu" -> 0.13f * sin(t * 2.8f)
             "sleep_yawn" -> sin(u * PI.toFloat()) * 0.10f
             "bow" -> sin(u * PI.toFloat()) * 0.08f
             "nod" -> 0f
@@ -697,11 +650,13 @@ object PixelStack {
             "fire_breath" -> -0.26f + sin(u * 3f * PI.toFloat()) * 0.16f
             "pounce" -> sin(u * 2f * PI.toFloat()) * 0.22f
             "king_roar" -> sin(u * 4f * PI.toFloat()) * 0.20f
+            "antenna_signal" -> 0.14f * sin(u * 2f * PI.toFloat())
             "laser_scan" -> sin(u * 2f * PI.toFloat()) * 0.50f
             "purr_knead" -> sin(u * 3f * PI.toFloat()) * 0.20f
             "tail_wag" -> sin(u * 8f * PI.toFloat()) * 0.34f
             "hyper_hop" -> sin(u * 2f * PI.toFloat()) * 0.20f
-            "foxfire" -> easeU * (2f * PI.toFloat())
+            // 让火焰绕身，起势和收势侧看燃点，施放时面向观众。
+            "foxfire" -> sin(u * 2f * PI.toFloat()) * 0.50f
             "run" -> sin(u * 4f * PI.toFloat()) * 0.22f
             "squat" -> sin(u * 2f * PI.toFloat()) * 0.10f
             "cartwheel" -> sin(u * 2f * PI.toFloat()) * 0.18f
@@ -734,6 +689,8 @@ object PixelStack {
             "laugh" -> -abs(sin(u * 5f * PI.toFloat())) * 1.8f
             "angry" -> sin(u * 8f * PI.toFloat()) * 0.6f
             "eat" -> sin(u * 4f * PI.toFloat()) * 0.7f
+            "bamboo" -> 0.42f * chew
+            "yuzu" -> 1.15f + 0.35f * cos(t * 5.6f)
             "bow" -> sin(u * PI.toFloat()) * 2.8f
             "nod" -> abs(sin(u * 2f * PI.toFloat())) * 1.9f
             "stretch" -> -sin(u * PI.toFloat()) * 2.0f
@@ -748,11 +705,12 @@ object PixelStack {
             "roar" -> -sin(u * PI.toFloat()) * 4.6f
             "fire_breath" -> -sin(u * PI.toFloat()) * 3.4f
             "pounce" -> {
-                if (u < 0.28f) smooth01(u / 0.28f) * 2.2f
-                else if (u < 0.86f) -sin(((u - 0.28f) / 0.58f) * PI.toFloat()) * 6.8f
-                else smooth01((1f - u) / 0.14f) * 1.2f
+                val air = ((u - 0.28f) / 0.58f).coerceIn(0f, 1f)
+                val load = env * (1f - pounce) * if (u < 0.5f) 2.2f else 1.2f
+                load - sin(air * PI.toFloat()) * 6.8f
             }
             "king_roar" -> -sin(u * PI.toFloat()) * 2.8f
+            "antenna_signal" -> -2.8f * lift + 0.9f * pulse
             "laser_scan" -> sin(u * 2f * PI.toFloat()) * 0.5f
             "purr_knead" -> sin(u * 4f * PI.toFloat()) * 0.9f
             "tail_wag" -> -abs(sin(u * 4f * PI.toFloat())) * 2.4f
@@ -780,7 +738,7 @@ object PixelStack {
             "roar", "king_roar" -> sin(u * 12f * PI.toFloat()) * 1.8f
             "fire_breath" -> sin(u * 8f * PI.toFloat()) * 1.0f
             "tail_wag" -> sin(u * 8f * PI.toFloat()) * 1.9f
-            "pounce" -> if (u in 0.28f..0.86f) sin(u * 6f * PI.toFloat()) * 1.4f else 0f
+            "pounce" -> sin(u * 6f * PI.toFloat()) * 1.4f * pounce
             "run" -> sin(u * 4f * PI.toFloat()) * 2.6f
             "cartwheel" -> sin(u * 2f * PI.toFloat()) * 3.8f * sin(u * PI.toFloat())
             else -> 0f
@@ -802,7 +760,7 @@ object PixelStack {
             "sleep_yawn" -> sin(u * PI.toFloat()) * 0.07f
             "roar", "king_roar" -> 0.13f * sin(u * PI.toFloat())
             "fire_breath" -> 0.08f * sin(u * PI.toFloat())
-            "pounce" -> if (u < 0.28f) -0.18f else if (u < 0.86f) 0.16f else -0.12f
+            "pounce" -> -0.16f + 0.32f * pounce
             "hyper_hop" -> cos(u * 4f * PI.toFloat()) * 0.13f
             "purr_knead" -> sin(u * 4f * PI.toFloat()) * 0.06f
             "tail_wag" -> 0.04f
@@ -816,7 +774,7 @@ object PixelStack {
             else -> 0f
         }) * env
         var blushBoost = effectiveAction in blushing
-        val surprisedMouth = interaction.surprised || interaction.physicsScared || effectiveAction in openMouth
+        val surprisedMouth = interaction.surprised || (interaction.physicsScared && interaction.clingPaws != 4) || effectiveAction in openMouth
         val angryEyes = effectiveAction in furious
         val cryEyes = effectiveAction == "cry"
         val loveEyes = effectiveAction == "love"
@@ -858,13 +816,15 @@ object PixelStack {
             "bow" -> { pawL = 0.3f; pawR = 0.3f }
             "roar", "king_roar" -> { pawL = 3.8f + sin(t * 16f) * 0.8f; pawR = 3.8f + sin(t * 16f) * 0.8f }
             "fire_breath" -> { pawL = 3.0f; pawR = 3.8f }
-            "pounce" -> { val up = (t % 1.4f) >= 0.4f; pawL = if (up) 4.4f else 0.2f; pawR = if (up) 4.4f else 0.2f }
+            "pounce" -> { pawL = 0.2f + 4.2f * pounce; pawR = pawL }
+            "antenna_signal" -> { pawL = 1.3f + lift; pawR = pawL }
             "laser_scan" -> { pawL = 1.6f; pawR = 3.4f }
             "purr_knead" -> { val f = sin(t * 10f); pawL = 1.9f + f; pawR = 1.9f - f }
             "tail_wag" -> { pawL = 2.6f; pawR = 2.6f }
             "hyper_hop" -> { pawL = 4.2f; pawR = 4.2f }
             "foxfire" -> { pawL = 2.4f + sin(t * 8f) * 1.2f; pawR = 2.4f + cos(t * 8f) * 1.2f }
-            "idle", "stopped", in observing -> { pawL = 0f; pawR = 0f }
+            "bamboo" -> { pawL = 3.4f + 0.24f * chew; pawR = 0f }
+            "idle", "stopped", "yuzu", in observing -> { pawL = 0f; pawR = 0f }
             "run" -> { pawL = 0f; pawR = 0f } // 与步幅一起由 withMotionGoals 计算
             "squat" -> {
                 val up = sin(t * 4.6f) > 0f
@@ -930,6 +890,7 @@ object PixelStack {
             "peek" -> -1.4f
             "peek_right" -> 1.4f
             "search" -> sin(t * 3.8f) * 1.6f
+            "laser_scan" -> sin(u * 2f * PI.toFloat() + 0.42f) * 1.45f * env
             "dispatch" -> sin(t * 4.2f) * 1.3f
             "working", "summarizing" -> sin(t * 6.5f) * 0.7f
             else -> 0f
@@ -940,6 +901,8 @@ object PixelStack {
             "interrupting", "connecting" -> 0.26f
             "thinking", "proud" -> 0.6f
             "working", "bow", "eat", "read", "cry" -> -0.4f
+            "bamboo" -> -0.36f * env
+            "yuzu" -> 0.2f * soak
             else -> 0f
         } * autonomous + interaction.lookY.coerceIn(-1f, 1f) * 1.15f
         if (interaction.triggerIdea) gazeZ += 0.6f
@@ -964,14 +927,18 @@ object PixelStack {
             "roar", "fire_breath" -> "fire"
             "pounce" -> "claw"
             "king_roar" -> "crown"
+            "antenna_signal" -> "spark"
             "laser_scan", "hyper_hop" -> "bolt"
-            "purr_knead" -> "heart"
+            "purr_knead", "bamboo", "yuzu" -> "heart"
             "tail_wag" -> "bone"
             "foxfire" -> "foxfire"
+            "swim" -> "tear"
+            "spin", "soar" -> "star"
+            "nod" -> "heart"
             "run" -> "dust"
             "cartwheel" -> "star"
             "bounce" -> "spark"
-            else -> null
+            else -> spriteBursts[effectiveAction]
         }
 
         val activeBadge = when {
@@ -984,6 +951,7 @@ object PixelStack {
 
         val renderMood = when {
             fullSpinYaw || effectiveAction == "cartwheel" || fxMark == "fire" -> effectiveAction
+            effectiveAction in speciesSignatures -> effectiveAction
             tap > 0f && !interaction.dizzy -> "done"
             effectiveAction in smiling -> "done"
             effectiveAction == "sleep_yawn" -> "stopped"
@@ -999,8 +967,10 @@ object PixelStack {
             "cry" -> 0.35f
             "stretch" -> 0.22f
             "roar", "king_roar", "fire_breath" -> 0.20f + sin(t * 14f) * 0.02f
-            "pounce" -> if ((t % 1.4f) < 0.4f) 0.36f else 0.21f
+            "pounce" -> 0.36f - 0.15f * pounce
             "purr_knead" -> 0.31f + sin(t * 6f) * 0.02f
+            "bamboo" -> 0.33f + 0.035f * chew
+            "yuzu" -> 0.23f + 0.025f * cos(t * 5.6f)
             "tail_wag" -> 0.25f
             "hyper_hop" -> 0.22f
             else -> 0.28f
@@ -1024,6 +994,8 @@ object PixelStack {
             "tail_wag" -> sin(t * 14.0f) * 0.16f
             "roar", "king_roar" -> sin(t * 18.0f) * 0.09f
             "purr_knead" -> sin(t * 4.5f) * 0.10f
+            "yuzu" -> sin(t * 3.1f) * 0.065f
+            "antenna_signal" -> sin(u * 4f * PI.toFloat()) * 0.048f
             "foxfire" -> sin(t * 5.5f) * 0.12f
             "run" -> sin(t * 13.0f) * 0.14f
             "cartwheel" -> easeU * (2f * PI.toFloat())
@@ -1040,18 +1012,15 @@ object PixelStack {
         // 触点高度也要驱动俯仰。眼球先到，头身由较慢的姿态弹簧跟随。
         val nod = interaction.lookY.coerceIn(-1f, 1f) * (1f - autonomous) * 0.20f
         val finalPitch = basePitch + balanceY * 0.14f + nod
-        val combinedEarLag = (interaction.earLag + balanceX * 0.85f + interaction.physicsEarLag).coerceIn(-1f, 1f)
-        if (isOneShot) {
-            pawL *= env
-            pawR *= env
-        }
+        val signalLag = if (antenna) 0.10f * sin(u * 6f * PI.toFloat()) * env else 0f
+        val combinedEarLag = (interaction.earLag + balanceX * 0.85f + interaction.physicsEarLag + signalLag).coerceIn(-1f, 1f)
         // 重心偏移时对侧伸爪平衡，明确的动作、触摸、抓边继续优先。
-        val balancing = effectiveAction == "idle" && tap == 0f && send == 0f && interaction.clingPaws == 0
+        val balancing = effectiveAction == "idle" && tap == 0f && send == 0f && interaction.clingPaws !in 1..3
         if (balancing) {
             pawL += max(0f, balanceX) * 3.2f
             pawR += max(0f, -balanceX) * 3.2f
         }
-        if (interaction.clingPaws != 0) {
+        if (interaction.clingPaws in 1..3) {
             pawL = interaction.gripPaw(-1, tGlobal)
             pawR = interaction.gripPaw(1, tGlobal)
         }
@@ -1065,7 +1034,7 @@ object PixelStack {
             shakeX = shakeX,
             squash = finalSquash,
             blink = blink,
-            mood = renderMood,
+            mood = renderMood, clip = effectiveAction, gripping = interaction.clingPaws in 1..3,
             feeding = if (effectiveAction == "eat") sin(u * PI.toFloat()).coerceAtLeast(0f) else 0f,
             pawL = pawL,
             pawR = pawR,
@@ -1077,7 +1046,9 @@ object PixelStack {
             gazeZ = gazeZ - balanceY * (1f - abs(interaction.lookY).coerceAtMost(1f)),
             neck = if (balancing) -0.16f * balanceX else 0f,
             reach = if (balancing) abs(balanceX) * 0.62f else 0f,
-            compress = if (balancing) max(0f, balanceY) * 0.62f else 0f,
+            compress = if (balancing) max(0f, balanceY) * 0.62f else 0.46f * soak,
+            earLeft = if (soak > 0f) -0.4f * sin(t * 7.6f) * soak else lift,
+            earRight = if (soak > 0f) 0.4f * sin(t * 7.6f - 0.6f) * soak else lift,
             blushBoost = blushBoost,
             surprisedMouth = surprisedMouth,
             angryEyes = angryEyes,
@@ -1162,80 +1133,63 @@ object PixelStack {
         else -> null
     }
 
-    private fun blitFx(out: IntArray, n: Int, key: String, cx: Int, cy: Int, scale: Int = 3) {
-        val rows = fxSprites[key] ?: return
-        val w = rows[0].length
-        val h = rows.size
-        val x0 = cx - (w * scale) / 2
-        val y0 = cy - (h * scale) / 2
-        for (sy in 0 until h) {
-            val row = rows[sy]
-            for (sx in 0 until w) {
-                val col = fxColors[row[sx]] ?: continue
-                for (dy in 0 until scale) {
-                    val ty = y0 + sy * scale + dy
-                    if (ty !in 0 until n) continue
-                    for (dx in 0 until scale) {
-                        val tx = x0 + sx * scale + dx
-                        if (tx in 0 until n) out[ty * n + tx] = col
-                    }
-                }
-            }
-        }
-    }
-
-    private fun blitScaled(out: IntArray, n: Int, sprite: Sprite, cx: Int, cy: Int, scale: Int = 3) {
-        val x0 = cx - (sprite.width * scale) / 2
-        val y0 = cy - (sprite.height * scale) / 2
-        for (sy in 0 until sprite.height) for (sx in 0 until sprite.width) {
-            val px = sprite.argb[sy * sprite.width + sx]
-            if (px == 0) continue
-            for (dy in 0 until scale) {
-                val ty = y0 + sy * scale + dy
-                if (ty !in 0 until n) continue
-                for (dx in 0 until scale) {
-                    val tx = x0 + sx * scale + dx
-                    if (tx in 0 until n) out[ty * n + tx] = px
-                }
-            }
-        }
-    }
-
     fun render(character: PixelCharacter, pose: StackPose, out: IntArray, maskScratch: BooleanArray? = null) =
         render(character, pose, out, maskScratch, null)
 
     fun render(
         character: PixelCharacter, pose: StackPose, out: IntArray, maskScratch: BooleanArray?, anchors: AvatarAnchors?,
+    ) = draw(character, pose, out, maskScratch, anchors, SculptCanvas.acquireBuffer().canvas)
+
+    private fun draw(
+        character: PixelCharacter, pose: StackPose, out: IntArray, maskScratch: BooleanArray?,
+        anchors: AvatarAnchors?, canvas: SculptCanvas.Canvas,
     ) {
-        val n = RESOLUTION
+        val n = canvas.buf.side
         require(out.size >= n * n && (maskScratch == null || maskScratch.size >= n * n))
-        val canvas = SculptCanvas.acquireBuffer().canvas
         HiResSculpt.render(character, pose, out, maskScratch, canvas)
         anchors?.copyFrom(canvas.anchors)
-        drawMarks(character.id, pose, out, n, canvas.anchors)
     }
 
-    /** 返回当前线程的复用帧，必须在同线程下一次绘制前复制进位图。 */
-    fun renderFrame(character: PixelCharacter, pose: StackPose, anchors: AvatarAnchors? = null): IntArray {
-        val pixels = SculptCanvas.acquireBuffer().out
-        render(character, pose, pixels, null, anchors)
+    fun renderFrame(character: PixelCharacter, pose: StackPose, anchors: AvatarAnchors? = null): IntArray =
+        renderFrame(character, pose, AvatarResolution.FULL, anchors)
+
+    /** 返回当前线程和档位的复用帧，须在下一次同档绘制前复制进位图。 */
+    fun renderFrame(
+        character: PixelCharacter, pose: StackPose, resolution: AvatarResolution, anchors: AvatarAnchors? = null,
+    ): IntArray {
+        val canvas = SculptCanvas.acquireBuffer().canvasFor(resolution)
+        val pixels = canvas.buf.out
+        draw(character, pose, pixels, null, anchors, canvas)
         return pixels
     }
 
-    internal fun drawMarks(id: String, pose: StackPose, out: IntArray, n: Int, anchors: AvatarAnchors) {
+    // 点阵仅解码一次，投影后随本帧模型一起交给原生库合成。
+    private val marks by lazy {
+        fxSprites.mapValues { (_, rows) ->
+            val w = rows.first().length
+            Sprite(w, rows.size, IntArray(w * rows.size) { i -> fxColors[rows[i / w][i % w]] ?: 0 })
+        }
+    }
+
+    internal fun queueMarks(id: String, pose: StackPose, canvas: SculptCanvas.Canvas) {
+        val anchors = canvas.anchors
+        val n = canvas.buf.side
+        val batch = canvas.buf.batch
         // 避开头顶鹿角，大图转向后仍保留近侧耳朵的抓取空间。
         val corner = if (id == "spirit_deer" && anchors.x("head") >= 0.5f) 50 else 206
         val size = 5 * n / SculptCanvas.DESIGN_SIZE
         pose.badge?.let { key ->
             val sprite = BotMotion.sprites[key] ?: return@let
             val fy = (46f + sin(pose.elapsedSec * 4.8f) * 5.6f).roundToInt()
-            blitScaled(out, n, sprite, corner * n / SculptCanvas.DESIGN_SIZE, fy * n / SculptCanvas.DESIGN_SIZE, scale = size)
+            batch.overlay(sprite, corner * n / SculptCanvas.DESIGN_SIZE, fy * n / SculptCanvas.DESIGN_SIZE, scale = size)
         }
         pose.fxMark?.let { key ->
+            if (key == "crown" && CompanionBody.find(id)?.signature == pose.clip) return@let
             if (key == "crown" || key == "cup" || key == "book" || key == "magnifier" || key == "zzz" || key == "exclaim" || key == "qmark" || key == "anger") {
                 val fx = if (key == "crown") 128 else corner
                 val fy = if (key == "crown") (26f + sin(pose.elapsedSec * 4f) * 3.6f).roundToInt() else (48f + sin(pose.elapsedSec * 5f) * 6f).roundToInt()
-                blitFx(out, n, key, fx * n / SculptCanvas.DESIGN_SIZE, fy * n / SculptCanvas.DESIGN_SIZE, scale = size)
+                val sprite = marks[key] ?: return@let
+                batch.overlay(sprite, fx * n / SculptCanvas.DESIGN_SIZE, fy * n / SculptCanvas.DESIGN_SIZE, scale = size)
             }
         }
     }

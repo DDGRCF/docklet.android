@@ -1,0 +1,30 @@
+[package]
+name = "docklet-avatar-android"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "docklet_avatar"
+crate-type = ["cdylib"]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+renderer = { package = "docklet_avatar", path = "../../../../../avatar" }
+jni = { version = "=0.22.4", default-features = false }
+bytemuck = { version = "=1.25.2", default-features = false }
+
+[profile.release]
+codegen-units = 1
+lto = true
+panic = "abort"
+strip = "symbols"
+
+[features]
+vulkan = ["renderer/gpu", "dep:futures-executor"]
+
+[dependencies.futures-executor]
+version = "0.3"
+optional = true
