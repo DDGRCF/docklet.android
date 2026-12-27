@@ -84,6 +84,15 @@ class DecisionSettingsTest {
         compose.waitUntil(5000) { model.state.value.ready }
         compose.onNode(isToggleable()).assertIsOff().assertIsNotEnabled()
         compose.onNodeWithText(tr(R.string.decision_source, formatByteSize(decisionRelease.bytes))).assertExists()
+        compose.onNodeWithText(tr(R.string.docklet_automatic)).assertIsSelected()
+        compose.onNodeWithText("GPU").performClick()
+        compose.waitUntil(5000) { model.state.value.backend.name == "GPU" }
+        compose.onNodeWithText("GPU").assertIsSelected()
+        compose.onNodeWithText("CPU").performClick()
+        compose.waitUntil(5000) { model.state.value.backend.name == "CPU" }
+        compose.onNodeWithText("CPU").assertIsSelected()
+        compose.onNodeWithText(tr(R.string.docklet_automatic)).performClick()
+        compose.waitUntil(5000) { model.state.value.backend.name == "AUTO" }
         val download = compose.onNodeWithText(tr(R.string.decision_download)).assertIsEnabled()
         val local = compose.onNodeWithText(tr(R.string.decision_import))
         check(download.getUnclippedBoundsInRoot().right < local.getUnclippedBoundsInRoot().left)

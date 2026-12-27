@@ -25,6 +25,38 @@ class DecisionPromptTest {
         ask.copy(audience = listOf("claude", "codex")), DecisionTurn("peer", "claude", "通过了")
     ))
 
+    @Test fun automaticBackendRetriesOnceAndRemembersTheFailure() = runBlocking {
+        val attempts = mutableListOf<DecisionBackend>()
+        var unavailable = false
+        repeat(2) {
+            val result = DecisionBackend.AUTO.runWithBackend(unavailable, { unavailable = true }) {
+                attempts.add(it)
+                if (it == DecisionBackend.GPU) error("GPU unavailable")
+                "ok"
+            }
+            assertEquals("ok", result)
+        }
+        assertEquals(listOf(DecisionBackend.GPU, DecisionBackend.CPU, DecisionBackend.CPU), attempts)
+    }
+
+    @Test fun explicitBackendNeverSwitchesAndCancellationDoesNotRetry() {
+        for (option in listOf(DecisionBackend.CPU, DecisionBackend.GPU)) {
+            assertThrows(IllegalStateException::class.java) {
+                runBlocking {
+                    option.runWithBackend(true, { fail() }) { assertEquals(option, it); error("failed") }
+                }
+            }
+        }
+        assertThrows(kotlinx.coroutines.CancellationException::class.java) {
+            runBlocking {
+                DecisionBackend.AUTO.runWithBackend(false, { fail() }) {
+                    assertEquals(DecisionBackend.GPU, it)
+                    throw kotlinx.coroutines.CancellationException()
+                }
+            }
+        }
+    }
+
     @Test fun packagedModelUsesTestedOptionsAndSupportedClips() {
         assertEquals(24, prompt.labels.size)
         assertEquals("quiet", prompt.labels.first())

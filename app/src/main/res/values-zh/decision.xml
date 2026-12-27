@@ -7,8 +7,8 @@
     <string name="decision_privacy">在本机根据单聊和群聊选择动作，不上传或另存对话。</string>
     <string name="decision_model">模型管理</string>
     <string name="decision_name">Docklet Social</string>
-    <string name="decision_details">LiteRT-LM · CPU · 24 种反应 · 最多 8 条消息\n空闲 60 秒后释放内存</string>
-    <string name="decision_source">LiteRT-LM · CPU · %1$s</string>
+    <string name="decision_details">LiteRT-LM · 24 种反应 · 最多 8 条消息\n空闲 60 秒后释放内存</string>
+    <string name="decision_source">LiteRT-LM · %1$s</string>
     <string name="decision_download">后台下载</string>
     <string name="decision_import">本地导入</string>
     <string name="decision_resume">已下载 %1$s，可继续下载</string>
@@ -38,4 +38,10 @@
     <string name="decision_runtime">运行状态</string>
     <string name="decision_custom">自定义</string>
     <string name="decision_origin">从 %1$s 后台下载，完成后自动校验文件。</string>
+    <string name="decision_backend">推理后端</string>
+    <string name="decision_auto">优先使用 GPU，无法加载或推理时改用 CPU。</string>
+    <string name="decision_fallback">GPU 不可用，当前使用 CPU。重新选择自动可重试。</string>
+    <string name="decision_cpu">仅使用 CPU。可通过本机测速比较耗时。</string>
+    <string name="decision_gpu">仅使用 GPU。设备不支持时会提示失败。</string>
+    <string name="decision_gpu_failed">GPU 加载或推理失败，已停用。请切换到自动或 CPU 后重试。</string>
 </resources>

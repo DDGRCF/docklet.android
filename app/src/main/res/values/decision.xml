@@ -7,8 +7,8 @@
     <string name="decision_privacy">Choose reactions on this device for individual and group chats. No chat data is uploaded or saved separately.</string>
     <string name="decision_model">Model management</string>
     <string name="decision_name">Docklet Social</string>
-    <string name="decision_details">LiteRT-LM · CPU · 24 reactions · Up to 8 messages\nUnloads after 60 seconds idle</string>
-    <string name="decision_source">LiteRT-LM · CPU · %1$s</string>
+    <string name="decision_details">LiteRT-LM · 24 reactions · Up to 8 messages\nUnloads after 60 seconds idle</string>
+    <string name="decision_source">LiteRT-LM · %1$s</string>
     <string name="decision_download">Download</string>
     <string name="decision_import">Import</string>
     <string name="decision_resume">%1$s downloaded · Ready to resume</string>
@@ -38,4 +38,10 @@
     <string name="decision_runtime">Runtime status</string>
     <string name="decision_custom">Custom</string>
     <string name="decision_origin">Download from %1$s in the background and verify the file automatically.</string>
+    <string name="decision_backend">Inference backend</string>
+    <string name="decision_auto">Prefer GPU. Switch to CPU if loading or inference fails.</string>
+    <string name="decision_fallback">GPU unavailable. Using CPU. Select Automatic again to retry.</string>
+    <string name="decision_cpu">Use CPU only. Test speed to compare on this device.</string>
+    <string name="decision_gpu">Use GPU only. Unsupported devices will report an error.</string>
+    <string name="decision_gpu_failed">GPU failed to load or run. Reactions are off. Try Automatic or CPU.</string>
 </resources>

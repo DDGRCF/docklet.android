@@ -120,6 +120,29 @@ internal fun DecisionSettingsPage() {
             }
         }
         item {
+            SettingsSectionTitle(tr(R.string.decision_backend))
+            SettingsGroupCard {
+                Column(Modifier.padding(SettingsTokens.CardContentPadding),
+                    verticalArrangement = Arrangement.spacedBy(SettingsTokens.ActionRowSpacing)) {
+                    val view = LocalView.current
+                    SheetTabs {
+                        DecisionBackend.entries.forEach { option ->
+                            val label = if (option == DecisionBackend.AUTO) tr(R.string.docklet_automatic) else option.name
+                            SheetTab(label, state.backend == option) {
+                                SidekickHaptics.tick(view)
+                                model.selectBackend(option)
+                            }
+                        }
+                    }
+                    Text(tr(when (state.backend) {
+                        DecisionBackend.AUTO -> if (state.gpuUnavailable) R.string.decision_fallback else R.string.decision_auto
+                        DecisionBackend.CPU -> R.string.decision_cpu
+                        DecisionBackend.GPU -> R.string.decision_gpu
+                    }), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        item {
             SettingsSectionTitle(tr(R.string.decision_model))
             SettingsGroupCard {
                 SettingsNavigationRow(
@@ -183,14 +206,17 @@ internal fun DecisionSettingsPage() {
             SettingsSectionTitle(tr(R.string.decision_runtime))
             SettingsGroupCard {
                 if (state.failed) {
-                    ErrorBanner(tr(R.string.decision_failed), modifier = Modifier.padding(SettingsTokens.CardContentPadding))
+                    ErrorBanner(tr(if (state.backend == DecisionBackend.GPU) R.string.decision_gpu_failed
+                        else R.string.decision_failed), modifier = Modifier.padding(SettingsTokens.CardContentPadding))
                 } else {
                     Column(Modifier.padding(SettingsTokens.CardContentPadding), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(tr(when {
+                        val status = tr(when {
                             state.busy -> R.string.decision_running
                             state.loaded -> R.string.decision_loaded
                             else -> R.string.decision_ready
-                        }), style = MaterialTheme.typography.bodyLarge)
+                        })
+                        Text(state.active?.let { "$status · ${it.name}" } ?: status,
+                            style = MaterialTheme.typography.bodyLarge)
                         state.elapsedMs?.let {
                             Text(tr(R.string.decision_elapsed, it), style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
