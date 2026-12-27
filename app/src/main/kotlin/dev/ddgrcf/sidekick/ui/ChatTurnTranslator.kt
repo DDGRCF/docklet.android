@@ -217,8 +217,28 @@ internal class IncrementalTurnGrouper(private val decodeParts: (String) -> List<
     private var prefixRows = emptyList<MessageEntity>()
     private var prefixTurns = emptyList<ChatTurn>()
 
+    private fun reusePrefix(rows: List<MessageEntity>): Boolean {
+        if (prefixRows.isEmpty()) return true
+        val start = if (rows.firstOrNull()?.seq == prefixRows.first().seq) 0
+            else rows.binarySearchBy(prefixRows.first().seq) { it.seq }
+        val end = start + prefixRows.size
+        // 即使序号相同，历史也可能被重写或补入迟到的结果。
+        if (start < 0 || end > rows.size || rows.subList(start, end) != prefixRows) return false
+        if (start == 0) return true
+
+        // 只从已验证可见的用户消息处拼接。分页可能截断助手轮，隐藏提示也不是分界。
+        val firstUser = prefixTurns.indexOfFirst { it is ChatTurn.User }
+        if (firstUser < 0) return false
+        val boundary = rows.binarySearchBy(prefixTurns[firstUser].seq) { it.seq }
+        if (boundary !in start until end) return false
+        val older = rawTurns(rows.subList(0, boundary), decodeParts)
+        prefixTurns = older + prefixTurns.subList(firstUser, prefixTurns.size)
+        prefixRows = rows.take(end)
+        return true
+    }
+
     fun group(rows: List<MessageEntity>): List<ChatTurn> {
-        if (rows.size < prefixRows.size || rows.subList(0, prefixRows.size) != prefixRows) {
+        if (!reusePrefix(rows)) {
             prefixRows = emptyList()
             prefixTurns = emptyList()
         }

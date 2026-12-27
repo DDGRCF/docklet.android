@@ -171,6 +171,26 @@ class ChatTurnTranslatorTest {
     }
 
     @Test
+    fun prependingRebuildsOnlyThePageAndTheSplitTurn() {
+        var calls = 0
+        fun decode(text: String) = listOf(UiPart.Text(text))
+        val grouper = IncrementalTurnGrouper { calls++; decode(it) }
+        val history = (1L..1041L).map {
+            row(it, if (it % 4 == 1L) "ROLE_USER" else "ROLE_ASSISTANT", "body-$it")
+        }
+        val cached = grouper.group(history.drop(42))
+        calls = 0
+        val all = grouper.group(history)
+        assertEquals(groupMessagesIntoChatTurns(history, ::decode), all)
+        // 新增 42 条，旧页开头的 43、44 需与 42 合并，45 起的轮次可复用。
+        assertEquals(44, calls)
+        assertTrue(all.last() === cached.last())
+        val edited = history.toMutableList().apply { set(100, row(101, "ROLE_USER", "edited")) }
+        val next = listOf(row(0, "ROLE_ASSISTANT", "older")) + edited + row(1042, "ROLE_ASSISTANT", "new")
+        assertEquals(groupMessagesIntoChatTurns(next, ::decode), grouper.group(next))
+    }
+
+    @Test
     fun incrementalGroupingReconcilesLateResultsWithoutMutatingHistory() {
         fun decode(body: String): List<UiPart> = when (body) {
             "call" -> listOf(UiPart.ToolCall("a", "read", "{}", "TOOL_CALL_STATUS_RUNNING"))

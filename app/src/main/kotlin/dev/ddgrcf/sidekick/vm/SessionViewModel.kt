@@ -1715,14 +1715,11 @@ class SessionViewModel @Inject constructor(
         _pendingAttachments.value = _pendingAttachments.value.filterNot { it.id == id }
     }
 
-    /**
-     * Loads one older page into the cache. Called when the reader scrolls to the top of a long
-     * transcript; the screen only ever held the tail page before this.
-     */
+    /** 接近当前窗口起点时先扩展本机缓存。已看到首条记录时无需切换加载状态。 */
     fun loadOlderMessages() {
         val cid = _activeConvId.value
         if (cid.startsWith("_pending_") || bridgeId.isBlank() || cid.isBlank()) return
-        if (_loadingOlder.value) return
+        if (_loadingOlder.value || cachedMessages.firstOrNull()?.seq == 1L) return
         val current = window?.takeIf { it.bridge == bridgeId && it.conversation == cid } ?: return
         val owner = if (previewingHistory) "" else sid
         val provider = tool

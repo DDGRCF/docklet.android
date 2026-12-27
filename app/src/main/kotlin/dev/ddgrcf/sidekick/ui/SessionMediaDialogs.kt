@@ -96,6 +96,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -137,6 +138,16 @@ private fun PreviewCaption(
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = Color.White,
             maxLines = 1, overflow = overflow)
         if (detail != null) Text(detail, style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1)
+    }
+}
+
+// 预览与占位共用消息里的宽高，解码完成或缩略图换成原图时不挤动后面的段落。
+private fun imagePreviewBounds(media: UiPart.Media): Modifier {
+    val ratio = if (media.width > 0 && media.height > 0) media.height.toFloat() / media.width else 9f / 16f
+    return Modifier.fillMaxWidth().heightIn(min = 88.dp, max = 260.dp).layout { measurable, constraints ->
+        val height = (constraints.maxWidth * ratio).toInt().coerceIn(constraints.minHeight, constraints.maxHeight)
+        val child = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
+        layout(child.width, child.height) { child.placeRelative(0, 0) }
     }
 }
 
@@ -229,8 +240,7 @@ internal fun MediaPartCard(
                 if (previewBmp != null) {
                     Box(modifier = Modifier.fillMaxWidth()) {
                         Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
+                            modifier = imagePreviewBounds(media)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(MaterialTheme.colorScheme.surfaceContainerLow)
                                 .combinedClickable(
@@ -241,10 +251,8 @@ internal fun MediaPartCard(
                             Image(
                                 bitmap = previewBmp!!,
                                 contentDescription = imageLabel,
-                                contentScale = ContentScale.FillWidth,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 88.dp, max = 260.dp),
+                                contentScale = if (media.width > 0 && media.height > 0) ContentScale.FillWidth else ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize(),
                             )
                             val detail = when {
                                 media.caption.isNotBlank() -> null
@@ -346,9 +354,7 @@ internal fun MediaPartCard(
                 } else {
                     Surface(
                         onClick = onOpenImage,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 64.dp),
+                        modifier = imagePreviewBounds(media),
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                     ) {
@@ -422,7 +428,7 @@ internal fun MediaPartCard(
                 ) {
                     Box(
                         modifier = Modifier.fillMaxWidth().then(
-                            if (posterKey == null && !smallClip) Modifier.height(136.dp)
+                            if (media.thumbnailB64.isNullOrBlank() && media.localUri == null && !smallClip) Modifier.height(136.dp)
                             else Modifier.heightIn(max = 260.dp).aspectRatio(16f / 9f)
                         ),
                         contentAlignment = Alignment.Center,

@@ -49,6 +49,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -576,7 +577,8 @@ internal fun ChatView(
     val mirroredReply = latestReplyAvatarKey(
         chatItems, showStandaloneStreaming, if (resolvedDraft.active) resolvedDraft.ownerSeq else 0L,
     )
-    val totalItems = chatItems.size + if (pendingForm != null) 1 else 0
+    // 底部留白也是一个定位点，只有一条跨页长回复时也能固定它的下沿。
+    val totalItems = chatItems.size + (if (pendingForm != null) 1 else 0) + 1
 
     // 每次进页或切换对话时，第一次测量就从最新一项开始。页内翻阅不随新消息重置。
     val listState = remember(sessionId, chatEntry, record?.bridgeId, record?.convId) {
@@ -657,24 +659,11 @@ internal fun ChatView(
         }
     }
 
-    // Backfill: reaching the top of the cached window asks for the previous page. Without this the
-    // screen could only ever show the newest page fetched on attach. Gate behind initial bottom
-    // anchoring so large transcripts never trigger an extra prepend while settling to the tail.
-    val currentLoadingOlder by rememberUpdatedState(loadingOlder)
-    val currentOnLoadOlder by rememberUpdatedState(onLoadOlder)
-    LaunchedEffect(listState) {
-        snapshotFlow {
-            Triple(
-                listState.firstVisibleItemIndex,
-                allowBackfill && !programmaticScrolling && !followBottom,
-                currentLoadingOlder,
-            )
-        }.collect { (first, canTriggerBackfill, isLoading) ->
-            if (canTriggerBackfill && first <= 1 && !isLoading) {
-                currentOnLoadOlder()
-            }
-        }
-    }
+    ChatHistoryScroll(
+        listState, chatItems, totalItems, record?.seq,
+        reading = allowBackfill && !programmaticScrolling && !followBottom,
+        loading = loadingOlder, onLoadOlder = onLoadOlder,
+    )
 
     var highlightedMediaId by remember(listState) { mutableStateOf<String?>(null) }
     var highlightedTurnKey by remember(listState) { mutableStateOf<String?>(null) }
@@ -793,15 +782,17 @@ internal fun ChatView(
             val formHeight = (maxHeight - 28.dp).coerceAtLeast(196.dp)
             LazyColumn(
                 state = listState,
+                // 只预排相邻的一小段，翻回刚经过的消息时复用布局。
+                cacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = 0.75f, behindFraction = 0.25f) },
                 modifier = Modifier.fillMaxSize().testTag("chat_list"),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(22.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp),
             ) {
                 itemsIndexed(
                     chatItems,
                     key = { _, item -> item.key },
                     contentType = { _, item -> item.contentType },
                 ) { itemIndex, item ->
+                    if (itemIndex > 0) Spacer(Modifier.height(22.dp))
                     if (item === ChatItem.Live) {
                         if (showStandaloneStreaming) {
                             TraceOutputFrame(resolvedDraft)
@@ -978,9 +969,11 @@ internal fun ChatView(
                 }
                 if (pendingForm != null) {
                     item(key = "pending-form", contentType = "pending-form") {
+                        if (chatItems.isNotEmpty()) Spacer(Modifier.height(22.dp))
                         pendingForm(Modifier.heightIn(max = formHeight))
                     }
                 }
+                item(key = "chat-end", contentType = "chat-end") { Spacer(Modifier.height(14.dp)) }
             }
         }
 
