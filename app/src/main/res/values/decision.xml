@@ -4,15 +4,15 @@
     <string name="decision_on">On · Individual and group chats</string>
     <string name="decision_off">Installed · Off</string>
     <string name="decision_switch">React to conversations</string>
-    <string name="decision_privacy">Uses recent visible text, speakers and mentions in individual and group chats to choose each companion’s gesture, focus and intensity. Runs on this device without replying, uploading or saving a copy of the chat.</string>
+    <string name="decision_privacy">Choose reactions on this device for individual and group chats. No chat data is uploaded or saved separately.</string>
     <string name="decision_model">Model management</string>
     <string name="decision_name">Docklet Social</string>
     <string name="decision_details">LiteRT-LM · CPU · 24 reactions · Up to 8 messages\nUnloads after 60 seconds idle</string>
-    <string name="decision_source">About %1$d MB · Download from Hugging Face or import. Old files are cleared after verification.</string>
+    <string name="decision_source">LiteRT-LM · CPU · %1$s</string>
     <string name="decision_download">Download</string>
     <string name="decision_import">Import</string>
-    <string name="decision_resume">Resume · %1$d MB downloaded</string>
-    <string name="decision_progress">Transferring · %1$d / %2$d MB</string>
+    <string name="decision_resume">%1$s downloaded · Ready to resume</string>
+    <string name="decision_progress">Transferring in background</string>
     <string name="decision_verifying">Verifying SHA-256</string>
     <string name="decision_waiting">Waiting for background transfer</string>
     <string name="decision_invalid">Verification failed. Check the model version and try again.</string>
@@ -32,6 +32,8 @@
     <string name="decision_install">Download Docklet Social</string>
     <string name="decision_official">Official</string>
     <string name="decision_address">Model URL</string>
-    <string name="decision_url_note">Use a direct HTTPS link ending in .litertlm. The file must match the expected SHA-256.</string>
+    <string name="decision_url_note">Use a direct HTTPS link. Old models are removed after verification.</string>
     <string name="decision_start">Download now</string>
+    <string name="decision_general">General</string>
+    <string name="decision_runtime">Runtime status</string>
 </resources>

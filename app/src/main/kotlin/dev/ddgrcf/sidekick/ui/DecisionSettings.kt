@@ -6,6 +6,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -19,6 +26,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import dev.ddgrcf.sidekick.R
+import dev.ddgrcf.sidekick.ui.theme.SidekickThemeExtras
 import dev.ddgrcf.sidekick.decision.*
 import dev.ddgrcf.sidekick.i18n.tr
 
@@ -32,7 +40,6 @@ internal fun decisionSummary(): String {
     })
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DecisionSettingsPage() {
     val context = LocalContext.current
@@ -58,15 +65,30 @@ internal fun DecisionSettingsPage() {
             DecisionTransfer.start(manager, url = url)
         },
     )
-    if (details) ModalBottomSheet(onDismissRequest = { details = false }) {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(tr(R.string.decision_name), style = MaterialTheme.typography.titleMedium)
-            Text(tr(R.string.decision_details))
-            Text("SHA-256\n${release.sha256}", style = MaterialTheme.typography.bodySmall)
+    if (details) DockletSheet(onDismissRequest = { details = false }) {
+        Column(
+            Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(Icons.Rounded.Memory, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(tr(R.string.decision_name), style = MaterialTheme.typography.titleLarge)
+            }
+            Text(tr(R.string.decision_details), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val extras = SidekickThemeExtras.colors
+            Surface(color = extras.codeBg, shape = SettingsTokens.ControlShape) {
+                Text("SHA-256\n${release.sha256}", Modifier.fillMaxWidth().padding(12.dp),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                    color = extras.codeText)
+            }
             if (state.loaded) SettingsButton(SettingsAction.Secondary, onClick = model::unload,
                 modifier = Modifier.fillMaxWidth()) { Text(tr(R.string.decision_unload)) }
-            SettingsButton(SettingsAction.Destructive, onClick = { details = false; deleting = true },
-                modifier = Modifier.fillMaxWidth()) { Text(tr(R.string.decision_delete)) }
+            if (state.hasFiles && !transferring) SettingsButton(SettingsAction.Destructive,
+                onClick = { details = false; deleting = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(tr(R.string.decision_delete))
+            }
         }
     }
     if (deleting) AlertDialog(
@@ -85,9 +107,10 @@ internal fun DecisionSettingsPage() {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 4.dp, bottom = 32.dp)) {
         item {
-            SettingsSectionTitle(tr(R.string.decision_title), isFirst = true)
+            SettingsSectionTitle(tr(R.string.decision_general), isFirst = true)
             SettingsGroupCard {
                 SettingsSwitchRow(
+                    icon = Icons.Rounded.Pets,
                     title = tr(R.string.decision_switch),
                     subtitle = tr(R.string.decision_privacy),
                     checked = state.enabled,
@@ -99,77 +122,78 @@ internal fun DecisionSettingsPage() {
         item {
             SettingsSectionTitle(tr(R.string.decision_model))
             SettingsGroupCard {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(tr(R.string.decision_name), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                        if (state.installed) Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)
+                SettingsNavigationRow(
+                    icon = Icons.Rounded.Memory,
+                    title = tr(R.string.decision_name),
+                    subtitle = tr(R.string.decision_source, formatByteSize(release.bytes)),
+                    trailingIcon = Icons.Rounded.Info,
+                    trailingBadge = if (state.installed) tr(R.string.docklet_downloaded) else null,
+                    trailingBadgeColor = SidekickThemeExtras.colors.success,
+                    onClick = { details = true },
+                )
+                if (transferring) {
+                    SettingsRowDivider()
+                    TransferProgressRow(
+                        bytes = work.progress.getLong("bytes", state.partial),
+                        total = release.bytes,
+                        title = tr(when {
+                            work.progress.getBoolean("verify", false) -> R.string.decision_verifying
+                            work.state == WorkInfo.State.ENQUEUED -> R.string.decision_waiting
+                            else -> R.string.decision_progress
+                        }),
+                        onCancel = { manager.cancelUniqueWork(DecisionTransfer.NAME) },
+                        modifier = Modifier.padding(SettingsTokens.CardContentPadding),
+                    )
+                } else if (state.ready) {
+                    SettingsRowDivider()
+                    Column(Modifier.padding(SettingsTokens.CardContentPadding),
+                        verticalArrangement = Arrangement.spacedBy(SettingsTokens.ActionRowSpacing)) {
+                        if (state.installed) {
+                            DecisionActions(
+                                first = tr(R.string.decision_test), firstIcon = Icons.Rounded.Speed,
+                                onFirst = model::benchmark, firstEnabled = !state.busy,
+                                second = tr(R.string.decision_manage), secondIcon = Icons.Rounded.Tune,
+                                onSecond = { details = true },
+                            )
+                        } else {
+                            if (work?.state == WorkInfo.State.FAILED) {
+                                ErrorBanner(tr(if (work.outputData.getBoolean("invalid", false))
+                                    R.string.decision_invalid else R.string.decision_transfer_failed))
+                            }
+                            if (state.partial > 0) Text(tr(R.string.decision_resume, formatByteSize(state.partial)),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            DecisionActions(
+                                first = tr(R.string.decision_download), firstIcon = Icons.Rounded.CloudDownload,
+                                onFirst = { downloading = true }, primary = true,
+                                second = tr(R.string.decision_import), secondIcon = Icons.Rounded.FileOpen,
+                                onSecond = {
+                                    try {
+                                        picker.launch(arrayOf("*/*"))
+                                    } catch (_: ActivityNotFoundException) {
+                                        Toast.makeText(context, tr(R.string.decision_no_picker), Toast.LENGTH_LONG).show()
+                                    }
+                                },
+                            )
+                        }
                     }
-                    Text(tr(R.string.decision_details), style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (transferring) {
-                        val bytes = work.progress.getLong("bytes", state.partial)
-                        LinearProgressIndicator(progress = { bytes.toFloat() / release.bytes }, modifier = Modifier.fillMaxWidth())
-                        Text(when {
-                            work.progress.getBoolean("verify", false) -> tr(R.string.decision_verifying)
-                            work.state == WorkInfo.State.ENQUEUED -> tr(R.string.decision_waiting)
-                            else -> tr(R.string.decision_progress, bytes / 1_000_000, release.bytes / 1_000_000)
-                        })
-                        SettingsButton(SettingsAction.Secondary, onClick = {
-                            manager.cancelUniqueWork(DecisionTransfer.NAME)
-                        }) { Text(tr(R.string.docklet_cancel)) }
-                    } else if (state.ready && !state.installed) {
-                        Text(tr(R.string.decision_source, release.bytes / 1_000_000),
-                            style = MaterialTheme.typography.bodyMedium)
-                        if (work?.state == WorkInfo.State.FAILED) {
-                            Text(tr(if (work.outputData.getBoolean("invalid", false)) R.string.decision_invalid
-                                else R.string.decision_transfer_failed), color = MaterialTheme.colorScheme.error)
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SettingsButton(SettingsAction.Primary, onClick = { downloading = true },
-                                modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Rounded.CloudDownload, null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(tr(R.string.decision_download))
-                            }
-                            SettingsButton(SettingsAction.Secondary, onClick = {
-                                try {
-                                    picker.launch(arrayOf("*/*"))
-                                } catch (_: ActivityNotFoundException) {
-                                    Toast.makeText(context, tr(R.string.decision_no_picker), Toast.LENGTH_LONG).show()
-                                }
-                            }, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Rounded.FileOpen, null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(tr(R.string.decision_import))
-                            }
-                        }
-                        if (state.partial > 0) Text(tr(R.string.decision_resume, state.partial / 1_000_000))
-                    } else if (state.installed) {
+                }
+            }
+        }
+        if (state.installed) item {
+            SettingsSectionTitle(tr(R.string.decision_runtime))
+            SettingsGroupCard {
+                if (state.failed) {
+                    ErrorBanner(tr(R.string.decision_failed), modifier = Modifier.padding(SettingsTokens.CardContentPadding))
+                } else {
+                    Column(Modifier.padding(SettingsTokens.CardContentPadding), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(tr(when {
-                            state.failed -> R.string.decision_failed
                             state.busy -> R.string.decision_running
                             state.loaded -> R.string.decision_loaded
                             else -> R.string.decision_ready
-                        }))
-                        state.elapsedMs?.let { Text(tr(R.string.decision_elapsed, it)) }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SettingsButton(SettingsAction.Secondary, onClick = model::benchmark,
-                                enabled = !state.busy, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Rounded.Speed, null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(tr(R.string.decision_test))
-                            }
-                            SettingsButton(SettingsAction.Secondary, onClick = { details = true },
-                                modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Rounded.Info, null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(tr(R.string.decision_manage))
-                            }
-                        }
-                    }
-                    if (!transferring && !state.installed && state.hasFiles) {
-                        SettingsButton(SettingsAction.Destructive, onClick = { deleting = true }) {
-                            Text(tr(R.string.decision_delete))
+                        }), style = MaterialTheme.typography.bodyLarge)
+                        state.elapsedMs?.let {
+                            Text(tr(R.string.decision_elapsed, it), style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -179,29 +203,69 @@ internal fun DecisionSettingsPage() {
 }
 
 @Composable
+internal fun DecisionActions(
+    first: String, firstIcon: ImageVector, onFirst: () -> Unit,
+    second: String, secondIcon: ImageVector, onSecond: () -> Unit,
+    primary: Boolean = false, firstEnabled: Boolean = true,
+) {
+    val gap = SettingsTokens.ActionRowSpacing
+    val view = LocalView.current
+    @Composable fun action(modifier: Modifier, leading: Boolean) {
+        SettingsButton(
+            action = if (leading && primary) SettingsAction.Primary else SettingsAction.Secondary,
+            enabled = !leading || firstEnabled,
+            onClick = {
+                SidekickHaptics.tick(view)
+                if (leading) onFirst() else onSecond()
+            },
+            modifier = modifier,
+        ) {
+            Icon(if (leading) firstIcon else secondIcon, null, Modifier.size(SettingsTokens.ButtonIconSize))
+            Spacer(Modifier.width(6.dp))
+            Text(if (leading) first else second, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth < 248.dp * LocalDensity.current.fontScale) {
+            Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                action(Modifier.fillMaxWidth(), true)
+                action(Modifier.fillMaxWidth(), false)
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                action(Modifier.weight(1f), true)
+                action(Modifier.weight(1f), false)
+            }
+        }
+    }
+}
+
+@Composable
 private fun DecisionDownloadDialog(dismiss: () -> Unit, install: (String) -> Unit) {
     var address by rememberSaveable { mutableStateOf(decisionRelease.url) }
+    val view = LocalView.current
     val mirror = address.startsWith("https://hf-mirror.com/")
     val valid = DecisionTransfer.validUrl(address.trim())
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text(tr(R.string.decision_install)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    SegmentedButton(selected = !mirror, onClick = { address = decisionRelease.url },
+                    SegmentedButton(selected = !mirror, onClick = { SidekickHaptics.tick(view); address = decisionRelease.url },
                         shape = SegmentedButtonDefaults.itemShape(0, 2), icon = {}) {
-                        Text(tr(R.string.decision_official))
+                        Text(tr(R.string.decision_official), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    SegmentedButton(selected = mirror, onClick = { address = decisionRelease.mirror },
+                    SegmentedButton(selected = mirror, onClick = { SidekickHaptics.tick(view); address = decisionRelease.mirror },
                         shape = SegmentedButtonDefaults.itemShape(1, 2), icon = {}) {
-                        Text("HF-Mirror")
+                        Text("HF-Mirror", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 OutlinedTextField(
                     value = address, onValueChange = { address = it },
                     label = { Text(tr(R.string.decision_address)) },
-                    maxLines = 3, shape = SettingsTokens.ControlShape,
+                    textStyle = MaterialTheme.typography.bodySmall,
+                    maxLines = 5, shape = SettingsTokens.ControlShape,
                     isError = address.isNotBlank() && !valid,
                     modifier = Modifier.fillMaxWidth(),
                 )

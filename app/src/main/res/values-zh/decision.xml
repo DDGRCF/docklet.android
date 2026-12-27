@@ -4,15 +4,15 @@
     <string name="decision_on">已启用 · 单聊和群聊</string>
     <string name="decision_off">已安装 · 未启用</string>
     <string name="decision_switch">根据对话做动作</string>
-    <string name="decision_privacy">根据单聊和群聊中最近可见的文字、发言人和点名对象，为每位伙伴选择动作、朝向和幅度。仅在本机处理，不发言、不上传、不另存对话。</string>
+    <string name="decision_privacy">在本机根据单聊和群聊选择动作，不上传或另存对话。</string>
     <string name="decision_model">模型管理</string>
     <string name="decision_name">Docklet Social</string>
     <string name="decision_details">LiteRT-LM · CPU · 24 种反应 · 最多 8 条消息\n空闲 60 秒后释放内存</string>
-    <string name="decision_source">约 %1$d MB · 从 Hugging Face 下载或导入，校验通过后清理旧文件。</string>
+    <string name="decision_source">LiteRT-LM · CPU · %1$s</string>
     <string name="decision_download">后台下载</string>
     <string name="decision_import">本地导入</string>
-    <string name="decision_resume">继续下载 · 已有 %1$d MB</string>
-    <string name="decision_progress">后台传输中 · %1$d / %2$d MB</string>
+    <string name="decision_resume">已下载 %1$s，可继续下载</string>
+    <string name="decision_progress">正在后台传输</string>
     <string name="decision_verifying">正在校验 SHA-256</string>
     <string name="decision_waiting">等待后台任务开始</string>
     <string name="decision_invalid">文件校验未通过，请检查模型版本后重试。</string>
@@ -32,6 +32,8 @@
     <string name="decision_install">下载 Docklet Social</string>
     <string name="decision_official">官方源</string>
     <string name="decision_address">模型下载地址</string>
-    <string name="decision_url_note">使用以 .litertlm 结尾的 HTTPS 直链。下载后会核对模型版本和 SHA-256。</string>
+    <string name="decision_url_note">仅支持 HTTPS 直链。校验通过后会清理旧模型。</string>
     <string name="decision_start">开始下载</string>
+    <string name="decision_general">通用</string>
+    <string name="decision_runtime">运行状态</string>
 </resources>
