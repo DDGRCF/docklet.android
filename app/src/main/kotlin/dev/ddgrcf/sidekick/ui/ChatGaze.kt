@@ -44,7 +44,13 @@ internal class ChatGaze {
     fun advance(now: Long, phase: String, busy: Boolean, animationSec: Float) {
         if (target == null) return
         val working = phase.isAvatarWorking()
-        if ((!working && phase != "idle") || (released != Long.MAX_VALUE && now - released >= if (focus != null) 360L else 1600L)) {
+        // 短滑松手后保留到本轮收尾。慢速思考的一个循环可能超过三秒。
+        val lifetime = when {
+            focus != null -> 360L
+            working && !busy && previous == phase -> 3600L
+            else -> 1600L
+        }
+        if ((!working && phase != "idle") || (released != Long.MAX_VALUE && now - released >= lifetime)) {
             clear()
             return
         }

@@ -107,7 +107,7 @@ class MotionTrack(variationSeed: Int = Random.nextInt()) {
             else -> 0f
         }
         // 正在跟手或找平衡时，减弱自主探头，避免随机动作抵消输入。
-        val directed = maxOf(kotlin.math.abs(interaction.lookX), kotlin.math.abs(interaction.lookY),
+        val directed = maxOf(interaction.gazePriority, kotlin.math.abs(interaction.lookX), kotlin.math.abs(interaction.lookY),
             kotlin.math.abs(raw.balanceX), kotlin.math.abs(raw.balanceY),
             kotlin.math.abs(interaction.driftX), kotlin.math.abs(interaction.driftY),
             kotlin.math.abs(raw.depth), interaction.catchReach).coerceAtMost(1f)

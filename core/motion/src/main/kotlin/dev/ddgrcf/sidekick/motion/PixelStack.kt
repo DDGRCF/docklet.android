@@ -1037,7 +1037,9 @@ object PixelStack {
             (dynamicRoll.coerceIn(-0.26f, 0.26f) * env + balanceX * 0.32f).coerceIn(-0.62f, 0.62f)
         }
         val basePitch = if (isOneShot) 0.28f + (dynamicPitch - 0.28f) * env else dynamicPitch
-        val finalPitch = basePitch + balanceY * 0.14f
+        // 触点高度也要驱动俯仰。眼球先到，头身由较慢的姿态弹簧跟随。
+        val nod = interaction.lookY.coerceIn(-1f, 1f) * (1f - autonomous) * 0.20f
+        val finalPitch = basePitch + balanceY * 0.14f + nod
         val combinedEarLag = (interaction.earLag + balanceX * 0.85f + interaction.physicsEarLag).coerceIn(-1f, 1f)
         if (isOneShot) {
             pawL *= env
