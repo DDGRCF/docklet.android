@@ -1,4 +1,6 @@
 <resources>
+    <string name="decision_engine">LiteRT-LM inference engine</string>
+    <string name="decision_engine_hint">Install the matching engine and reopen the app before enabling or testing. Model downloads run separately in the background.</string>
     <string name="decision_title">On-device companion</string>
     <string name="decision_intro">Choose reactions in individual and group chats on this device</string>
     <string name="decision_on">On · Individual and group chats</string>
@@ -6,8 +8,8 @@
     <string name="decision_switch">React to conversations</string>
     <string name="decision_privacy">Choose reactions on this device for individual and group chats. No chat data is uploaded or saved separately.</string>
     <string name="decision_model">Model management</string>
-    <string name="decision_name">Docklet Social</string>
-    <string name="decision_details">LiteRT-LM · 24 reactions · Up to 8 messages\nUnloads after 60 seconds idle</string>
+    <string name="decision_name">Docklet D1 Social</string>
+    <string name="decision_details">LiteRT-LM · 24 reactions · Up to 8 messages\nNeeds extra cache space.</string>
     <string name="decision_source">LiteRT-LM · %1$s</string>
     <string name="decision_download">Download</string>
     <string name="decision_import">Import</string>
@@ -29,10 +31,10 @@
     <string name="decision_delete_title">Delete local model files?</string>
     <string name="decision_delete_note">Disables reactions and clears downloaded files. Chat history stays on this device.</string>
     <string name="decision_manage">Manage</string>
-    <string name="decision_install">Download Docklet Social</string>
+    <string name="decision_install">Download Docklet D1 Social</string>
     <string name="decision_official">Official</string>
     <string name="decision_address">Model URL</string>
-    <string name="decision_url_note">Use a direct HTTPS link. Old models are removed after verification.</string>
+    <string name="decision_url_note">Use a direct HTTPS link. Allow extra space for the engine cache. Old models are removed after verification.</string>
     <string name="decision_start">Download now</string>
     <string name="decision_general">General</string>
     <string name="decision_runtime">Runtime status</string>
@@ -44,4 +46,15 @@
     <string name="decision_cpu">Use CPU only. Test speed to compare on this device.</string>
     <string name="decision_gpu">Use GPU only. Unsupported devices will report an error.</string>
     <string name="decision_gpu_failed">GPU failed to load or run. Reactions are off. Try Automatic or CPU.</string>
+    <string name="decision_engine_section">Inference component</string>
+    <string name="decision_need_engine">Model downloaded · Engine required</string>
+    <string name="decision_resources">Battery and memory</string>
+    <string name="decision_power">Pause automatic inference to save power</string>
+    <string name="decision_power_hint">Pause warm-up and automatic reactions when unplugged below 20% or when Battery Saver is on. Manual tests remain available.</string>
+    <string name="decision_power_paused">Saving power · Automatic inference paused</string>
+    <string name="decision_idle">Release memory when idle</string>
+    <string name="decision_immediate">Now</string>
+    <string name="decision_minutes">%1$d min</string>
+    <string name="decision_idle_hint">Keeping the engine in memory avoids repeated loads. Release it immediately to reduce memory use.</string>
+    <string name="decision_last_load">Last engine initialization %1$.2f ms, excluding verification</string>
 </resources>

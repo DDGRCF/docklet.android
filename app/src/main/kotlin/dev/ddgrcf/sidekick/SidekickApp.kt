@@ -14,6 +14,7 @@ import android.os.Build
 import android.util.Log
 import dagger.hilt.android.HiltAndroidApp
 import dev.ddgrcf.sidekick.core.store.SecretStore
+import dev.ddgrcf.sidekick.decision.DecisionModel
 import dev.ddgrcf.sidekick.ui.RenderCaches
 import java.io.File
 import java.text.SimpleDateFormat
@@ -124,6 +125,8 @@ class SidekickApp : Application() {
         super.onTrimMemory(level)
         snapshot.trim(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            // UI 隐藏和内存压力都会撤销排队的决策。原生调用结束后由模型锁串行卸载。
+            DecisionModel.trimMemory()
             RenderCaches.trim(backgroundOnly = level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
             if (level != ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) releaseIdleVideo?.invoke()
         }

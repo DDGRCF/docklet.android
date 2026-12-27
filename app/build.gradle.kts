@@ -198,6 +198,7 @@ dependencies {
 // Only the production build uses an optional native split. Local debug builds stay self-contained.
 if (official) {
     val engineAssets = layout.buildDirectory.dir("generated/engineAssets")
+    val inferenceApk = layout.buildDirectory.file("outputs/engine/sidekick-engine.apk")
     val videoApk = layout.buildDirectory.file("outputs/engine/sidekick-video.apk")
     val sdk = androidComponents.sdkComponents.sdkDirectory
     val signing = android.signingConfigs.getByName("officialRelease")
@@ -217,13 +218,16 @@ if (official) {
     }
     android.sourceSets.getByName("release").assets.srcDir(engineAssets.get().asFile)
     androidComponents.onVariants(androidComponents.selector().withBuildType("release")) { variant ->
-        // 主包与投屏分包均在安装时解压原生库，减小下载体积。
+        // 主包与两个引擎分包均在安装时解压原生库，减小下载体积。
         variant.packaging.jniLibs.useLegacyPackaging.set(true)
-        variant.packaging.jniLibs.excludes.addAll(listOf("**/libjingle_peerconnection_so.so"))
+        variant.packaging.jniLibs.excludes.addAll(listOf(
+            "**/libjingle_peerconnection_so.so", "**/libLiteRt.so", "**/libLiteRtClGlAccelerator.so",
+            "**/liblitert_jni.so", "**/liblitertlm_jni.so",
+        ))
         val aars = variant.runtimeConfiguration.incoming.artifactView {
             attributes.attribute(Attribute.of("artifactType", String::class.java), "aar")
             componentFilter { it is org.gradle.api.artifacts.component.ModuleComponentIdentifier &&
-                it.group == "io.github.webrtc-sdk" }
+                it.group in setOf("io.github.webrtc-sdk", "com.google.ai.edge.litert", "com.google.ai.edge.litertlm") }
         }.files
         val pack = tasks.register("packageEngine") {
             inputs.files(aars, generator)
@@ -234,6 +238,7 @@ if (official) {
             inputs.property("keyAlias", signing.keyAlias.orEmpty())
             outputs.dir(engineAssets)
             outputs.file(videoApk)
+            outputs.file(inferenceApk)
             doLast {
                 val root = sdk.get().asFile
                 fun buildSplit(output: File) {
@@ -252,6 +257,7 @@ if (official) {
                     check(child.waitFor() == 0) { "引擎分包生成失败 ${output.name}" }
                 }
                 buildSplit(videoApk.get().asFile)
+                buildSplit(inferenceApk.get().asFile)
             }
         }
         tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(pack) }

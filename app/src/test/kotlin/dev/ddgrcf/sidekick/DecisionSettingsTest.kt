@@ -82,7 +82,7 @@ class DecisionSettingsTest {
         val model = DecisionModel.get(app)
         compose.setContent { SidekickTheme(darkTheme = false) { DecisionSettingsPage() } }
         compose.waitUntil(5000) { model.state.value.ready }
-        compose.onNode(isToggleable()).assertIsOff().assertIsNotEnabled()
+        compose.onAllNodes(isToggleable())[0].assertIsOff().assertIsNotEnabled()
         compose.onNodeWithText(tr(R.string.decision_source, formatByteSize(decisionRelease.bytes))).assertExists()
         compose.onNodeWithText(tr(R.string.docklet_automatic)).assertIsSelected()
         compose.onNodeWithText("GPU").performClick()
@@ -119,9 +119,25 @@ class DecisionSettingsTest {
         field.assertTextContains("https://example.org/social.litertlm")
         compose.onNodeWithText(tr(R.string.docklet_cancel)).performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithText(tr(R.string.decision_install)).assertDoesNotExist()
-        compose.onNode(isToggleable()).assertIsOff().assertIsNotEnabled()
+        compose.onAllNodes(isToggleable())[0].assertIsOff().assertIsNotEnabled()
         compose.onNodeWithText(tr(R.string.decision_name)).performClick()
         compose.onNodeWithText(decisionRelease.sha256, substring = true).assertExists()
         compose.onNodeWithText(tr(R.string.decision_delete)).assertDoesNotExist()
+    }
+
+    @Test fun powerAndIdleSettingsDoNotRequireDownloadingTheModel() {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        if (runCatching { WorkManager.getInstance(app) }.isFailure) {
+            WorkManager.initialize(app, Configuration.Builder().build())
+        }
+        val model = DecisionModel.get(app)
+        compose.setContent { SidekickTheme(darkTheme = true) { DecisionSettingsPage() } }
+        compose.waitUntil(5000) { model.state.value.ready }
+        compose.onNodeWithText(tr(R.string.decision_minutes, 2)).performScrollTo().assertIsSelected()
+        compose.onNodeWithText(tr(R.string.decision_immediate)).performClick()
+        compose.waitUntil(5000) { model.state.value.idleUnloadSec == 0 }
+        compose.onNodeWithText(tr(R.string.decision_power)).performScrollTo().performClick()
+        compose.waitUntil(5000) { !model.state.value.pauseLowBattery }
+        check(!model.state.value.enabled && !model.state.value.loaded)
     }
 }

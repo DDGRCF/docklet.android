@@ -12,7 +12,7 @@ set -euo pipefail
     need["SamplerConfig.getSeed()I"] = 1
     need["LiteRtLmJniException.<init>(Ljava/lang/String;)V"] = 1
     need["EmbeddingResponse.<init>([F)V"] = 1
-    need["BenchmarkInfo.<init>(DDIIDDLjava/util/Map;I)V"] = 1
+    need["BenchmarkInfo.<init>(DDIIDDLjava/util/Map;ID)V"] = 1
   }
   /Class descriptor/ {
     cls = $2

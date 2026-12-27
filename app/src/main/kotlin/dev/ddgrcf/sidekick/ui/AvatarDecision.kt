@@ -131,8 +131,8 @@ internal fun BindAvatarDecision(sessionId: String, ctrl: AgentAvatarController, 
         else -> return
     }
     val model = DecisionModel.get(LocalContext.current)
-    val enabled by remember(model) { model.state.map { it.enabled }.distinctUntilChanged() }
-        .collectAsStateWithLifecycle(initialValue = model.state.value.enabled)
+    val enabled by remember(model) { model.state.map { it.automatic }.distinctUntilChanged() }
+        .collectAsStateWithLifecycle(initialValue = model.state.value.automatic)
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     if (!enabled || lifecycle != Lifecycle.State.RESUMED || !LocalWindowInfo.current.isWindowFocused ||
         !ValueAnimator.areAnimatorsEnabled()) return

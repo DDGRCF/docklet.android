@@ -7,13 +7,13 @@ internal data class DecisionRelease(val bytes: Long, val sha256: String, val rev
         require(bytes > 0 && sha256.matches(Regex("[0-9a-f]{64}")))
     }
 
-    val url = "https://huggingface.co/DDGRCF/Docklet-Social-LiteRT-LM/resolve/$revision/social.litertlm"
+    val url = "https://huggingface.co/DDGRCF/Docklet-D1-Social-LiteRT-LM/resolve/$revision/social.litertlm"
     val mirror = url.replace("https://huggingface.co/", "https://hf-mirror.com/")
     val filename = "$sha256.litertlm"
 }
 
 internal val decisionRelease = DecisionRelease(
-    revision = "7aac198b9f2ea3da5216e16f86e6faaff1ec2a36",
-    bytes = 5_095_445L,
-    sha256 = "0dd63603023678ac4a16d997ee88f2dcf2dd01bbd67fbec1cffc729271a549b1",
+    revision = "10bc3977334ac5cf1757b6acff1417d624e94ac1",
+    bytes = 1413431321L,
+    sha256 = "140845a2309f5e31a7efb5d21a04327253a7cfb8e8a00c019f32741b9b057247",
 )

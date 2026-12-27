@@ -1,5 +1,5 @@
 [versions]
-litertlm = "0.20.0"
+litertlm = "0.21.0"
 agp = "9.5.2"
 kotlin = "2.4.21"
 ksp = "2.3.14"

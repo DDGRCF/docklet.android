@@ -11,6 +11,7 @@ tools, platform, output, assets, package, code, *aars = sys.argv[1:]
 output = Path(output)
 assets = Path(assets)
 split, digest = {
+    "sidekick-engine.apk": ("config.litert", "engine.sha256"),
     "sidekick-video.apk": ("config.webrtc", "video.sha256"),
 }[output.name]
 output.parent.mkdir(parents=True, exist_ok=True)
@@ -20,7 +21,8 @@ manifest = f'''<manifest xmlns:android="http://schemas.android.com/apk/res/andro
  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="37"/>
  <application android:hasCode="false" android:extractNativeLibs="true"/>
 </manifest>'''
-required = {"libjingle_peerconnection_so.so"}
+required = ({"libjingle_peerconnection_so.so"} if split == "config.webrtc" else
+            {"libLiteRt.so", "libLiteRtClGlAccelerator.so", "liblitert_jni.so", "liblitertlm_jni.so"})
 with tempfile.TemporaryDirectory(dir="/tmp", prefix="oms-engine-") as tmp:
     def run(tool, *args, passwords=None):
         subprocess.run([Path(tools) / tool, *args], cwd=tmp, check=True, input=passwords)

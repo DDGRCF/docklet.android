@@ -1,15 +1,18 @@
 package dev.ddgrcf.sidekick.decision
 
 import android.content.Context
+import dev.ddgrcf.sidekick.BuildConfig
 import com.google.ai.edge.litertlm.*
 import android.os.SystemClock
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
+import java.security.MessageDigest
 
 /** 唯一可安装的权重由发布版本指定。旧文件只能被清理，不能作为输入打开。 */
 internal class DecisionFiles(directory: File, val release: DecisionRelease) {
@@ -19,10 +22,20 @@ internal class DecisionFiles(directory: File, val release: DecisionRelease) {
     val enabled = File(directory, "${release.filename}.enabled")
     val installed get() = model.length() == release.bytes
 
-    suspend fun verify(file: File, expected: String = release.sha256): Boolean {
+    suspend fun verify(file: File): Boolean {
         if (file.length() != release.bytes) return false
         currentCoroutineContext().ensureActive()
-        return DecisionGraph.digest(file.readBytes()) == expected
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(256 * 1024)
+        file.inputStream().use { input ->
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) } == release.sha256
     }
 }
 
@@ -62,20 +75,38 @@ internal data class DecisionState(
     val failed: Boolean = false,
     val partial: Long = 0,
     val elapsedMs: Double? = null,
+    val loadMs: Double? = null,
+    val pauseLowBattery: Boolean = true,
+    val idleUnloadSec: Int = DEFAULT_IDLE_UNLOAD_SEC,
+    val powerPaused: Boolean = false,
 ) {
     val loaded get() = active != null
+    val automatic get() = enabled && !powerPaused
+
+    fun canRun(benchmark: Boolean, warmUp: Boolean) =
+        installed && (benchmark || (automatic && (!warmUp || idleUnloadSec > 0)))
 }
+
+internal const val LITERT_SPLIT = "config.litert"
 
 /** 进程内只持有一个上下文。加载、推理和卸载在同一把锁内完成，不在 UI 线程等待。 */
 @OptIn(ExperimentalApi::class)
 internal class DecisionModel private constructor(private val app: Context) {
     companion object {
         @Volatile private var instance: DecisionModel? = null
+
+        // 内存回调不应触发尚未使用的模型初始化。
+        fun trimMemory() {
+            instance?.unload()
+        }
+
         fun get(context: Context): DecisionModel = instance ?: synchronized(this) {
             instance ?: DecisionModel(context.applicationContext).also { instance = it }
         }
     }
 
+    val engineAvailable = !BuildConfig.OFFICIAL || BuildConfig.DEBUG ||
+        app.applicationInfo.splitNames?.contains(LITERT_SPLIT) == true
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
     private val mutable = MutableStateFlow(DecisionState())
@@ -83,10 +114,24 @@ internal class DecisionModel private constructor(private val app: Context) {
     private val directory by lazy { File(app.noBackupFilesDir, "decision").apply { mkdirs() } }
     internal val files by lazy { DecisionFiles(directory, decisionRelease) }
     private val prefs by lazy { app.getSharedPreferences("decision", Context.MODE_PRIVATE) }
+    private val cache by lazy { File(app.cacheDir, "decision") }
     private val gpuProbe by lazy { File(directory, "${decisionRelease.sha256}.probe") }
+    private val prompt by lazy {
+        DecisionPrompt(app.assets.open("decision/questions.json").bufferedReader().use { it.readText() })
+    }
     private var engine: Engine? = null
     private var verified = false
     private var idle: Job? = null
+    private val requests = DecisionRequests()
+    private val power = DecisionPowerMonitor(app) { paused ->
+        val previous = mutable.getAndUpdate {
+            it.copy(powerPaused = it.enabled && it.pauseLowBattery && paused)
+        }
+        if (paused && previous.automatic && previous.pauseLowBattery) {
+            requests.cancel(automaticOnly = true)
+            launchChange { if (state.value.powerPaused) release() }
+        }
+    }
 
     init { scope.launch { refresh() } }
 
@@ -104,9 +149,13 @@ internal class DecisionModel private constructor(private val app: Context) {
             val interrupted = gpuProbe.exists()
             if (interrupted && selected == DecisionBackend.GPU) current.enabled.delete()
             mutable.update { it.copy(backend = selected, gpuUnavailable = interrupted,
-                failed = interrupted && selected == DecisionBackend.GPU) }
+                failed = interrupted && selected == DecisionBackend.GPU,
+                pauseLowBattery = prefs.getBoolean("pauseLowBattery", true),
+                idleUnloadSec = idleUnloadSeconds(prefs.getInt("idleUnloadSec", DEFAULT_IDLE_UNLOAD_SEC))) }
         }
-        mutable.update { it.copy(ready = true, installed = installed, enabled = installed && current.enabled.exists(),
+        val enabled = engineAvailable && installed && current.enabled.exists()
+        val paused = power.watch(enabled && state.value.pauseLowBattery)
+        mutable.update { it.copy(ready = true, installed = installed, enabled = enabled, powerPaused = paused,
             partial = current.partial.length(), hasFiles = managedFiles().isNotEmpty()) }
     }
 
@@ -114,7 +163,7 @@ internal class DecisionModel private constructor(private val app: Context) {
     internal suspend fun install(source: File): Boolean = mutex.withLock {
         val current = files
         check(source == current.partial || source == current.importing)
-        if (!prepare(source)) return@withLock false
+        if (!current.verify(source)) return@withLock false
         currentCoroutineContext().ensureActive()
         check(source.renameTo(current.model))
         verified = true
@@ -138,32 +187,70 @@ internal class DecisionModel private constructor(private val app: Context) {
     fun enable(value: Boolean) = launchChange {
         val enabledFile = files.enabled
         if (value) {
-            if (!state.value.installed) return@launchChange
+            if (!engineAvailable || !state.value.installed) return@launchChange
             check(enabledFile.exists() || enabledFile.createNewFile())
         } else {
             check(!enabledFile.exists() || enabledFile.delete())
             release()
         }
-        mutable.update { it.copy(enabled = value, failed = false) }
+        val paused = power.watch(value && state.value.pauseLowBattery)
+        mutable.update { it.copy(enabled = value, powerPaused = paused, failed = false) }
+    }
+
+    fun setPauseLowBattery(value: Boolean) = launchChange {
+        val paused = power.watch(value && state.value.enabled)
+        prefs.edit().putBoolean("pauseLowBattery", value).apply()
+        mutable.update { it.copy(pauseLowBattery = value, powerPaused = paused) }
+        if (paused) {
+            requests.cancel(automaticOnly = true)
+            release()
+        }
+    }
+
+    fun setIdleUnloadSec(value: Int) = launchChange {
+        val seconds = idleUnloadSeconds(value)
+        prefs.edit().putInt("idleUnloadSec", seconds).apply()
+        mutable.update { it.copy(idleUnloadSec = seconds) }
+        scheduleIdleRelease()
     }
 
     fun selectBackend(backend: DecisionBackend) = launchChange {
         release()
         gpuProbe.delete()
         prefs.edit().putString("backend", backend.name).apply()
-        mutable.update { it.copy(backend = backend, failed = false, gpuUnavailable = false, elapsedMs = null) }
+        mutable.update { it.copy(backend = backend, failed = false, gpuUnavailable = false, elapsedMs = null, loadMs = null) }
     }
 
-    fun unload() = launchChange { release() }
+    fun unload() {
+        requests.cancel(automaticOnly = false)
+        launchChange { release() }
+    }
 
     fun delete() = launchChange {
         release()
         verified = false
+        check(!cache.exists() || cache.deleteRecursively())
         files.enabled.let { check(!it.exists() || it.delete()) }
-        mutable.update { it.copy(enabled = false) }
+        power.watch(false)
+        mutable.update { it.copy(enabled = false, powerPaused = false) }
         for (file in managedFiles()) check(!file.exists() || file.delete())
         gpuProbe.delete()
-        mutable.value = DecisionState(ready = true, backend = state.value.backend)
+        mutable.update { DecisionState(ready = true, backend = it.backend,
+            pauseLowBattery = it.pauseLowBattery, idleUnloadSec = it.idleUnloadSec) }
+    }
+
+    private fun scheduleIdleRelease() {
+        idle?.cancel()
+        if (engine == null) return
+        val current = state.value
+        if (current.idleUnloadSec == 0 || current.powerPaused) {
+            release()
+            return
+        }
+        idle = scope.launch {
+            delay(current.idleUnloadSec * 1000L)
+            mutex.withLock { release() }
+        }
     }
 
     private fun release() {
@@ -174,16 +261,12 @@ internal class DecisionModel private constructor(private val app: Context) {
         current?.close()
     }
 
-    private suspend fun prepare(file: File): Boolean {
-        if (files.verify(file, DecisionGraph.SHA256)) return true
-        return DecisionGraph.prepare(file) { app.assets.open("social.graph") }
-    }
-
     private fun load(backend: DecisionBackend) {
         if (engine != null) {
             check(state.value.active == backend)
             return
         }
+        val start = SystemClock.elapsedRealtimeNanos()
         val runtime = Engine(EngineConfig(
             modelPath = files.model.absolutePath,
             backend = when (backend) {
@@ -192,29 +275,32 @@ internal class DecisionModel private constructor(private val app: Context) {
                 DecisionBackend.AUTO -> error("必须先选择推理后端")
             },
             maxNumTokens = 1024,
-            cacheDir = app.cacheDir.absolutePath,
+            cacheDir = cache.apply { mkdirs() }.absolutePath,
         ))
         val gpu = backend == DecisionBackend.GPU
         if (gpu) gpuProbe.createNewFile()
         try {
             runtime.initialize()
+            val loadMs = (SystemClock.elapsedRealtimeNanos() - start) / 1_000_000.0
             engine = runtime
-            mutable.update { it.copy(active = backend, failed = false, gpuUnavailable = it.gpuUnavailable && !gpu) }
+            mutable.update { it.copy(active = backend, loadMs = loadMs, failed = false,
+                gpuUnavailable = it.gpuUnavailable && !gpu) }
         } finally {
             if (gpu) gpuProbe.delete()
         }
     }
 
-    private suspend fun infer(input: DecisionInput): DecisionChoice {
+    private suspend fun infer(input: DecisionInput): DecisionChoice? {
         val start = SystemClock.elapsedRealtimeNanos()
-        val prompt = DecisionPrompt.render(input)
-        val config = SessionConfig(samplerConfig = SamplerConfig(
+        val config = SessionConfig(maxOutputTokens = 3, samplerConfig = SamplerConfig(
             topK = 1, topP = 1.0, temperature = 1.0, seed = 42,
         ))
-        val choice = checkNotNull(engine).createSession(config).use { session ->
+        val choice = prompt.select(input) { text ->
             currentCoroutineContext().ensureActive()
-            DecisionPrompt.decode(input, session.generateContent(listOf(InputData.Text(prompt))))
-        }
+            checkNotNull(engine).createSession(config).use { session ->
+                session.generateContent(listOf(InputData.Text(text)))
+            }
+        } ?: return null
         currentCoroutineContext().ensureActive()
         val ms = (SystemClock.elapsedRealtimeNanos() - start) / 1_000_000.0
         mutable.update { it.copy(elapsedMs = ms) }
@@ -231,22 +317,27 @@ internal class DecisionModel private constructor(private val app: Context) {
 
     suspend fun evaluate(input: DecisionInput): DecisionChoice? = runDecision(input)
 
-    private suspend fun runDecision(input: DecisionInput?, benchmark: Boolean = false): DecisionChoice? =
+    private suspend fun runDecision(input: DecisionInput?, benchmark: Boolean = false): DecisionChoice? {
+        if (!engineAvailable || !state.value.canRun(benchmark, input == null)) return null
+        return requests.run(manual = benchmark) { execute(input, benchmark) }
+    }
+
+    private suspend fun execute(input: DecisionInput?, benchmark: Boolean): DecisionChoice? =
         withContext(Dispatchers.Default) {
             mutex.withLock {
                 val current = state.value
-                if (!current.installed || (!benchmark && !current.enabled)) return@withLock null
+                if (!current.canRun(benchmark, input == null)) return@withLock null
                 idle?.cancel()
                 mutable.update { it.copy(busy = true) }
                 try {
                     if (input != null && !input.valid()) return@withLock null
                     if (!verified) {
-                        check(prepare(files.model))
+                        check(files.verify(files.model))
                         verified = true
                     }
                     current.backend.runWithBackend(current.gpuUnavailable, onFallback = {
                         release()
-                        mutable.update { it.copy(gpuUnavailable = true, elapsedMs = null) }
+                        mutable.update { it.copy(gpuUnavailable = true, elapsedMs = null, loadMs = null) }
                     }) { backend ->
                         ensureActive()
                         load(backend)
@@ -261,10 +352,7 @@ internal class DecisionModel private constructor(private val app: Context) {
                     fail()
                 } finally {
                     mutable.update { it.copy(busy = false) }
-                    if (engine != null) idle = scope.launch {
-                        delay(60_000)
-                        mutex.withLock { release() }
-                    }
+                    scheduleIdleRelease()
                 }
             }
         }
@@ -272,7 +360,8 @@ internal class DecisionModel private constructor(private val app: Context) {
     private fun fail(): DecisionChoice? {
         release()
         files.enabled.delete()
-        mutable.update { it.copy(failed = true, enabled = false, elapsedMs = null) }
+        power.watch(false)
+        mutable.update { it.copy(failed = true, enabled = false, powerPaused = false, elapsedMs = null) }
         return null
     }
 }

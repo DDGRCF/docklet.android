@@ -150,9 +150,14 @@ internal fun groupReactionMode(): GroupReactionMode {
     if (lifecycle != Lifecycle.State.RESUMED || !LocalWindowInfo.current.isWindowFocused ||
         !ValueAnimator.areAnimatorsEnabled()) return GroupReactionMode.INACTIVE
     val model = DecisionModel.get(LocalContext.current)
-    val enabled by remember(model) { model.state.map { it.enabled }.distinctUntilChanged() }
-        .collectAsStateWithLifecycle(initialValue = model.state.value.enabled)
-    return if (enabled) GroupReactionMode.MODEL else GroupReactionMode.AUTOMATIC
+    fun modeFor(state: DecisionState) = when {
+        state.powerPaused -> GroupReactionMode.INACTIVE
+        state.enabled -> GroupReactionMode.MODEL
+        else -> GroupReactionMode.AUTOMATIC
+    }
+    val mode by remember(model) { model.state.map { modeFor(it) }.distinctUntilChanged() }
+        .collectAsStateWithLifecycle(initialValue = modeFor(model.state.value))
+    return mode
 }
 
 /** 群页面每名已配置形象的成员持有独立任务，所有人共用进程中的单份权重。 */

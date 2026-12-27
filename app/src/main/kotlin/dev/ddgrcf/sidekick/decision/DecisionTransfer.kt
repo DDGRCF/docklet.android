@@ -113,7 +113,7 @@ internal class DecisionTransfer(context: Context, params: WorkerParameters) : Co
                 output.write(buffer, 0, n)
                 if (count >= next) {
                     setProgress(workDataOf("bytes" to count))
-                    next = count + 256 * 1024
+                    next = count + 4 * 1024 * 1024
                 }
             }
         }

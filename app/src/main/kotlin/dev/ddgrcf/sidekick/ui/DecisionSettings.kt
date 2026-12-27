@@ -5,7 +5,6 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -34,6 +33,7 @@ import dev.ddgrcf.sidekick.i18n.tr
 internal fun decisionSummary(): String {
     val state by DecisionModel.get(LocalContext.current).state.collectAsStateWithLifecycle()
     return tr(when {
+        state.enabled && state.powerPaused -> R.string.decision_power_paused
         state.enabled -> R.string.decision_on
         state.installed -> R.string.decision_off
         else -> R.string.decision_intro
@@ -105,104 +105,103 @@ internal fun DecisionSettingsPage() {
         },
     )
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 4.dp, bottom = 32.dp)) {
-        item {
-            SettingsSectionTitle(tr(R.string.decision_general), isFirst = true)
-            SettingsGroupCard {
-                SettingsSwitchRow(
-                    icon = Icons.Rounded.Pets,
-                    title = tr(R.string.decision_switch),
-                    subtitle = tr(R.string.decision_privacy),
-                    checked = state.enabled,
-                    enabled = state.installed,
-                    onCheckedChange = model::enable,
-                )
+    // Keep the installer and its download scope alive when it scrolls offscreen.
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 4.dp, bottom = 32.dp)) {
+        if (!model.engineAvailable) {
+            SettingsSectionTitle(tr(R.string.decision_engine_section), isFirst = true)
+            SettingsGroupCard { EngineInstaller(NativeEngine.LITERT) }
+        }
+        SettingsSectionTitle(tr(R.string.decision_general), isFirst = model.engineAvailable)
+        SettingsGroupCard {
+            SettingsSwitchRow(
+                icon = Icons.Rounded.Pets,
+                title = tr(R.string.decision_switch),
+                subtitle = tr(R.string.decision_privacy),
+                checked = state.enabled,
+                enabled = model.engineAvailable && state.installed,
+                onCheckedChange = model::enable,
+            )
+        }
+        SettingsSectionTitle(tr(R.string.decision_backend))
+        SettingsGroupCard {
+            Column(Modifier.padding(SettingsTokens.CardContentPadding),
+                verticalArrangement = Arrangement.spacedBy(SettingsTokens.ActionRowSpacing)) {
+                val view = LocalView.current
+                SheetTabs {
+                    DecisionBackend.entries.forEach { option ->
+                        val label = if (option == DecisionBackend.AUTO) tr(R.string.docklet_automatic) else option.name
+                        SheetTab(label, state.backend == option) {
+                            SidekickHaptics.tick(view)
+                            model.selectBackend(option)
+                        }
+                    }
+                }
+                Text(tr(when (state.backend) {
+                    DecisionBackend.AUTO -> if (state.gpuUnavailable) R.string.decision_fallback else R.string.decision_auto
+                    DecisionBackend.CPU -> R.string.decision_cpu
+                    DecisionBackend.GPU -> R.string.decision_gpu
+                }), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        item {
-            SettingsSectionTitle(tr(R.string.decision_backend))
-            SettingsGroupCard {
+        SettingsSectionTitle(tr(R.string.decision_model))
+        SettingsGroupCard {
+            SettingsNavigationRow(
+                icon = Icons.Rounded.Memory,
+                title = tr(R.string.decision_name),
+                subtitle = tr(R.string.decision_source, formatByteSize(release.bytes)),
+                trailingIcon = Icons.Rounded.Info,
+                trailingBadge = if (state.installed) tr(R.string.docklet_downloaded) else null,
+                trailingBadgeColor = SidekickThemeExtras.colors.success,
+                onClick = { details = true },
+            )
+            if (transferring) {
+                SettingsRowDivider()
+                TransferProgressRow(
+                    bytes = work.progress.getLong("bytes", state.partial),
+                    total = release.bytes,
+                    title = tr(when {
+                        work.progress.getBoolean("verify", false) -> R.string.decision_verifying
+                        work.state == WorkInfo.State.ENQUEUED -> R.string.decision_waiting
+                        else -> R.string.decision_progress
+                    }),
+                    onCancel = { manager.cancelUniqueWork(DecisionTransfer.NAME) },
+                    modifier = Modifier.padding(SettingsTokens.CardContentPadding),
+                )
+            } else if (state.ready) {
+                SettingsRowDivider()
                 Column(Modifier.padding(SettingsTokens.CardContentPadding),
                     verticalArrangement = Arrangement.spacedBy(SettingsTokens.ActionRowSpacing)) {
-                    val view = LocalView.current
-                    SheetTabs {
-                        DecisionBackend.entries.forEach { option ->
-                            val label = if (option == DecisionBackend.AUTO) tr(R.string.docklet_automatic) else option.name
-                            SheetTab(label, state.backend == option) {
-                                SidekickHaptics.tick(view)
-                                model.selectBackend(option)
-                            }
+                    if (state.installed) {
+                        DecisionActions(
+                            first = tr(R.string.decision_test), firstIcon = Icons.Rounded.Speed,
+                            onFirst = model::benchmark, firstEnabled = model.engineAvailable && !state.busy,
+                            second = tr(R.string.decision_manage), secondIcon = Icons.Rounded.Tune,
+                            onSecond = { details = true },
+                        )
+                    } else {
+                        if (work?.state == WorkInfo.State.FAILED) {
+                            ErrorBanner(tr(if (work.outputData.getBoolean("invalid", false))
+                                R.string.decision_invalid else R.string.decision_transfer_failed))
                         }
-                    }
-                    Text(tr(when (state.backend) {
-                        DecisionBackend.AUTO -> if (state.gpuUnavailable) R.string.decision_fallback else R.string.decision_auto
-                        DecisionBackend.CPU -> R.string.decision_cpu
-                        DecisionBackend.GPU -> R.string.decision_gpu
-                    }), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-        item {
-            SettingsSectionTitle(tr(R.string.decision_model))
-            SettingsGroupCard {
-                SettingsNavigationRow(
-                    icon = Icons.Rounded.Memory,
-                    title = tr(R.string.decision_name),
-                    subtitle = tr(R.string.decision_source, formatByteSize(release.bytes)),
-                    trailingIcon = Icons.Rounded.Info,
-                    trailingBadge = if (state.installed) tr(R.string.docklet_downloaded) else null,
-                    trailingBadgeColor = SidekickThemeExtras.colors.success,
-                    onClick = { details = true },
-                )
-                if (transferring) {
-                    SettingsRowDivider()
-                    TransferProgressRow(
-                        bytes = work.progress.getLong("bytes", state.partial),
-                        total = release.bytes,
-                        title = tr(when {
-                            work.progress.getBoolean("verify", false) -> R.string.decision_verifying
-                            work.state == WorkInfo.State.ENQUEUED -> R.string.decision_waiting
-                            else -> R.string.decision_progress
-                        }),
-                        onCancel = { manager.cancelUniqueWork(DecisionTransfer.NAME) },
-                        modifier = Modifier.padding(SettingsTokens.CardContentPadding),
-                    )
-                } else if (state.ready) {
-                    SettingsRowDivider()
-                    Column(Modifier.padding(SettingsTokens.CardContentPadding),
-                        verticalArrangement = Arrangement.spacedBy(SettingsTokens.ActionRowSpacing)) {
-                        if (state.installed) {
-                            DecisionActions(
-                                first = tr(R.string.decision_test), firstIcon = Icons.Rounded.Speed,
-                                onFirst = model::benchmark, firstEnabled = !state.busy,
-                                second = tr(R.string.decision_manage), secondIcon = Icons.Rounded.Tune,
-                                onSecond = { details = true },
-                            )
-                        } else {
-                            if (work?.state == WorkInfo.State.FAILED) {
-                                ErrorBanner(tr(if (work.outputData.getBoolean("invalid", false))
-                                    R.string.decision_invalid else R.string.decision_transfer_failed))
-                            }
-                            if (state.partial > 0) Text(tr(R.string.decision_resume, formatByteSize(state.partial)),
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            DecisionActions(
-                                first = tr(R.string.decision_download), firstIcon = Icons.Rounded.CloudDownload,
-                                onFirst = { downloading = true }, primary = true,
-                                second = tr(R.string.decision_import), secondIcon = Icons.Rounded.FileOpen,
-                                onSecond = {
-                                    try {
-                                        picker.launch(arrayOf("*/*"))
-                                    } catch (_: ActivityNotFoundException) {
-                                        Toast.makeText(context, tr(R.string.decision_no_picker), Toast.LENGTH_LONG).show()
-                                    }
-                                },
-                            )
-                        }
+                        if (state.partial > 0) Text(tr(R.string.decision_resume, formatByteSize(state.partial)),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        DecisionActions(
+                            first = tr(R.string.decision_download), firstIcon = Icons.Rounded.CloudDownload,
+                            onFirst = { downloading = true }, primary = true,
+                            second = tr(R.string.decision_import), secondIcon = Icons.Rounded.FileOpen,
+                            onSecond = {
+                                try {
+                                    picker.launch(arrayOf("*/*"))
+                                } catch (_: ActivityNotFoundException) {
+                                    Toast.makeText(context, tr(R.string.decision_no_picker), Toast.LENGTH_LONG).show()
+                                }
+                            },
+                        )
                     }
                 }
             }
         }
-        if (state.installed) item {
+        if (state.installed) {
             SettingsSectionTitle(tr(R.string.decision_runtime))
             SettingsGroupCard {
                 if (state.failed) {
@@ -211,18 +210,52 @@ internal fun DecisionSettingsPage() {
                 } else {
                     Column(Modifier.padding(SettingsTokens.CardContentPadding), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         val status = tr(when {
+                            !model.engineAvailable -> R.string.decision_need_engine
                             state.busy -> R.string.decision_running
+                            state.enabled && state.powerPaused -> R.string.decision_power_paused
                             state.loaded -> R.string.decision_loaded
                             else -> R.string.decision_ready
                         })
                         Text(state.active?.let { "$status · ${it.name}" } ?: status,
                             style = MaterialTheme.typography.bodyLarge)
+                        state.loadMs?.let {
+                            Text(tr(R.string.decision_last_load, it), style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         state.elapsedMs?.let {
                             Text(tr(R.string.decision_elapsed, it), style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
+            }
+        }
+        SettingsSectionTitle(tr(R.string.decision_resources))
+        SettingsGroupCard {
+            SettingsSwitchRow(
+                title = tr(R.string.decision_power),
+                subtitle = tr(R.string.decision_power_hint),
+                checked = state.pauseLowBattery,
+                enabled = state.ready,
+                onCheckedChange = model::setPauseLowBattery,
+            )
+            SettingsRowDivider()
+            Column(Modifier.padding(SettingsTokens.CardContentPadding),
+                verticalArrangement = Arrangement.spacedBy(SettingsTokens.ActionRowSpacing)) {
+                Text(tr(R.string.decision_idle), style = MaterialTheme.typography.bodyLarge)
+                val view = LocalView.current
+                SheetTabs {
+                    for (sec in listOf(0, 60, 120, 300)) {
+                        val label = if (sec == 0) tr(R.string.decision_immediate)
+                            else tr(R.string.decision_minutes, sec / 60)
+                        SheetTab(label, state.idleUnloadSec == sec) {
+                            SidekickHaptics.tick(view)
+                            model.setIdleUnloadSec(sec)
+                        }
+                    }
+                }
+                Text(tr(R.string.decision_idle_hint), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

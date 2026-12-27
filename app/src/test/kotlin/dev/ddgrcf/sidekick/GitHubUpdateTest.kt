@@ -34,6 +34,7 @@ class GitHubUpdateTest {
 
     @Test fun missingEngineCannotSilentlyRemoveInstalledEngine() {
         val mainOnly = "[${build("v1.0.0", false)}]"
+        assertTrue(runCatching { selectRelease(mainOnly, "0.3.28", false, true) }.isFailure)
         assertEquals(3L, selectRelease(mainOnly, "0.3.28", false)!!.bytes)
         assertTrue(runCatching { selectRelease(mainOnly, "0.3.28", true) }.isFailure)
         assertTrue(runCatching { selectRelease(mainOnly.replace(hash, "bad"), "0.3.28", false) }.isFailure)
@@ -41,10 +42,11 @@ class GitHubUpdateTest {
     }
 
     @Test fun updateIncludesOnlyPreviouslyInstalledEngines() {
-        val files = listOf("sidekick-v1.0.0-arm64-v8a-release.apk", "sidekick-video.apk")
+        val files = listOf("sidekick-v1.0.0-arm64-v8a-release.apk", "sidekick-video.apk", "sidekick-engine.apk")
         val json = """[{"tag_name":"v1.0.0","assets":[${files.joinToString { asset(it) }}]}]"""
-        for (video in listOf(false, true)) {
-            val release = checkNotNull(selectRelease(json, "0.3.37", video))
+        for (video in listOf(false, true)) for (lite in listOf(false, true)) {
+            val release = checkNotNull(selectRelease(json, "0.3.37", video, lite))
+            assertEquals(lite, NativeEngine.LITERT in release.splits)
             assertEquals(video, NativeEngine.VIDEO in release.splits)
             assertEquals(3L * (1 + release.splits.size), release.bytes)
         }
@@ -68,7 +70,16 @@ class GitHubUpdateTest {
         compose.setContent { EngineInstaller(NativeEngine.VIDEO) }
         compose.onNodeWithText("屏幕预览引擎").assertExists()
         compose.onNodeWithText("下载并安装").assertExists()
-        compose.onNodeWithText("本地推理引擎").assertDoesNotExist()
+        compose.onNodeWithText("LiteRT-LM 推理引擎").assertDoesNotExist()
+        assertEquals(previous, engineStatus)
+    }
+
+    @Test fun inferencePromptDoesNotShowVideoInstructionsOrStartDownload() {
+        val previous = engineStatus
+        compose.setContent { EngineInstaller(NativeEngine.LITERT) }
+        compose.onNodeWithText("LiteRT-LM 推理引擎").assertExists()
+        compose.onNodeWithText("屏幕预览引擎").assertDoesNotExist()
+        compose.onNodeWithText("下载并安装").assertExists()
         assertEquals(previous, engineStatus)
     }
 

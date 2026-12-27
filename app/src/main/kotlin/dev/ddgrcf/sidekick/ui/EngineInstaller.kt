@@ -1,6 +1,7 @@
 package dev.ddgrcf.sidekick.ui
 
 import dev.ddgrcf.sidekick.R
+import dev.ddgrcf.sidekick.decision.LITERT_SPLIT
 import dev.ddgrcf.sidekick.i18n.tr
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -32,6 +33,7 @@ import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.*
 
 internal enum class NativeEngine(val split: String, val file: String, val digest: String, private val titleId: Int) {
+    LITERT(LITERT_SPLIT, "sidekick-engine.apk", "engine.sha256", R.string.decision_engine),
     VIDEO("config.webrtc", "sidekick-video.apk", "video.sha256", R.string.docklet_screen_preview_engine);
 
     val title: String get() = tr(titleId)
@@ -287,7 +289,8 @@ internal fun EngineInstaller(engine: NativeEngine = NativeEngine.VIDEO) {
     }
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(engine.title, style = MaterialTheme.typography.titleMedium)
-        Text(tr(R.string.docklet_first_use_requires_a_download_of),
+        Text(tr(if (engine == NativeEngine.LITERT) R.string.decision_engine_hint
+            else R.string.docklet_first_use_requires_a_download_of),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val message = status?.message ?: hint
         if (message.isNotBlank()) Text(message, style = MaterialTheme.typography.bodySmall)

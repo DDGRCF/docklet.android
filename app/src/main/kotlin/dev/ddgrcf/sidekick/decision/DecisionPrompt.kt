@@ -1,6 +1,8 @@
 package dev.ddgrcf.sidekick.decision
 
 import dev.ddgrcf.sidekick.motion.PixelStack
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.json.*
 
 /** agent 固定为工具名，character 为在册形象。此处不接收昵称、个签或工作站和会话编号。 */
 internal data class DecisionMember(
@@ -51,50 +53,131 @@ internal data class DecisionInput(
 
 internal data class DecisionChoice(val intent: String, val target: String?, val intensity: Float)
 
-/** 与 training/companion/lite_social.py 的特征顺序、哈希及字表逐项对应。 */
-internal object DecisionPrompt {
-    val labels = listOf(
-        "quiet", "listen", "ack", "clarify", "ponder", "search", "insight", "doubt",
-        "caution", "wait", "apology", "comfort", "encourage", "retry", "relief", "celebrate",
-        "thanks", "welcome", "rest", "refocus", "play", "challenge", "invite", "share",
-    )
+/** 两道独立的 System One 单选题，共用同一份成员顺序和上下文。 */
+@OptIn(ExperimentalSerializationApi::class)
+internal class DecisionPrompt(questions: String) {
+    private val json = Json { prettyPrint = true; prettyPrintIndent = "  " }
+    private val questions = json.parseToJsonElement(questions).jsonObject
+    private val intent = Question(this.questions.getValue("intent").jsonObject)
+    private val expression = Question(this.questions.getValue("expression").jsonObject)
+    val labels = intent.labels
+    val expressions = expression.labels
 
-    fun render(input: DecisionInput): String = buildString {
-        require(input.valid())
-        val seats = mutableMapOf("user" to "user", input.self.agent to "self")
-        input.peers.forEachIndexed { i, member -> seats[member.agent] = "peer${i + 1}" }
-        fun feature(key: String, count: Int = 1) {
-            val bucket = (key.hashCode() * 0x9e3779b1.toInt()) ushr 17
-            repeat(count) { if (length < 1018) append((0x3400 + bucket).toChar()) }
-        }
-        feature(input.scene)
-        feature(input.self.personality)
-        feature(input.self.state)
-        for ((i, turn) in input.turns.asReversed().withIndex()) {
-            val prefix = minOf(2, i).toString()
-            feature(prefix + seats.getValue(turn.agent), if (i == 0) 3 else 1)
-            turn.audience.forEach { feature("$prefix@" + seats.getValue(it), 3) }
-            val text = "^" + turn.text.filterNot { it.isSurrogate() }.takeLast(128) + "$"
-            for (end in 1..text.length) {
-                for (n in 1..minOf(end, if (i == 0) 3 else 2)) {
-                    feature(prefix + text.substring(end - n, end), if (i == 0) 2 else 1)
-                }
-            }
-            if (length >= 1018) break
-        }
-        append('\ue000')
+    init {
+        require(labels.size == 24 && labels.first() == "quiet")
+        require(expressions == listOf("none") + listOf("user", "self", "peer1", "peer2").flatMap { target ->
+            listOf("soft", "normal", "strong").map { "${target}_$it" }
+        })
     }
 
-    fun decode(input: DecisionInput, output: String): DecisionChoice {
-        val code = output.single().code - 0xe001
-        require(code in 0 until labels.size * 12)
-        val action = labels[code / 12]
-        if (action == "quiet") return DecisionChoice(action, null, 0f)
-        val target = when (val seat = code % 12 / 3) {
-            0 -> "user"
-            1 -> "self"
-            else -> input.peers.getOrNull(seat - 2)?.agent
+    private class Question(data: JsonObject) {
+        private val options = data.getValue("criteria").jsonObject
+        val labels = options.keys.toList()
+        val suffix = buildString {
+            require(data.getValue("type").jsonPrimitive.content == "choice")
+            append("\n\n\nQUESTION:\n")
+            append(data.getValue("instructions").jsonPrimitive.content)
+            append("\n\nOptions:\n")
+            options.values.forEachIndexed { index, value ->
+                append('A' + index).append(' ').append(value.jsonPrimitive.content).append('\n')
+            }
+            append("\nReply with the option code only.<|im_end|>\n<|im_start|>assistant\n<think></think>")
         }
-        return DecisionChoice(action, target, if (target == null) 0f else listOf(0.35f, 0.60f, 1f)[code % 3])
+    }
+
+    private fun DecisionMember.asJson() = buildJsonObject {
+        put("agent", agent)
+        put("character", character)
+        put("personality", personality)
+        put("state", state)
+    }
+
+    /** 字段顺序与 social_contract.py 一致，公开正文中的控制标记仅作为普通文字。 */
+    private fun prefix(input: DecisionInput): String {
+        val state = buildJsonObject {
+            put("scene", input.scene)
+            put("self", input.self.asJson())
+            putJsonArray("peers") { input.peers.forEach { add(it.asJson()) } }
+            putJsonArray("turns") {
+                for (turn in input.turns) addJsonObject {
+                    put("role", turn.role)
+                    put("agent", turn.agent)
+                    put("text", plain(turn.text))
+                    putJsonArray("audience") { turn.audience.forEach { add(it) } }
+                }
+            }
+        }
+        return "<|im_start|>user\n" + json.encodeToString(JsonElement.serializer(), state)
+    }
+
+    private fun plain(text: String) = text.replace("<|", "<\u200b|")
+        .replace("<think>", "<\u200bthink>").replace("</think>", "<\u200b/think>")
+        .replace("<image>", "<\u200bimage>")
+
+    // Session 自动加 BOS。最后一枚标记只在 decode 选择 24 或 13 个候选项。
+    fun render(input: DecisionInput, question: String): String {
+        require(input.valid())
+        return prefix(input) + when (question) {
+            "intent" -> intent.suffix + "<|fim_pre|>"
+            "expression" -> expression.suffix + "<|fim_mid|>"
+            else -> error("未知的伙伴问题")
+        }
+    }
+
+    // LiteRT-LM 0.21 的 Kotlin Session 不提供分词计数。对固定题面和 JSON 结构留出
+    // 空间，正文按转义后的 UTF-8 字节保守计数，超长先删最旧的消息。两题共用同一窗口。
+    internal fun window(input: DecisionInput): DecisionInput {
+        fun size(text: String) = JsonPrimitive(plain(text)).toString().encodeToByteArray().size - 2
+        var left = 1024 - 400 - 55 * input.peers.size
+        val kept = mutableListOf<DecisionTurn>()
+        for (turn in input.turns.asReversed()) {
+            left -= 48 + 9 * turn.audience.size
+            val cost = size(turn.text)
+            if (cost <= left) {
+                kept.add(turn)
+                left -= cost
+            } else {
+                if (kept.isEmpty()) {
+                    // 按 Unicode 码点截取，保留最后一句的尾部。
+                    val text = turn.text
+                    var start = text.length
+                    while (start > 0) {
+                        val prev = text.offsetByCodePoints(start, -1)
+                        left -= size(text.substring(prev, start))
+                        if (left < 16) break
+                        start = prev
+                    }
+                    kept.add(turn.copy(text = text.substring(start)))
+                }
+                break
+            }
+        }
+        return input.copy(turns = kept.asReversed())
+    }
+
+    suspend fun select(input: DecisionInput, choose: suspend (String) -> String): DecisionChoice? {
+        if (!input.valid()) return null
+        val snapshot = window(input)
+        if (!snapshot.valid()) return null
+        suspend fun ask(question: String, options: List<String>): String {
+            val answer = choose(render(snapshot, question)).single()
+            return requireNotNull(options.getOrNull(answer - 'A')) { "未知的 D1 决策码" }
+        }
+        val action = ask("intent", labels)
+        if (action == "quiet") return DecisionChoice(action, null, 0f)
+        val key = ask("expression", expressions)
+        val target = when (val seat = key.substringBefore('_')) {
+            "user", "self" -> seat
+            "peer1" -> snapshot.peers.getOrNull(0)?.agent
+            "peer2" -> snapshot.peers.getOrNull(1)?.agent
+            else -> null
+        }
+        val intensity = when {
+            target == null -> 0f
+            key.endsWith("_soft") -> 0.35f
+            key.endsWith("_normal") -> 0.60f
+            else -> 1f
+        }
+        return DecisionChoice(action, target, intensity)
     }
 }
