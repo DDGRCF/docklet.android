@@ -24,6 +24,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -38,7 +39,11 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /** null 表示本机还未返回首批数据，空列表表示确实没有当前会话。 */
-internal data class BridgeSessions(val bridgeId: String, val rows: List<SessionEntity>)
+internal data class BridgeSessions(
+    val bridgeId: String,
+    val rows: List<SessionEntity>,
+    val previous: List<SessionEntity>,
+)
 
 // 名称可能晚于通知或恢复的路由到达，路由只保存工作站编号。
 internal fun Flow<SecretPrefs>.workstationName(id: String): Flow<String?> =
@@ -204,8 +209,14 @@ class BridgeViewModel @Inject constructor(
                 }
             }
             launch {
-                repo.observeSessions(bridgeId).collect {
-                    _sessionSnapshot.value = BridgeSessions(bridgeId, it.filter(SessionEntity::live))
+                repo.observeSessionList(bridgeId).collect {
+                    val (live, previous) = it.partition(SessionEntity::live)
+                    _sessionSnapshot.value = BridgeSessions(bridgeId, live, previous)
+                }
+            }
+            launch {
+                repo.observeBridgeOnline(bridgeId).distinctUntilChanged().drop(1).collect { online ->
+                    if (online && bridgeId == _bridgeId.value) refresh()
                 }
             }
             launch { repo.observeHistory(bridgeId).collect { _history.value = it } }
@@ -392,7 +403,7 @@ class BridgeViewModel @Inject constructor(
         val bid = _bridgeId.value
         if (bid.isBlank()) return
         viewModelScope.launch {
-            runCatching { repo.hideHistory(bid, entry.convId) }
+            runCatching { repo.hideHistory(bid, entry.tool, entry.convId) }
                 .onFailure { e -> _error.value = e.message ?: tr(R.string.docklet_failed_to_remove_history) }
         }
     }

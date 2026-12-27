@@ -45,7 +45,7 @@ data class MessageEntity(
     val sid: String = "",
 )
 
-@Entity(tableName = "history", primaryKeys = ["bridgeId", "convId"])
+@Entity(tableName = "history", primaryKeys = ["bridgeId", "tool", "convId"])
 data class HistoryEntity(
     val bridgeId: String,
     val convId: String,

@@ -38,7 +38,6 @@ import dev.ddgrcf.sidekick.proto.v1.GetWorkspaceContextRequest
 import dev.ddgrcf.sidekick.proto.v1.HandoverSessionRequest
 import dev.ddgrcf.sidekick.proto.v1.Hello
 import dev.ddgrcf.sidekick.proto.v1.HistoryEntry
-import dev.ddgrcf.sidekick.proto.v1.HistoryRelation
 import dev.ddgrcf.sidekick.proto.v1.InputRequest
 import dev.ddgrcf.sidekick.proto.v1.InterruptTurnRequest
 import dev.ddgrcf.sidekick.proto.v1.Key
@@ -47,7 +46,6 @@ import dev.ddgrcf.sidekick.proto.v1.ListCommandsRequest
 import dev.ddgrcf.sidekick.proto.v1.ListDirRequest
 import dev.ddgrcf.sidekick.proto.v1.ListDirResponse
 import dev.ddgrcf.sidekick.proto.v1.ListFilesRequest
-import dev.ddgrcf.sidekick.proto.v1.ListHistoryRequest
 import dev.ddgrcf.sidekick.proto.v1.ListSessionsRequest
 import dev.ddgrcf.sidekick.proto.v1.Message
 import dev.ddgrcf.sidekick.proto.v1.NativeStart
@@ -169,7 +167,14 @@ class SessionRepository @Inject constructor(
         MutableStateFlow(uiPrefs.getStringSet("hidden_history_keys", emptySet())?.toSet() ?: emptySet())
     }
 
-    private fun historyHideKey(bridgeId: String, convId: String): String = "$bridgeId::$convId"
+    private val historyWrites = kotlinx.coroutines.sync.Mutex()
+    private fun historyHideKey(bridge: String, tool: String, id: String) = "$bridge::${tool.length}:$tool:$id"
+
+    // 兼容旧版按工作站和对话编号隐藏的记录。
+    private fun isHidden(bridge: String, tool: String, id: String): Boolean {
+        val hidden = hiddenHistoryKeys.value
+        return "$bridge::$id" in hidden || historyHideKey(bridge, tool, id) in hidden
+    }
 
     private fun saveHiddenHistoryKeys(next: Set<String>) {
         hiddenHistoryKeys.value = next
@@ -220,6 +225,16 @@ class SessionRepository @Inject constructor(
 
     fun observeSessions(bridgeId: String): Flow<List<SessionEntity>> =
         db.sessionDao().observeByBridge(bridgeId)
+
+    /** 只过滤离线入口，隐藏历史不影响活动会话与订阅。 */
+    internal fun observeSessionList(bridgeId: String) =
+        kotlinx.coroutines.flow.combine(observeSessions(bridgeId), hiddenHistoryKeys) { rows, _ ->
+            rows.filter { row ->
+                val id = row.convId
+                row.live || (!id.isNullOrBlank() && !id.startsWith("_pending_") &&
+                    row.tool != "shell" && !row.sid.startsWith("desktop:") && !isHidden(bridgeId, row.tool, id))
+            }
+        }
 
     fun observeHistoryEntry(bridge: String, tool: String, id: String) =
         db.historyDao().observeEntry(bridge, tool, id)
@@ -463,7 +478,7 @@ class SessionRepository @Inject constructor(
             Frame(id = id, list_sessions = ListSessionsRequest())
         }
         resp.sessions?.tool_quotas?.let { mergeToolQuotas(bridgeId, it) }
-        val list = resp.sessions?.sessions ?: emptyList()
+        val list = checkNotNull(resp.sessions).sessions
         list.forEach { recordBackend(bridgeId, it) }
         notifier.seedFromSessions(bridgeId, list)
         val now = System.currentTimeMillis()
@@ -471,39 +486,16 @@ class SessionRepository @Inject constructor(
         return list
     }
 
-    suspend fun refreshHistory(bridgeId: String, tool: String = "", cwd: String = ""): List<HistoryEntry> {
-        val resp = socketManager.request(bridgeId) { id ->
-            Frame(id = id, list_history = ListHistoryRequest(tool = tool, cwd = cwd, limit = 100))
+    suspend fun refreshHistory(bridgeId: String, tool: String = "", cwd: String = "") {
+        syncHistoryPages(bridgeId, tool, cwd, fetch = { request ->
+            checkNotNull(socketManager.request(bridgeId) { id ->
+                Frame(id = id, list_history = request)
+            }.history)
+        }) { rows ->
+            historyWrites.withLock {
+                db.historyDao().mergePage(bridgeId, rows.filterNot { isHidden(bridgeId, it.tool, it.convId) })
+            }
         }
-        val entries = resp.history?.entries ?: emptyList()
-        val hidden = hiddenHistoryKeys.value
-        db.historyDao().replaceByBridge(
-            bridgeId,
-            entries.mapNotNull { e ->
-                val conv = e.conversation ?: return@mapNotNull null
-                val cid = conv.id.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                val kind = when (e.relation) {
-                    HistoryRelation.HISTORY_RELATION_SUBAGENT -> "subagent"
-                    HistoryRelation.HISTORY_RELATION_FORK -> "fork"
-                    else -> ""
-                }
-                if (historyHideKey(bridgeId, cid) in hidden) return@mapNotNull null
-                HistoryEntity(
-                    bridgeId = bridgeId,
-                    convId = cid,
-                    tool = e.tool,
-                    cwd = e.cwd,
-                    title = e.title.ifEmpty { null },
-                    preview = e.preview.ifEmpty { null },
-                    updatedMs = e.updated_unix_ms,
-                    liveSid = e.session_id.ifEmpty { null },
-                    parentId = e.parent_id.takeIf { kind.isNotEmpty() && it != cid }.orEmpty(),
-                    relation = kind,
-                    resumable = conv.resumable && kind != "subagent",
-                )
-            },
-        )
-        return entries
     }
 
     fun observeMessagesBySid(bridgeId: String, sid: String): Flow<List<MessageEntity>> =
@@ -926,7 +918,7 @@ class SessionRepository @Inject constructor(
             }
         }
         sessionBackends.remove("$bridgeId:$sid")
-        markSessionClosed(bridgeId, sid)
+        db.sessionDao().deleteBySid(bridgeId, sid)
     }
 
     suspend fun removeSession(bridgeId: String, sid: String, live: Boolean) {
@@ -945,10 +937,12 @@ class SessionRepository @Inject constructor(
         db.sessionDao().deleteBySid(bridgeId, sid)
     }
 
-    suspend fun hideHistory(bridgeId: String, convId: String) {
+    suspend fun hideHistory(bridgeId: String, tool: String, convId: String) {
         if (convId.isBlank()) return
-        saveHiddenHistoryKeys(hiddenHistoryKeys.value + historyHideKey(bridgeId, convId))
-        db.historyDao().deleteByConvId(bridgeId, convId)
+        historyWrites.withLock {
+            saveHiddenHistoryKeys(hiddenHistoryKeys.value + historyHideKey(bridgeId, tool, convId))
+            db.historyDao().deleteEntry(bridgeId, tool, convId)
+        }
     }
 
     fun observeHiddenHistoryCount(bridgeId: String): Flow<Int> =
@@ -959,7 +953,9 @@ class SessionRepository @Inject constructor(
 
     suspend fun restoreHiddenHistory(bridgeId: String) {
         val prefix = "$bridgeId::"
-        saveHiddenHistoryKeys(hiddenHistoryKeys.value.filterNot { it.startsWith(prefix) }.toSet())
+        historyWrites.withLock {
+            saveHiddenHistoryKeys(hiddenHistoryKeys.value.filterNot { it.startsWith(prefix) }.toSet())
+        }
         refreshHistory(bridgeId)
     }
 

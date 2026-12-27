@@ -108,6 +108,39 @@ class ConversationProjectUiTest {
         ui.onNodeWithText("工程分组").assertDoesNotExist()
     }
 
+    @Test fun restartKeepsProjectAndUngroupedHistoryWithoutReusingDeadSessions() {
+        val a = SessionEntity("restart", "sid1", "codex", "/", "Alpha", "a", true, 2, 2)
+        val b = a.copy(sid = "sid2", title = "Beta", convId = "b")
+        val live = androidx.compose.runtime.mutableStateOf(listOf(a, b))
+        val past = listOf(a, b).map {
+            HistoryEntity("restart", requireNotNull(it.convId), it.tool, "/", it.title, null, 1L, null, resumable = true)
+        }
+        var opened = ""
+        ui.setContent {
+            SidekickTheme(darkTheme = false) {
+                BridgeContent(bridgeId = "restart", bridgeName = "Demo", sessions = live.value,
+                    previousSessions = if (live.value.size < 2) listOf(b.copy(live = false)) else emptyList(),
+                    history = past, tools = emptyList(), workspaces = emptyList(), error = null,
+                    onBack = {}, onRefresh = {}, onClickSession = { opened = it.sid },
+                    onClickHistory = { opened = it.convId }, onStartNew = { _, _, _ -> })
+            }
+        }
+        createProject("Saved", "Alpha")
+        ui.runOnIdle { live.value = emptyList() }
+        ui.onNodeWithText("上次打开").assertIsDisplayed()
+        ui.onNodeWithText("Beta").performClick()
+        ui.runOnIdle { check(opened == "b") }
+        ui.onNodeWithText("Saved").performClick()
+        ui.onNodeWithText("Alpha").performClick()
+        ui.runOnIdle {
+            check(opened == "a")
+            live.value = listOf(a.copy(sid = "new"))
+        }
+        ui.onAllNodesWithText("Alpha").assertCountEquals(1)
+        ui.onNodeWithText("Alpha").performClick()
+        ui.runOnIdle { check(opened == "new") }
+    }
+
     @Test fun adjacentProjectsExpandIndependently() {
         val rows = List(2) { SessionEntity("b", "s$it", "codex", "/", "Row $it", "c$it", true, 1, 1) }
         ui.setContent {

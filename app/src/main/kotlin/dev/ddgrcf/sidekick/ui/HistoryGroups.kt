@@ -118,3 +118,22 @@ internal fun sessionRelations(
         }
     }
 }
+
+/** 断线时保留已知标题和预览。恢复权限、来源和父子关系只取工作站返回的历史。 */
+internal fun withPreviousHistory(
+    bridgeId: String,
+    history: List<HistoryEntity>,
+    previous: List<SessionEntity>,
+): List<HistoryEntity> {
+    val rows = history.filter { it.bridgeId == bridgeId }
+    if (previous.isEmpty()) return rows
+    val known = rows.mapTo(mutableSetOf()) { it.historyKey() }
+    val missing = previous.mapNotNull { old ->
+        val id = old.convId?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        if (old.live || old.bridgeId != bridgeId || !known.add(ConversationKey(bridgeId, old.tool, id))) {
+            return@mapNotNull null
+        }
+        HistoryEntity(bridgeId, id, old.tool, old.cwd, old.title, old.lastReplyPreview, old.lastActivityMs, null)
+    }
+    return if (missing.isEmpty()) rows else (rows + missing).sortedByDescending { it.updatedMs }
+}

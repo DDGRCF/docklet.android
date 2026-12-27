@@ -13,7 +13,7 @@ private fun String?.withCachedTitle(tool: String, cwd: String, previous: String?
 
 fun SessionEntity.withCachedMetadata(old: SessionEntity?): SessionEntity {
     if (old == null || bridgeId != old.bridgeId || tool != old.tool) return this
-    if (convId.isNullOrBlank() && sid != old.sid) return this
+    if (convId.isNullOrBlank() && (!old.live || sid != old.sid)) return this
     if (!convId.isNullOrBlank() && convId != old.convId) return this
     return copy(
         convId = convId?.takeIf { it.isNotBlank() } ?: old.convId,
@@ -46,23 +46,31 @@ interface SessionDao {
             next.withCachedMetadata(byConversation[next.tool to next.convId] ?: curBySid[next.sid])
         }
         val nextMap = merged.associateBy { it.sid }
-        val nextIds = nextMap.keys
-        for (old in current) {
-            if (old.sid !in nextIds) {
+        // 重启后只保留已绑定的对话入口。恢复后即使用新 sid，也只留当前实例。
+        val known = merged.mapTo(mutableSetOf()) { it.tool to it.convId }
+        for (old in current.sortedByDescending { it.lastActivityMs }) {
+            if (old.sid in nextMap) continue
+            val id = old.convId
+            if (id.isNullOrBlank() || id.startsWith("_pending_") || old.tool == "shell" ||
+                old.sid.startsWith("desktop:") || !known.add(old.tool to id)
+            ) {
                 deleteBySid(bridgeId, old.sid)
+            } else if (old.live) {
+                markClosed(bridgeId, old.sid)
             }
         }
         val changed = nextMap.values.filter { curNormalized[it.sid] != it.copy(updatedMs = 0L) }
         if (changed.isNotEmpty()) upsertAll(changed)
     }
 
-    @Query("UPDATE sessions SET live = 0 WHERE bridgeId = :bridgeId AND sid = :sid")
+    @Query("UPDATE sessions SET live = 0, activity = '', statusText = '', activitySinceMs = 0 WHERE bridgeId = :bridgeId AND sid = :sid")
     suspend fun markClosed(bridgeId: String, sid: String)
 
     @Query("DELETE FROM sessions WHERE bridgeId = :bridgeId AND sid = :sid")
     suspend fun deleteBySid(bridgeId: String, sid: String)
 
-    @Query("SELECT * FROM sessions WHERE bridgeId = :bridgeId AND sid = :sid LIMIT 1")
+    /** 通知、跳转和实时更新按 sid 寻址，只能命中当前实例。 */
+    @Query("SELECT * FROM sessions WHERE bridgeId = :bridgeId AND sid = :sid AND live = 1 LIMIT 1")
     suspend fun getOne(bridgeId: String, sid: String): SessionEntity?
 }
 
@@ -319,32 +327,29 @@ interface HistoryDao {
     @Query("DELETE FROM history WHERE bridgeId = :bridgeId")
     suspend fun deleteByBridge(bridgeId: String)
 
+    @Query("SELECT * FROM history WHERE bridgeId = :bridgeId AND convId IN (:ids)")
+    suspend fun matching(bridgeId: String, ids: List<String>): List<HistoryEntity>
+
+    /** 远端按页返回各工具能读到的记录，缺席不代表删除。 */
     @androidx.room3.Transaction
-    suspend fun replaceByBridge(bridgeId: String, items: List<HistoryEntity>) {
-        val current = listByBridge(bridgeId).associateBy { it.convId }
-        val merged = items.map { next ->
-            val old = current[next.convId]
-            if (old != null && old.tool == next.tool) {
-                next.copy(
-                    title = next.title.withCachedTitle(next.tool, next.cwd, old.title),
-                    preview = next.preview?.takeIf { it.isNotBlank() } ?: old.preview,
-                )
-            } else {
-                next
-            }
+    suspend fun mergePage(bridgeId: String, items: List<HistoryEntity>) {
+        if (items.isEmpty()) return
+        require(items.all { it.bridgeId == bridgeId })
+        val current = matching(bridgeId, items.map { it.convId }).associateBy { it.tool to it.convId }
+        val changed = items.groupBy { it.tool to it.convId }.mapNotNull { (key, rows) ->
+            val next = rows.maxBy { it.updatedMs }
+            val old = current[key] ?: return@mapNotNull next
+            if (old.updatedMs > next.updatedMs) return@mapNotNull null
+            next.copy(
+                title = next.title.withCachedTitle(next.tool, next.cwd, old.title),
+                preview = next.preview?.takeIf { it.isNotBlank() } ?: old.preview,
+            ).takeUnless { it == old }
         }
-        val next = merged.associateBy { it.convId }
-        val removed = current.keys - next.keys
-        for (ids in removed.chunked(500)) deleteHistoryRows(bridgeId, ids)
-        val changed = next.values.filter { current[it.convId] != it }
         if (changed.isNotEmpty()) upsertAll(changed)
     }
 
-    @Query("DELETE FROM history WHERE bridgeId = :bridgeId AND convId IN (:ids)")
-    suspend fun deleteHistoryRows(bridgeId: String, ids: List<String>)
-
-    @Query("DELETE FROM history WHERE bridgeId = :bridgeId AND convId = :convId")
-    suspend fun deleteByConvId(bridgeId: String, convId: String)
+    @Query("DELETE FROM history WHERE bridgeId = :bridgeId AND tool = :tool AND convId = :convId")
+    suspend fun deleteEntry(bridgeId: String, tool: String, convId: String)
 }
 
 @Dao

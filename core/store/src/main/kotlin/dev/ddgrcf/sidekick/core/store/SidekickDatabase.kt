@@ -10,7 +10,7 @@ import androidx.sqlite.execSQL
 
 @Database(
     entities = [SessionEntity::class, MessageEntity::class, HistoryEntity::class, CacheEntryEntity::class],
-    version = 9,
+    version = 10,
     exportSchema = false,
 )
 abstract class SidekickDatabase : RoomDatabase() {
@@ -58,9 +58,27 @@ abstract class SidekickDatabase : RoomDatabase() {
             }
         }
 
+        private val historyByTool = object : Migration(9, 10) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                connection.execSQL(
+                    """CREATE TABLE history_next (
+                        bridgeId TEXT NOT NULL, convId TEXT NOT NULL, tool TEXT NOT NULL, cwd TEXT NOT NULL,
+                        title TEXT, preview TEXT, updatedMs INTEGER NOT NULL, liveSid TEXT,
+                        parentId TEXT NOT NULL DEFAULT '', relation TEXT NOT NULL DEFAULT '',
+                        resumable INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(bridgeId, tool, convId))""",
+                )
+                connection.execSQL(
+                    """INSERT INTO history_next SELECT bridgeId, convId, tool, cwd, title, preview,
+                        updatedMs, liveSid, parentId, relation, resumable FROM history""",
+                )
+                connection.execSQL("DROP TABLE history")
+                connection.execSQL("ALTER TABLE history_next RENAME TO history")
+            }
+        }
+
         fun create(context: Context): SidekickDatabase =
             Room.databaseBuilder(context.applicationContext, SidekickDatabase::class.java, "sidekick.db")
-                .addMigrations(upgradeFromGo, separateTitleProgress, historyRelations, nativePreview, localSnapshotCache)
+                .addMigrations(upgradeFromGo, separateTitleProgress, historyRelations, nativePreview, localSnapshotCache, historyByTool)
                 .build()
     }
 }

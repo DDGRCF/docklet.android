@@ -82,9 +82,12 @@ class DatabaseTest {
                 original.close()
             }
             context.openOrCreateDatabase(name, 0, null).use { sqlite ->
-                sqlite.execSQL("ALTER TABLE history DROP COLUMN parentId")
-                sqlite.execSQL("ALTER TABLE history DROP COLUMN relation")
-                sqlite.execSQL("ALTER TABLE history DROP COLUMN resumable")
+                sqlite.execSQL("DROP TABLE history")
+                sqlite.execSQL("""CREATE TABLE history (
+                    bridgeId TEXT NOT NULL, convId TEXT NOT NULL, tool TEXT NOT NULL, cwd TEXT NOT NULL,
+                    title TEXT, preview TEXT, updatedMs INTEGER NOT NULL, liveSid TEXT,
+                    PRIMARY KEY(bridgeId, convId))""")
+                sqlite.execSQL("INSERT INTO history VALUES ('b','c','pi','/p','saved',NULL,1,NULL)")
                 sqlite.execSQL("CREATE TABLE session_ai_meta (sessionKey TEXT)")
                 sqlite.execSQL("ALTER TABLE sessions DROP COLUMN lastReplyPreview")
                 sqlite.execSQL("DROP TABLE IF EXISTS cache_entries")
@@ -105,6 +108,10 @@ class DatabaseTest {
                 assertEquals(42L, row.seq)
                 assertEquals("", row.messageId)
                 assertEquals("c", row.convId)
+                val old = upgraded.historyDao().listByBridge("b").single()
+                assertEquals("saved", old.title)
+                upgraded.historyDao().mergePage("b", listOf(old.copy(tool = "codex")))
+                assertEquals(2, upgraded.historyDao().listByBridge("b").size)
             } finally {
                 upgraded.close()
             }
@@ -114,18 +121,22 @@ class DatabaseTest {
     }
 
     @Test
-    fun historyRefreshAppliesOnlyCurrentBridgeSnapshot() = runTest {
+    fun historyPagesKeepOtherToolsOlderRowsAndOtherBridges() = runTest {
         val dao = db.historyDao()
         val one = HistoryEntity("b", "1", "pi", "/", "first", null, 1L, null)
         val other = one.copy(bridgeId = "other")
         dao.upsertAll(listOf(one, other, one.copy(convId = "2")))
         val changed = one.copy(title = "updated", parentId = "p", relation = "fork", resumable = true)
-        dao.replaceByBridge("b", listOf(changed))
-        assertEquals(listOf(changed), dao.listByBridge("b"))
+        dao.mergePage("b", listOf(changed))
+        assertEquals(setOf(changed, one.copy(convId = "2")), dao.listByBridge("b").toSet())
         assertEquals(changed, dao.observeEntry("b", "pi", "1").first())
         assertEquals(null, dao.observeEntry("b", "codex", "1").first())
-        dao.replaceByBridge("b", emptyList())
-        assertEquals(emptyList<HistoryEntity>(), dao.listByBridge("b"))
+        dao.mergePage("b", emptyList())
+        val codex = one.copy(tool = "codex")
+        dao.mergePage("b", listOf(codex, changed.copy(updatedMs = 0L)))
+        assertEquals(setOf(changed, codex, one.copy(convId = "2")), dao.listByBridge("b").toSet())
+        dao.deleteEntry("b", "pi", "1")
+        assertEquals(codex, dao.observeEntry("b", "codex", "1").first())
         assertEquals(listOf(other), dao.listByBridge("other"))
     }
 
@@ -191,13 +202,15 @@ class DatabaseTest {
         sessDao.replaceByBridge("b1", listOf(s1.copy(updatedMs = 999L)))
         assertEquals(10L, sessDao.getOne("b1", "s1")?.updatedMs)
 
-        // Removing stale sessions and adding a new one swaps atomically.
+        // 暂停的会话保留入口，新实例出现后旧 sid 必须退出。
         val s2 = SessionEntity("b1", "s2", "claude", "/repo", "T2", "c2", true, 200L, 20L)
         sessDao.replaceByBridge("b1", listOf(s1.copy(updatedMs = 999L), s2))
         assertEquals(10L, sessDao.getOne("b1", "s1")?.updatedMs)
         sessDao.replaceByBridge("b1", listOf(s2))
         val afterSess = sessDao.listByBridge("b1")
-        assertEquals(listOf("s2"), afterSess.map { it.sid })
+        assertEquals(setOf(s1.copy(live = false), s2), afterSess.toSet())
+        sessDao.replaceByBridge("b1", listOf(s2, s1.copy(sid = "new")))
+        assertEquals(null, sessDao.getOne("b1", "s1"))
 
         val msgDao = db.messageDao()
         msgDao.upsertAll(
@@ -213,6 +226,26 @@ class DatabaseTest {
         )
         assertEquals(listOf(10L), msgDao.observeMessages("b1", "c1").first().map { it.seq })
 
+    }
+
+    @Test
+    fun restartRetainsOnlyBoundNativeConversationsWithoutActivity() = runTest {
+        val sessions = db.sessionDao()
+        val row = SessionEntity("b", "sid", "pi", "/p", "title", "c", true, 10, 20,
+            activity = "WORKING", statusText = "busy", activitySinceMs = 8)
+        sessions.upsertAll(listOf(row, row.copy(sid = "pending", convId = "_pending_x"),
+            row.copy(sid = "desktop:1", convId = "d"), row.copy(sid = "terminal", tool = "shell"),
+            row.copy(sid = "none", convId = null)))
+        repeat(2) { sessions.replaceByBridge("b", emptyList()) }
+        assertEquals(row.copy(live = false, activity = "", statusText = "", activitySinceMs = 0),
+            sessions.listByBridge("b").single())
+        assertEquals(null, sessions.getOne("b", row.sid))
+        val pending = row.copy(title = null, convId = null)
+        sessions.replaceByBridge("b", listOf(pending))
+        assertEquals(pending, sessions.getOne("b", row.sid))
+        sessions.deleteBySid("b", row.sid)
+        sessions.replaceByBridge("b", emptyList())
+        assertEquals(emptyList<SessionEntity>(), sessions.listByBridge("b"))
     }
 
     @Test
@@ -305,7 +338,7 @@ class DatabaseTest {
 
         val history = db.historyDao()
         history.upsertAll(listOf(HistoryEntity("b", "c1", "pi", "/p", "History Title", "History preview", 10L, null)))
-        history.replaceByBridge("b", listOf(HistoryEntity("b", "c1", "pi", "/p", null, null, 20L, null)))
+        history.mergePage("b", listOf(HistoryEntity("b", "c1", "pi", "/p", null, null, 20L, null)))
         val hKept = history.listByBridge("b").single()
         assertEquals("History Title", hKept.title)
         assertEquals("History preview", hKept.preview)

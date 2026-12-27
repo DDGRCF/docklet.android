@@ -212,7 +212,10 @@ fun BridgeScreen(
         bridgeId = bridgeId,
         sessions = sessions,
         sessionsReady = current != null,
-        history = history,
+        previousSessions = current?.previous.orEmpty(),
+        history = remember(bridgeId, history, current?.previous) {
+            withPreviousHistory(bridgeId, history, current?.previous.orEmpty())
+        },
         sessionActivities = sessionActivities,
         online = online,
         restoreStatus = { entry -> restores[RestoreKey(entry.bridgeId, entry.tool, entry.convId, entry.cwd)] },
@@ -292,6 +295,7 @@ internal fun BridgeContent(
     online: Boolean = true,
     restoreStatus: (HistoryEntity) -> RestoreStatus? = { null },
     sessionsReady: Boolean = true,
+    previousSessions: List<SessionEntity> = emptyList(),
     loading: Boolean = false,
     syncingHistory: Boolean = false,
     pullRefreshing: Boolean = false,
@@ -379,8 +383,9 @@ internal fun BridgeContent(
         mutableStateOf(prefs.getString(orderKey, null)?.let { Json.decodeFromString<ConversationOrder>(it) } ?: ConversationOrder())
     }
     // 首次排版就用正式对话标识，落盘时不再触发一次重排。
-    val projects = remember(savedProjects, sessions) { savedProjects.bindSessions(sessions) }
-    val order = remember(savedOrder, sessions) { savedOrder.bind(sessions) }
+    val bindings = remember(sessions, previousSessions) { sessions + previousSessions }
+    val projects = remember(savedProjects, bindings) { savedProjects.bindSessions(bindings) }
+    val order = remember(savedOrder, bindings) { savedOrder.bind(bindings) }
     fun saveOrder(next: ConversationOrder) {
         savedOrder = next
         if (!isDemo) prefs.edit().putString(orderKey, Json.encodeToString(next)).apply()
@@ -444,6 +449,19 @@ internal fun BridgeContent(
         }
         active.sortedByDescending { it.pinKey() in pinned } to
             if (recent) past.sortedBy { visits[it.branchKey()] } else past.sortedByDescending { it.pinKey() in pinned }
+    }
+    // 工程归属和上次打开的对话不依赖存活实例。只通过历史入口打开，绝不沿用旧 sid。
+    val offline = remember(bridgeId, namedHistory, liveByKey, previousSessions, owners, archived, order, pinned, term) {
+        val previous = previousSessions.mapTo(mutableSetOf()) { it.memberKey() }
+        namedHistory.filter { h ->
+            h.bridgeId == bridgeId && h.historyKey() !in liveByKey && h.pinKey() !in archived &&
+                (h.memberKey() in owners || h.memberKey() in previous) &&
+                (term.isEmpty() || listOf(h.title, h.tool, h.cwd, h.preview, owners[h.memberKey()]?.name)
+                    .any { it?.contains(term, true) == true })
+        }.groupBy { if (term.isEmpty()) owners[it.memberKey()]?.id else null }
+            .mapValues { (folder, rows) ->
+                order.sorted(folder.orEmpty(), rows, { it.pinKey() in pinned }) { it.memberKey() }
+            }
     }
     val groups = remember(matches.second, term, filtered) {
         historyGroups(matches.second, searching = term.isNotBlank() || filtered)
@@ -675,7 +693,7 @@ internal fun BridgeContent(
                 displayTitle = title(h),
                 query = term,
                 hit = hits[h.convId],
-                projectBadge = owners[h.memberKey()],
+                projectBadge = owners[h.memberKey()].takeIf { tabIdx == 1 || term.isNotEmpty() },
                 restoreStatus = restoreStatus(h),
                 online = online,
                 activity = if (groupId != null && relatedGroup?.tasks?.any { it.history == h && it.running } == true)
@@ -859,7 +877,7 @@ internal fun BridgeContent(
             androidx.activity.compose.BackHandler(enabled = !searching && tabIdx == 1 && showArchived) { showArchived = false }
             if (searching) {
                 androidx.activity.compose.BackHandler { closeSearch() }
-                val onSessionsEmpty = tabIdx == 0 && matches.first.isEmpty() && (sessions.isNotEmpty() || !loading)
+                val onSessionsEmpty = tabIdx == 0 && matches.first.isEmpty() && offline.isEmpty() && (sessions.isNotEmpty() || !loading)
                 val onHistoryEmpty = tabIdx == 1 && matches.second.isEmpty() && (history.isNotEmpty() || (!loading && !syncingHistory))
                 if (!pending && !failed && query.isNotBlank() && error.isNullOrBlank() && (onSessionsEmpty || onHistoryEmpty)) {
                     val otherCount = if (tabIdx == 0) groups.size else matches.first.size
@@ -942,7 +960,7 @@ internal fun BridgeContent(
                             }
                         }
                         when {
-                            sessions.isEmpty() && projects.isEmpty() && query.isBlank() && error.isNullOrBlank() -> {
+                            sessions.isEmpty() && projects.isEmpty() && offline.isEmpty() && query.isBlank() && error.isNullOrBlank() -> {
                                 item {
                                     EmptyStateView(
                                         icon = TerminalIcon,
@@ -959,7 +977,22 @@ internal fun BridgeContent(
                                     )
                                 }
                             }
-                            sessions.isNotEmpty() || projects.isNotEmpty() -> {
+                            sessions.isNotEmpty() || projects.isNotEmpty() || offline.isNotEmpty() -> {
+                                fun LazyListScope.historyLinks(folder: ConversationProject?, motion: FolderMotion? = null) {
+                                    val links = offline[folder?.id].orEmpty()
+                                    if (links.isEmpty()) return
+                                    if (folder == null) item {
+                                        Text(tr(if (term.isEmpty()) R.string.history_previous_sessions else R.string.docklet_history),
+                                            Modifier.fillMaxWidth().semantics { heading() }
+                                                .padding(start = 18.dp, top = 14.dp, bottom = 5.dp),
+                                            style = MaterialTheme.typography.labelLarge, fontSize = 13.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    itemsIndexed(links, key = { _, h -> "past:${h.branchKey()}" }) { idx, h ->
+                                        Box(Modifier.revealMember(motion, idx)) { historyRow(h, null, null) }
+                                        if (idx == links.lastIndex) HairlineDivider()
+                                    }
+                                }
                                 fun LazyListScope.conversations(rows: List<SessionEntity>, folder: ConversationProject? = null, motion: FolderMotion? = null) {
                                     itemsIndexed(
                                         rows,
@@ -973,7 +1006,7 @@ internal fun BridgeContent(
                                             fadeInSpec = if (motion == null) tween(210) else null,
                                             fadeOutSpec = if (motion == null) tween(200) else null,
                                         ).revealMember(motion, idx).departure(drag, s.sid).projectFrame(
-                                            drag, s.sid, folder, last = idx == rows.lastIndex,
+                                            drag, s.sid, folder, last = idx == rows.lastIndex && folder?.id !in offline,
                                         )) {
                                             SwipeRevealActionRow(
                                                 revealed = revealedKey == rowKey,
@@ -1039,7 +1072,8 @@ internal fun BridgeContent(
                                             continue
                                         }
                                         val motion = folding[folder.id]
-                                        val open = rows.isNotEmpty() && (folder.id in expanded || (preview && drag.group?.id == folder.id))
+                                        val hasRows = rows.isNotEmpty() || folder.id in offline
+                                        val open = hasRows && (folder.id in expanded || (preview && drag.group?.id == folder.id))
                                         val key = "folder:${folder.id}"
                                         item(key = key) {
                                             Box(Modifier.animateItem(
@@ -1047,7 +1081,7 @@ internal fun BridgeContent(
                                                 fadeInSpec = tween(260), fadeOutSpec = tween(240),
                                             ).departure(drag, key).projectFrame(drag, key, folder, last = !open && motion == null)) {
                                                 ProjectFolder(folder, rows, open, sessionActivities, onOpen = {
-                                                    if (rows.isEmpty()) { resetFilters(); group = folder.id; showArchived = false; tabIdx = 1 }
+                                                    if (!hasRows) { resetFilters(); group = folder.id; showArchived = false; tabIdx = 1 }
                                                     else toggleFolder(folder.id)
                                                 }, onMenu = { projectDialog = ProjectDialog.Actions(folder.id) }, onLongPress = {
                                                     if (drag.tracking) drag.lift(DraggedRow(null, ProjectBlock(folder, rows)), sessionsListState, blocks, expanded)
@@ -1057,9 +1091,11 @@ internal fun BridgeContent(
                                         }
                                         if (motion != null || open) {
                                             conversations(rows, folder, motion)
+                                            historyLinks(folder, motion)
                                         }
                                     }
                                 }
+                                historyLinks(null)
                             }
                         }
                     }
@@ -1361,10 +1397,10 @@ internal fun BridgeContent(
                 }
             }
             SheetActionRow(
-                icon = if (showArchived) WorkspaceIcons.Unarchive else WorkspaceIcons.Archive,
-                label = if (showArchived) tr(R.string.docklet_remove_from_archive) else tr(R.string.docklet_archive_history),
+                icon = if (tabIdx == 1 && showArchived) WorkspaceIcons.Unarchive else WorkspaceIcons.Archive,
+                label = if (tabIdx == 1 && showArchived) tr(R.string.docklet_remove_from_archive) else tr(R.string.docklet_archive_history),
                 onClick = {
-                    val unarchive = showArchived
+                    val unarchive = tabIdx == 1 && showArchived
                     archived = if (unarchive) archived - h.pinKey() else archived + h.pinKey()
                     prefs.edit().putStringSet("archived", archived).apply()
                     sheetHistory = null

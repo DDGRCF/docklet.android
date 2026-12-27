@@ -240,7 +240,8 @@ internal fun ProjectFolder(project: ConversationProject, rows: List<SessionEntit
             Text(project.name, Modifier.weight(1f, fill = false),
                 style = MaterialTheme.typography.labelLarge, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(rows.size.toString(), Modifier.clearAndSetSemantics { contentDescription = counts },
+            val count = if (rows.size < project.members.size) "${rows.size}/${project.members.size}" else rows.size.toString()
+            Text(count, Modifier.clearAndSetSemantics { contentDescription = counts },
                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
         if (working > 0) {
