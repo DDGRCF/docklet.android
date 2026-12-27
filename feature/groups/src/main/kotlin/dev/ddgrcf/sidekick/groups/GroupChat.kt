@@ -1,10 +1,6 @@
 package dev.ddgrcf.sidekick.groups
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -27,17 +23,18 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
@@ -131,7 +128,7 @@ internal fun ColumnScope.GroupChat(
     val listeners = room.members.filter { it !in active && it !in portraits }
     val latestQuestion = room.posts.lastOrNull { it.kind == "question" }?.seq
     val typingList = remember(room.members, active) { room.members.filter { it in active } }
-    val totalItems = maxOf(1, room.posts.size) + if (typingList.isEmpty()) 0 else 1
+    val totalItems = maxOf(1, room.posts.size) + typingList.size
     val anchor = remember(reading) { room.posts.indexOfFirst { reading.seq > 0 && it.seq == reading.seq } }
     val list = remember(reading) {
         if (anchor >= 0) LazyListState(anchor, reading.offset) else LazyListState(totalItems - 1, GROUP_END_OFFSET)
@@ -284,14 +281,9 @@ internal fun ColumnScope.GroupChat(
                     }
                 }
             }
-            if (typingList.isNotEmpty()) {
-                item(key = "typing_rows") {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        typingList.forEach { tool ->
-                            TypingRow(room, tool, avatars, links[tool], jump)
-                        }
-                    }
-                }
+            items(typingList, key = { "typing_$it" }) { tool ->
+                TypingRow(room, tool, avatars, links[tool], jump,
+                    Modifier.animateItem(fadeInSpec = tween(190), placementSpec = tween(230), fadeOutSpec = tween(110)))
             }
         }
         SnackbarHost(notice, Modifier.align(Alignment.BottomCenter))
@@ -385,45 +377,54 @@ private fun GroupMessage(
 }
 
 @Composable
-private fun TypingRow(room: AgentGroup, tool: String, avatars: GroupAvatars, session: AgentGroupSession?,
-    jump: (String) -> Unit) {
+private fun TypingRow(
+    room: AgentGroup, tool: String, avatars: GroupAvatars,
+    session: AgentGroupSession?, jump: (String) -> Unit, modifier: Modifier,
+) {
     val label = tr(R.string.group_member_enter)
     val action = if (session == null) Modifier else Modifier.clickable(onClickLabel = label) { jump(tool) }
+    val state = when (session?.state) {
+        "approval", "input", "working" -> session.state
+        else -> if (room.stage == "review") "review" else "thinking"
+    }
+    val needsUser = state == "approval" || state == "input"
     Row(
-        Modifier.fillMaxWidth().then(action).padding(vertical = 2.dp),
+        modifier.fillMaxWidth().then(action).padding(vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        avatars.ReplyPortrait(room, tool, live = true,
-            state = session?.state?.takeIf { it == "approval" || it == "input" } ?: "working")
+        avatars.ReplyPortrait(room, tool, live = true, state = if (needsUser) state else "working")
         Text(
-            room.memberName(avatars, tool) + " · " + when {
-                session != null && session.state in setOf("approval", "input", "working") -> sessionState(session.state)
-                room.stage == "review" -> tr(R.string.group_reviewing)
-                else -> tr(R.string.group_thinking)
-            },
-            modifier = Modifier.weight(1f, fill = false),
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            room.memberName(avatars, tool), modifier = Modifier.weight(1f, fill = false),
+            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
-        TypingDots(MaterialTheme.colorScheme.primary)
-    }
-}
-
-@Composable
-private fun TypingDots(color: androidx.compose.ui.graphics.Color) {
-    val transition = rememberInfiniteTransition(label = "typing")
-    Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-        repeat(3) { idx ->
-            val alpha by transition.animateFloat(
-                initialValue = 0.25f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 520, delayMillis = idx * 140, easing = LinearEasing),
-                    repeatMode = RepeatMode.Reverse,
-                ),
-                label = "dot$idx",
-            )
-            Box(Modifier.size(4.5.dp).alpha(alpha).background(color, CircleShape))
+        // 仅切换状态区域，头像和名字保持原位。等待用户时不继续播放回复动画。
+        Crossfade(state, animationSpec = tween(180), label = "replyStatus") { current ->
+            val waiting = current == "approval" || current == "input"
+            val tint = if (waiting) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                    if (waiting) {
+                        Icon(if (current == "approval") Icons.Rounded.VerifiedUser else Icons.AutoMirrored.Rounded.Reply,
+                            contentDescription = null, tint = tint, modifier = Modifier.size(15.dp))
+                    } else {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(12.dp).testTag("group_reply_progress_$tool"),
+                            strokeWidth = 1.6.dp, color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+                Text(
+                    when (current) {
+                        "review" -> tr(R.string.group_reviewing)
+                        "thinking" -> tr(R.string.group_thinking)
+                        else -> sessionState(current)
+                    },
+                    modifier = Modifier.weight(1f, fill = false),
+                    style = MaterialTheme.typography.bodySmall, color = tint,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -1805,7 +1804,6 @@ private fun StartSessionSheet(
     onDismiss: () -> Unit,
     onStart: (String, String, String?, String?, StartAvatarDraft?) -> Unit,
 ) {
-    var browseDesktop by remember(LocalAvatarBridgeId.current) { mutableStateOf(false) }
     var selectedProject by rememberSaveable { mutableStateOf<String?>(null) }
     var draftName by rememberSaveable { mutableStateOf<String?>(null) }
     val name = draftName?.trim()
@@ -1836,18 +1834,7 @@ private fun StartSessionSheet(
     }
 
     DockletSheet(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding(),
-        ) {
-            if (desktop != null) {
-                DesktopTabs(browseDesktop) { browseDesktop = it }
-                if (browseDesktop) {
-                    DesktopBrowser(desktop, onDismiss)
-                    return@Column
-                }
-            }
+        SessionPages(desktop, onDismiss) {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()

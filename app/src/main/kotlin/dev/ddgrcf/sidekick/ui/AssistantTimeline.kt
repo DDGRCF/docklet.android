@@ -206,9 +206,10 @@ internal fun AssistantTimeline(
                 onLongPress = { onLongPress(anyActivityExpanded, false) },
             )
         }
-        val hasRunningStep = steps.any { it is TurnWorkStep.Activity && it.activity.isRunning }
+        // 并行工具仍在前面运行时，末尾已完成的步骤不能代替当前进度。
+        val lastStepRunning = (steps.lastOrNull() as? TurnWorkStep.Activity)?.activity?.isRunning == true
         val liveStatusLabel = liveDraft?.status?.trim().orEmpty()
-        if (liveDraft?.active == true && liveThinking.isEmpty() && (liveStatusLabel.isNotBlank() || !hasRunningStep || chainCollapsed)) {
+        if (liveDraft?.active == true && liveThinking.isEmpty() && (liveStatusLabel.isNotBlank() || !lastStepRunning || chainCollapsed)) {
             LiveTurnStatusRow(label = liveStatusLabel.ifEmpty { tr(R.string.docklet_working) })
         }
     }

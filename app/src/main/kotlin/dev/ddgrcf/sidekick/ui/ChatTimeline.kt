@@ -1235,7 +1235,8 @@ private fun ModernAssistantTurn(
             modifier = Modifier.fillMaxWidth()
                 .combinedClickable(onClick = {}, onLongClick = triggerLongPress),
         ) {
-            if (activeDraft?.active == true) AssistantHeaderProgress()
+            // 工具和思考记录在各自的进度行显示转圈，长回复滑到底部也能看见。
+            if (activeDraft?.active == true && !hasWorkLog) AssistantHeaderProgress()
         }
 
         if (hasWorkLog) {
@@ -1761,7 +1762,7 @@ private fun StreamingAssistantTurn(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         ConversationAuthor(authorLabel, { ReplyAvatar(tool, mirrorHeader) }) {
-            AssistantHeaderProgress()
+            if (liveThinking.isBlank() || visibleText.isNotBlank()) AssistantHeaderProgress()
         }
         if (liveThinking.isNotBlank()) {
             LiveThinkingBlock(

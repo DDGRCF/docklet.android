@@ -38,6 +38,7 @@ class GroupConversationUiTest {
     private val codex = AgentGroupSession(tool = "codex", session_id = "s-c", conversation_id = "c1", model = "demo-c")
     private var linked = pi
     private var sessions = listOf(codex, pi)
+    private var speakers = listOf("pi")
     private val opened = mutableListOf<AgentGroupSession>()
     private val sent = mutableListOf<AgentGroupRequest>()
     private var revision = 2L
@@ -49,7 +50,7 @@ class GroupConversationUiTest {
         AgentGroupPost(seq=3, author="codex",kind="review",text="验证通过，@小派 可以继续。"),
     )
 
-    private fun show(dark: Boolean = false, listeners: Boolean = true, navigate: Boolean = false, active: String = "", canInterject: Boolean = true, canChangeRoles: Boolean = true) {
+    private fun show(dark: Boolean = false, listeners: Boolean = true, navigate: Boolean = false, active: String = "", canInterject: Boolean = true, canChangeRoles: Boolean = true, freezeClock: Boolean = false) {
         ui.setContent {
             SidekickTheme(darkTheme = dark) {
                 val away = remember { mutableStateOf(false) }
@@ -68,7 +69,7 @@ class GroupConversationUiTest {
                     }, request = { command ->
                         val room = AgentGroup(id="test-room", name="版本验收", members=listOf("codex", "pi"),
                             stage=if (active.isBlank()) "idle" else "answer", run_id=active,
-                            speakers=if (active.isBlank()) emptyList() else listOf("pi"), revision=revision, profiles=listOf(
+                            speakers=if (active.isBlank()) emptyList() else speakers, revision=revision, profiles=listOf(
                                 AgentGroupMember(tool="codex", session_id=codex.session_id, conversation_id=codex.conversation_id, role="监督员"),
                                 AgentGroupMember(tool="pi", session_id=linked.session_id, conversation_id=linked.conversation_id, name="小派")
                             ), posts=posts)
@@ -84,7 +85,9 @@ class GroupConversationUiTest {
                 }
             }
         }
-        ui.onNodeWithText("版本验收").performClick()
+        val title = ui.onNodeWithText("版本验收").assertIsDisplayed()
+        if (freezeClock) ui.mainClock.autoAdvance = false
+        title.performClick()
         ui.mainClock.advanceTimeBy(480)
     }
 
@@ -167,6 +170,55 @@ class GroupConversationUiTest {
         show(active = "running-question", canChangeRoles = false)
         ui.onNodeWithContentDescription("分配角色").assertDoesNotExist()
         ui.onNodeWithTag("composer_stop_button").assertIsDisplayed()
+    }
+
+    @Test fun twoMembersKeepTheirOwnReplyMotionAndTapTarget() {
+        sessions = listOf(codex.copy(state = "working"), pi)
+        speakers = listOf("codex", "pi")
+        posts = listOf(posts.first().copy(text = "请一起检查登录页，看看还有哪些地方需要调整。", mentions = emptyList()))
+        val recording = System.getenv("DOCKLET_REPLY_FRAMES") == "1" && System.getenv("DOCKLET_GROUP_PREVIEW_DIR") != null
+        show(active = "run", freezeClock = recording)
+        if (recording) {
+            ui.waitForIdle()
+            ui.mainClock.advanceTimeBy(640)
+        }
+        ui.captureGroupPreview("reply-active")
+        ui.onNodeWithText("执行中", useUnmergedTree = true).assertIsDisplayed()
+        ui.onNodeWithText("思考中", useUnmergedTree = true).assertIsDisplayed()
+        val first = ui.onNodeWithTag("group_reply_progress_codex", useUnmergedTree = true)
+        val second = ui.onNodeWithTag("group_reply_progress_pi", useUnmergedTree = true)
+        val spinning = hasProgressBarRangeInfo(androidx.compose.ui.semantics.ProgressBarRangeInfo.Indeterminate)
+        first.assert(spinning).assertIsDisplayed()
+        second.assert(spinning)
+        val bounds = second.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        ui.mainClock.advanceTimeBy(360)
+        assertEquals(bounds, second.fetchSemanticsNode().boundsInRoot)
+        if (recording) {
+            try {
+                // 按测试时钟每三帧采集一张，观察转圈时成员名是否移动。
+                repeat(30) { frame ->
+                    ui.captureGroupPreview("reply-frame-$frame")
+                    ui.mainClock.advanceTimeBy(48)
+                }
+            } finally {
+                ui.mainClock.autoAdvance = true
+            }
+        }
+        ui.onNodeWithText("执行中", useUnmergedTree = true).performTouchInput { click() }
+        ui.waitForIdle()
+        assertEquals(listOf("codex"), opened.map { it.tool })
+    }
+
+    @Test fun approvalAndQuestionsPauseTheReplyMotion() {
+        sessions = listOf(codex.copy(state = "approval"), pi.copy(state = "input"))
+        speakers = listOf("codex", "pi")
+        show(dark = true, active = "run")
+        ui.onNodeWithText("等待审批", useUnmergedTree = true).assertIsDisplayed()
+        ui.onNodeWithText("等待你回答", useUnmergedTree = true).assertIsDisplayed()
+        for (member in speakers) {
+            ui.onNodeWithTag("group_reply_progress_$member", useUnmergedTree = true).assertDoesNotExist()
+        }
+        ui.captureGroupPreview("reply-waiting")
     }
 
     @Test fun sendAndStopRemainDistinctWhileAnAgentIsWorking() {

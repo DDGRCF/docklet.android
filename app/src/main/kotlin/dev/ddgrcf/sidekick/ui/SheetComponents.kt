@@ -9,6 +9,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,12 +49,23 @@ internal fun SheetHandle() {
 }
 
 @Composable
-internal fun SheetTabs(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+internal fun SheetTabs(
+    modifier: Modifier = Modifier,
+    position: State<Float>? = null,
+    content: @Composable RowScope.() -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     Row(
         modifier.fillMaxWidth()
             .background(colors.primary.copy(alpha = .08f).compositeOver(colors.surface), RoundedCornerShape(14.dp))
-            .padding(4.dp).selectableGroup(),
+            .padding(4.dp).selectableGroup()
+            .drawBehind {
+                if (position == null) return@drawBehind
+                val half = size.width / 2
+                val fraction = if (layoutDirection == LayoutDirection.Rtl) 1f - position.value else position.value
+                drawRoundRect(colors.surface, Offset(half * fraction, 0f), Size(half, size.height),
+                    CornerRadius(10.dp.toPx()))
+            },
         content = content,
     )
 }
@@ -59,13 +76,14 @@ internal fun RowScope.SheetTab(
     selected: Boolean,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
+    highlight: Boolean = selected,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val tint = if (selected) colors.primary else colors.onSurfaceVariant
     Row(
         modifier.weight(1f).clip(RoundedCornerShape(10.dp))
-            .then(if (selected) Modifier.background(colors.surface) else Modifier)
+            .then(if (highlight) Modifier.background(colors.surface) else Modifier)
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
             .heightIn(min = 40.dp).padding(horizontal = 4.dp),
         horizontalArrangement = Arrangement.Center,

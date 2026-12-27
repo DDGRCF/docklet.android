@@ -60,7 +60,6 @@ import androidx.compose.material.icons.outlined.NearMe
 import androidx.compose.material.icons.outlined.NorthWest
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.ShortText
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
@@ -69,6 +68,7 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.SubdirectoryArrowRight
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -542,8 +542,11 @@ private fun BtwThinkingRow(turnId: String) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.secondary)
-        Text(tr(R.string.docklet_thinking_2), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        CircularProgressIndicator(
+            modifier = Modifier.size(12.dp).testTag("btw_reply_progress"),
+            strokeWidth = 1.6.dp, color = MaterialTheme.colorScheme.primary,
+        )
+        Text(tr(R.string.docklet_thinking), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (seconds > 0) Text(
             quantity(R.plurals.docklet_seconds, seconds),
             style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),

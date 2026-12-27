@@ -1,5 +1,7 @@
 package dev.ddgrcf.sidekick.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -12,7 +14,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.*
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import kotlin.math.roundToInt
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,13 +52,50 @@ internal fun DesktopBadge(modifier: Modifier) {
 }
 
 @Composable
-internal fun DesktopTabs(browse: Boolean, select: (Boolean) -> Unit) {
-    Column(Modifier.padding(horizontal = 20.dp)) {
-        Text(tr(R.string.desktop_add), style = MaterialTheme.typography.titleLarge)
-        SheetTabs(Modifier.padding(top = 12.dp, bottom = 8.dp)) {
-            SheetTab(tr(R.string.docklet_new_session_2), selected = !browse) { select(false) }
-            SheetTab(tr(R.string.desktop_tab), selected = browse) { select(true) }
+internal fun SessionPages(
+    desktop: DesktopActions?,
+    dismiss: () -> Unit,
+    form: @Composable ColumnScope.() -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
+        if (desktop == null) {
+            form()
+            return@Column
         }
+        var browse by remember(LocalAvatarBridgeId.current) { mutableStateOf(false) }
+        val position = animateFloatAsState(if (browse) 1f else 0f, tween(260), label = "sessionPage")
+        val focus = LocalFocusManager.current
+        fun select(next: Boolean) {
+            if (next == browse) return
+            focus.clearFocus()
+            browse = next
+        }
+        Column(Modifier.padding(horizontal = 20.dp)) {
+            Text(tr(R.string.desktop_add), style = MaterialTheme.typography.titleLarge)
+            SheetTabs(Modifier.padding(top = 12.dp, bottom = 8.dp), position = position) {
+                SheetTab(tr(R.string.docklet_new_session_2), selected = !browse, highlight = false) { select(false) }
+                SheetTab(tr(R.string.desktop_tab), selected = browse, highlight = false) { select(true) }
+            }
+        }
+        // 只有新建表单参与高度测量。桌面页加载、筛选和查看详情都不改变弹层锚点。
+        Box(Modifier.fillMaxWidth().weight(1f, fill = false).clipToBounds().testTag("session_pages")) {
+            Column(Modifier.fillMaxWidth().pageOffset(0, position), content = form)
+            val desktopVisible by remember(position) { derivedStateOf { position.value > 0f } }
+            if (browse || desktopVisible) {
+                Box(Modifier.matchParentSize().pageOffset(1, position)) {
+                    DesktopBrowser(desktop, dismiss)
+                }
+            }
+        }
+    }
+}
+
+// 仅在放置阶段读取动画值，完全移出视口的页面不再接收点击和无障碍焦点。
+private fun Modifier.pageOffset(index: Int, position: State<Float>) = layout { measurable, constraints ->
+    val page = measurable.measure(constraints)
+    layout(page.width, page.height) {
+        val x = ((index - position.value) * page.width).roundToInt()
+        if (x > -page.width && x < page.width) page.placeRelative(x, 0)
     }
 }
 
@@ -93,7 +136,7 @@ internal fun DesktopBrowser(actions: DesktopActions, dismiss: () -> Unit) {
             loading = false
         }
     }
-    Column(Modifier.fillMaxWidth().heightIn(max = 490.dp).padding(horizontal = 20.dp).padding(bottom = 18.dp)) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp).padding(bottom = 18.dp)) {
         val current = picked
         if (current != null) {
             DesktopDetail(current, actions, back = { picked = null }, dismiss)

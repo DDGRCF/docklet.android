@@ -24,6 +24,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasParent
 import androidx.compose.ui.test.hasTestTag
@@ -4539,6 +4541,47 @@ class AppUiTest {
         composeRule.onAllNodesWithTag("scroll_to_bottom_button").assertCountEquals(0)
     }
 
+    private fun assertLiveStatusSpinner() {
+        composeRule.onNodeWithTag("assistant_header_progress").assertDoesNotExist()
+        composeRule.onNode(
+            hasAnyAncestor(hasTestTag("timeline_live_status_row")) and
+                hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w360dp-h720dp")
+    fun longToolHistoryShowsProgressAtTheBottomUntilTheTurnEnds() {
+        val steps = List(24) { i ->
+            UiPart.ToolCall("call-$i", "bash", """{"command":"check $i"}""", "TOOL_CALL_STATUS_COMPLETED")
+        }
+        var draft by mutableStateOf(StreamingMessageState(active = true, status = "运行工具…", model = "Codex"))
+        composeRule.setContent {
+            SidekickTheme(darkTheme = false) {
+                SessionContent(
+                    title = "测试进度", tool = "codex", structuredHistory = true, live = true,
+                    connectionState = ConnectionState.CONNECTED, transcriptLoadState = TranscriptLoadState.READY,
+                    messages = listOf(
+                        MessageEntity("b1", "c1", 1, "ROLE_USER", "u1", createdMs = 1L, model = null),
+                        MessageEntity("b1", "c1", 2, "ROLE_ASSISTANT", "a1", createdMs = 2L, model = "Codex"),
+                    ),
+                    decodeParts = { if (it == "a1") steps else listOf(UiPart.Text("检查项目")) },
+                    streamingDraft = draft, screenLines = emptyList(), screenRevision = 1L, toast = null,
+                    onClearToast = {}, onBack = {}, onSendInput = { _, _ -> }, onSendKey = {}, onFocusChanged = {},
+                )
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(1600)
+        composeRule.onNodeWithTag("chat_list").performScrollToIndex(0)
+        composeRule.onNodeWithTag("timeline_live_status_row").performScrollTo()
+        composeRule.onNodeWithText("运行工具…").assertIsDisplayed()
+        assertLiveStatusSpinner()
+        composeRule.runOnIdle { draft = StreamingMessageState(active = false) }
+        composeRule.mainClock.advanceTimeBy(2600)
+        composeRule.onNodeWithTag("timeline_live_status_row").assertDoesNotExist()
+    }
+
     @Test
     fun liveTurnStatusRowShowsAgyPhaseEvenWhileRunningToolExists() {
         val parts = mapOf(
@@ -4580,7 +4623,7 @@ class AppUiTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("timeline_live_status_row").assertIsDisplayed()
-        composeRule.onNodeWithTag("assistant_header_progress").assertIsDisplayed()
+        assertLiveStatusSpinner()
         composeRule.onNodeWithText("Writing response...").assertIsDisplayed()
     }
 
@@ -5444,7 +5487,9 @@ class AppUiTest {
             turns = listOf(BtwTurnUi(id = "t1", question = "解释这段内容", isLoading = true)),
         )
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("正在思考…").assertIsDisplayed()
+        composeRule.onNodeWithText("正在思考").assertIsDisplayed()
+        composeRule.onNode(hasTestTag("btw_reply_progress") and
+            hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertIsDisplayed()
         composeRule.onNodeWithContentDescription("展开快捷提问").assertIsNotEnabled()
         composeRule.onNodeWithTag("btw_stop_button").performClick()
         assertEquals(1, cancelClicks)

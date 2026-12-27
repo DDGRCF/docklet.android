@@ -24,11 +24,12 @@ class DesktopSessionsTest {
         conversation = Conversation(id = "id", resumable = true))
     private val calls = mutableListOf<String>()
     private var opened = ""
-    private fun render(mode: String, supported: Boolean = true) {
+    private fun render(mode: String, supported: Boolean = true, scan: (suspend () -> DesktopSessionsResponse)? = null) {
         val actions = DesktopActions(
             request = { action, token ->
                 calls += action
-                if (action == "claim") {
+                if (action == "scan" && scan != null) scan()
+                else if (action == "claim") {
                     check(token == "selected")
                     DesktopSessionsResponse(session = Session(id = "desktop:link", tool = entry.tool))
                 } else {
@@ -108,6 +109,47 @@ class DesktopSessionsTest {
     @Test fun oldBridgeHasNoDesktopDiscovery() {
         render("view", supported = false)
         ui.onNodeWithText("桌面会话").assertDoesNotExist()
+    }
+
+    @Test fun loadingAndEmptyDesktopKeepTheFormHeight() {
+        val result = kotlinx.coroutines.CompletableDeferred<DesktopSessionsResponse>()
+        render("view", scan = { result.await() })
+        val pages = ui.onNodeWithTag("session_pages")
+        val height = pages.getUnclippedBoundsInRoot()
+        ui.onNodeWithText("桌面会话").performClick()
+        assertEquals(height, pages.getUnclippedBoundsInRoot())
+        ui.runOnIdle { result.complete(DesktopSessionsResponse()) }
+        ui.waitForIdle()
+        assertEquals(height, pages.getUnclippedBoundsInRoot())
+        assertEquals(listOf("scan"), calls)
+    }
+
+    @Test fun switchingSlidesWithinTheNewSessionHeight() {
+        render("view")
+        fun bounds() = ui.onNodeWithTag("session_pages").getUnclippedBoundsInRoot()
+        val form = bounds()
+        val terminal = ui.onNodeWithTag("start_shell_terminal_button")
+        val start = terminal.getUnclippedBoundsInRoot().left
+        ui.mainClock.autoAdvance = false
+        try {
+            ui.onNodeWithText("桌面会话").performClick()
+            ui.mainClock.advanceTimeBy(112)
+            val left = terminal.getUnclippedBoundsInRoot().left
+            check(left < start && left > start - (form.right - form.left))
+            assertEquals(form, bounds())
+            ui.onNodeWithText("新建会话").performClick()
+            ui.mainClock.advanceTimeBy(64)
+            assertEquals(form, bounds())
+        } finally {
+            ui.mainClock.autoAdvance = true
+        }
+        assertEquals(form, bounds())
+        ui.onNodeWithText("桌面会话").performClick()
+        ui.onNodeWithText("桌面项目").assertIsDisplayed().performClick()
+        assertEquals(form, bounds())
+        ui.onNodeWithText("新建会话").performClick()
+        assertEquals(form, bounds())
+        terminal.assertIsDisplayed()
     }
 
     @Test fun previewIsReadOnlyAndScanIsExplicit() {
