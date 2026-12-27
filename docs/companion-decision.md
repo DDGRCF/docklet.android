@@ -2,7 +2,7 @@
 
 单聊和群聊共用 [Docklet Social](https://huggingface.co/DDGRCF/Docklet-Social-LiteRT-LM) 的 `social.litertlm`，约 5.1 MB。应用不自动下载或启用。
 
-1. 在「设置 → 外观 → 伙伴本地模型」点击「后台下载」。弹窗默认使用 Hugging Face，可切换到 HF-Mirror 或填写 HTTPS 直链。确认后由 WorkManager 后台下载，可取消和续传。已有同一文件时可用「本地导入」。
+1. 在「设置 → 外观 → 伙伴本地模型」点击「后台下载」。底部面板默认使用 Hugging Face，可切换到 HF-Mirror，或选「自定义」编辑 HTTPS 直链。确认后由 WorkManager 后台下载，可取消和续传。已有同一文件时可用「本地导入」。
 2. 等待校验完成，点击「本机测速」测试合成消息。计时包括特征编码与会话推理，排除引擎加载。打开「根据对话做动作」，为会话设置像素伙伴。
 3. 在「管理详情」可查看摘要、释放内存或删除文件。安装只接受 [DecisionRelease.kt](../app/src/main/kotlin/dev/ddgrcf/sidekick/decision/DecisionRelease.kt) 固定的字节数和 SHA-256，通过后清理旧文件和旧断点。
 

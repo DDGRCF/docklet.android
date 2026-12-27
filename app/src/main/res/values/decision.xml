@@ -36,4 +36,6 @@
     <string name="decision_start">Download now</string>
     <string name="decision_general">General</string>
     <string name="decision_runtime">Runtime status</string>
+    <string name="decision_custom">Custom</string>
+    <string name="decision_origin">Download from %1$s in the background and verify the file automatically.</string>
 </resources>

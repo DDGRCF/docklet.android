@@ -21,6 +21,7 @@ import dev.ddgrcf.sidekick.decision.DecisionModel
 import dev.ddgrcf.sidekick.decision.decisionRelease
 import dev.ddgrcf.sidekick.i18n.tr
 import dev.ddgrcf.sidekick.ui.DecisionActions
+import dev.ddgrcf.sidekick.ui.DecisionDownloadSheet
 import dev.ddgrcf.sidekick.ui.DecisionSettingsPage
 import dev.ddgrcf.sidekick.ui.formatByteSize
 import dev.ddgrcf.sidekick.ui.theme.SidekickTheme
@@ -58,6 +59,21 @@ class DecisionSettingsTest {
         check(test.getUnclippedBoundsInRoot().bottom < manage.getUnclippedBoundsInRoot().top)
     }
 
+    @Test fun downloadOnlyStartsAfterConfirmingTheChosenSource() {
+        val requests = mutableListOf<String>()
+        compose.setContent {
+            SidekickTheme(darkTheme = true) {
+                DecisionDownloadSheet(dismiss = {}, install = { requests.add(it) })
+            }
+        }
+        compose.mainClock.advanceTimeBy(600)
+        compose.onNodeWithText("HF-Mirror").performClick()
+        compose.onNodeWithText("HF-Mirror").assertIsSelected()
+        check(requests.isEmpty())
+        compose.onNodeWithText(tr(R.string.decision_start)).assertIsDisplayed().performClick()
+        compose.runOnIdle { check(requests == listOf(decisionRelease.mirror)) }
+    }
+
     @Test fun openingSettingsNeverDownloadsOrEnablesByItself() {
         val app = ApplicationProvider.getApplicationContext<Context>()
         if (runCatching { WorkManager.getInstance(app) }.isFailure) {
@@ -77,15 +93,21 @@ class DecisionSettingsTest {
         compose.onNodeWithText(tr(R.string.decision_download)).performClick()
         compose.mainClock.advanceTimeBy(600)
         compose.onNodeWithText(tr(R.string.decision_start)).assertIsEnabled()
-        val field = compose.onNode(hasSetTextAction())
+        compose.onNode(hasSetTextAction()).assertDoesNotExist()
+        compose.onNodeWithText("huggingface.co", substring = true).assertExists()
         compose.onNodeWithText("HF-Mirror").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("hf-mirror.com", substring = true).assertExists()
+        compose.onNodeWithText(tr(R.string.decision_custom)).performSemanticsAction(SemanticsActions.OnClick)
+        val field = compose.onNode(hasSetTextAction())
         field.assertTextContains(decisionRelease.mirror)
-        compose.onNodeWithText(tr(R.string.decision_official)).performSemanticsAction(SemanticsActions.OnClick)
-        field.assertTextContains(decisionRelease.url)
         field.performTextReplacement("http://example.org/social.litertlm")
         compose.onNodeWithText(tr(R.string.decision_start)).assertIsNotEnabled()
         field.performTextReplacement("https://example.org/social.litertlm")
         compose.onNodeWithText(tr(R.string.decision_start)).assertIsEnabled()
+        compose.onNodeWithText(tr(R.string.decision_official)).performSemanticsAction(SemanticsActions.OnClick)
+        field.assertDoesNotExist()
+        compose.onNodeWithText(tr(R.string.decision_custom)).performSemanticsAction(SemanticsActions.OnClick)
+        field.assertTextContains("https://example.org/social.litertlm")
         compose.onNodeWithText(tr(R.string.docklet_cancel)).performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithText(tr(R.string.decision_install)).assertDoesNotExist()
         compose.onNode(isToggleable()).assertIsOff().assertIsNotEnabled()

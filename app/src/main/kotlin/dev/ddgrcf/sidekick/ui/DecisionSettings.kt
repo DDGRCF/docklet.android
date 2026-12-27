@@ -58,7 +58,7 @@ internal fun DecisionSettingsPage() {
     var deleting by rememberSaveable { mutableStateOf(false) }
     var downloading by rememberSaveable { mutableStateOf(false) }
     var details by rememberSaveable { mutableStateOf(false) }
-    if (downloading) DecisionDownloadDialog(
+    if (downloading) DecisionDownloadSheet(
         dismiss = { downloading = false },
         install = { url ->
             downloading = false
@@ -241,46 +241,81 @@ internal fun DecisionActions(
 }
 
 @Composable
-private fun DecisionDownloadDialog(dismiss: () -> Unit, install: (String) -> Unit) {
-    var address by rememberSaveable { mutableStateOf(decisionRelease.url) }
+internal fun DecisionDownloadSheet(dismiss: () -> Unit, install: (String) -> Unit) {
     val view = LocalView.current
-    val mirror = address.startsWith("https://hf-mirror.com/")
-    val valid = DecisionTransfer.validUrl(address.trim())
-    AlertDialog(
-        onDismissRequest = dismiss,
-        title = { Text(tr(R.string.decision_install)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    SegmentedButton(selected = !mirror, onClick = { SidekickHaptics.tick(view); address = decisionRelease.url },
-                        shape = SegmentedButtonDefaults.itemShape(0, 2), icon = {}) {
-                        Text(tr(R.string.decision_official), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val colors = MaterialTheme.colorScheme
+    var source by rememberSaveable { mutableStateOf(DownloadSource.Official) }
+    var custom by rememberSaveable { mutableStateOf<String?>(null) }
+    val address = when (source) {
+        DownloadSource.Official -> decisionRelease.url
+        DownloadSource.Mirror -> decisionRelease.mirror
+        DownloadSource.Custom -> custom.orEmpty().trim()
+    }
+    val valid = DecisionTransfer.validUrl(address)
+    fun select(next: DownloadSource) {
+        SidekickHaptics.tick(view)
+        if (next == DownloadSource.Custom && custom == null) custom = address
+        source = next
+    }
+
+    DockletSheet(onDismissRequest = dismiss) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding()) {
+            Column(
+                Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp).padding(top = 4.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Surface(shape = MaterialTheme.shapes.medium, color = colors.secondaryContainer) {
+                        Icon(Icons.Rounded.CloudDownload, null, Modifier.padding(10.dp))
                     }
-                    SegmentedButton(selected = mirror, onClick = { SidekickHaptics.tick(view); address = decisionRelease.mirror },
-                        shape = SegmentedButtonDefaults.itemShape(1, 2), icon = {}) {
-                        Text("HF-Mirror", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(tr(R.string.decision_install), style = MaterialTheme.typography.titleMedium)
+                        Text(tr(R.string.decision_source, formatByteSize(decisionRelease.bytes)),
+                            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     }
                 }
-                OutlinedTextField(
-                    value = address, onValueChange = { address = it },
-                    label = { Text(tr(R.string.decision_address)) },
-                    textStyle = MaterialTheme.typography.bodySmall,
-                    maxLines = 5, shape = SettingsTokens.ControlShape,
-                    isError = address.isNotBlank() && !valid,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text(tr(R.string.decision_url_note),
-                    style = MaterialTheme.typography.bodySmall)
+                SheetTabs {
+                    SheetTab(tr(R.string.decision_official), source == DownloadSource.Official) {
+                        select(DownloadSource.Official)
+                    }
+                    SheetTab("HF-Mirror", source == DownloadSource.Mirror) { select(DownloadSource.Mirror) }
+                    SheetTab(tr(R.string.decision_custom), source == DownloadSource.Custom) {
+                        select(DownloadSource.Custom)
+                    }
+                }
+                if (source == DownloadSource.Custom) {
+                    OutlinedTextField(
+                        value = custom.orEmpty(), onValueChange = { custom = it },
+                        label = { Text(tr(R.string.decision_address)) },
+                        textStyle = MaterialTheme.typography.bodySmall,
+                        maxLines = 5, shape = SettingsTokens.CardShape,
+                        isError = !valid,
+                        supportingText = { Text(tr(R.string.decision_url_note)) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    Text(tr(R.string.decision_origin, android.net.Uri.parse(address).host.orEmpty()),
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
             }
-        },
-        confirmButton = {
-            SettingsButton(SettingsAction.Primary, enabled = valid,
-                onClick = { install(address.trim()) }) {
-                Text(tr(R.string.decision_start))
+            HairlineDivider()
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(onClick = dismiss, shape = SettingsTokens.ControlShape,
+                    modifier = Modifier.defaultMinSize(minHeight = SettingsTokens.MinActionHeight)) {
+                    Text(tr(R.string.docklet_cancel))
+                }
+                SettingsButton(SettingsAction.Primary, enabled = valid, modifier = Modifier.weight(1f),
+                    onClick = {
+                        SidekickHaptics.confirm(view)
+                        install(address)
+                    }) {
+                    Text(tr(R.string.decision_start))
+                }
             }
-        },
-        dismissButton = {
-            SettingsButton(SettingsAction.Quiet, onClick = dismiss) { Text(tr(R.string.docklet_cancel)) }
-        },
-    )
+        }
+    }
 }
+
+private enum class DownloadSource { Official, Mirror, Custom }

@@ -36,4 +36,6 @@
     <string name="decision_start">开始下载</string>
     <string name="decision_general">通用</string>
     <string name="decision_runtime">运行状态</string>
+    <string name="decision_custom">自定义</string>
+    <string name="decision_origin">从 %1$s 后台下载，完成后自动校验文件。</string>
 </resources>
