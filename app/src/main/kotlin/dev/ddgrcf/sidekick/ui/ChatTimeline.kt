@@ -1232,7 +1232,7 @@ private fun ModernAssistantTurn(
         ConversationAuthor(
             name = authorLabel,
             avatar = { ReplyAvatar(tool, mirrorHeader) },
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+            modifier = Modifier.fillMaxWidth()
                 .combinedClickable(onClick = {}, onLongClick = triggerLongPress),
         ) {
             if (activeDraft?.active == true) AssistantHeaderProgress()

@@ -1110,6 +1110,14 @@ internal object SculptCanvas {
             val raw = buf.raw
             val lit = buf.lit
             val d = buf.depth
+            // 复用光栅化范围，预留外描边和一个像素的取整余量。
+            val inset = if (outline) 3 else 1
+            val unit = 1f / sideLength
+            anchors.margins = AvatarMargins(
+                max(0, left - inset) * unit, max(0, top - inset) * unit,
+                max(0, sideLength - 1 - right - inset) * unit,
+                max(0, sideLength - 1 - bottom - inset) * unit,
+            )
             if (dst !== out) out.copyInto(dst)
             if (!outline) return
             val n2 = sideLength * 2

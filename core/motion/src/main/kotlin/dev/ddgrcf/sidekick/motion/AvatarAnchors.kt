@@ -3,6 +3,8 @@ package dev.ddgrcf.sidekick.motion
 /** 和当前帧一起保存的投影坐标，单位为画幅边长。不同尺寸的视图不共享粒子坐标。 */
 class AvatarAnchors {
     private val points = FloatArray(32)
+    var margins = AvatarMargins(0f, 0f, 0f, 0f)
+        internal set
 
     private fun index(part: String) = when (part) {
         "head" -> 0
@@ -25,7 +27,10 @@ class AvatarAnchors {
 
     fun x(part: String) = points[index(part)]
     fun y(part: String) = points[index(part) + 1]
-    internal fun copyFrom(other: AvatarAnchors) { other.points.copyInto(points) }
+    internal fun copyFrom(other: AvatarAnchors) {
+        other.points.copyInto(points)
+        margins = other.margins
+    }
 
     internal fun place(c: SculptCanvas.Canvas, part: String, x: Float, y: Float, z: Float) {
         val i = index(part)
@@ -50,5 +55,20 @@ class AvatarAnchors {
         place(c, "eyeR", x + spread, y, z)
         place(c, "mouth", mouthX, mouthY, mouthZ)
         place(c, "head", x, y - 29f, z * 0.5f)
+    }
+}
+
+/** 当前姿态四边可移动的距离，单位为画幅边长。只约束模型，粒子仍可溢出。 */
+data class AvatarMargins(val left: Float, val top: Float, val right: Float, val bottom: Float) {
+    fun horizontal(delta: Float) = ease(delta, if (delta < 0f) left else right)
+    fun vertical(delta: Float) = ease(delta, if (delta < 0f) top else bottom)
+
+    // 前半程线性跟随，后半程保持斜率连续并渐近边界。回弹仍由惯性弹簧驱动。
+    private fun ease(delta: Float, limit: Float): Float {
+        if (limit <= 0f) return 0f
+        val distance = kotlin.math.abs(delta)
+        val half = limit * 0.5f
+        if (distance <= half) return delta
+        return kotlin.math.sign(delta) * (limit - half * half / distance)
     }
 }

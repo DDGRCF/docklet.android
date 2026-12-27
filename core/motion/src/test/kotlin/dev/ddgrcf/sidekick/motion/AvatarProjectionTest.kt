@@ -8,6 +8,43 @@ class AvatarProjectionTest {
     private val pixels = IntArray(n * n)
     private val anchors = AvatarAnchors()
 
+    @Test fun strongMotionKeepsEachProjectedSilhouetteInsideTheAvatar() {
+        val poses = listOf(StackPose(), StackPose(yaw = -0.6f, roll = 0.32f, bobY = -5f),
+            StackPose(yaw = 1.4f, roll = -0.3f), StackPose(yaw = 3.14f, outline = false))
+        for (actor in PixelStack.characters) for (pose in poses) {
+            PixelStack.render(actor, pose, pixels, null, anchors)
+            var left = n
+            var top = n
+            var right = 0
+            var bottom = 0
+            for (i in pixels.indices) if (pixels[i] ushr 24 != 0) {
+                left = minOf(left, i % n)
+                right = maxOf(right, i % n + 1)
+                top = minOf(top, i / n)
+                bottom = maxOf(bottom, i / n + 1)
+            }
+            assertTrue(left < right, actor.id)
+            val margins = anchors.margins
+            for (side in listOf(30f, 36f, 44f)) {
+                for (delta in listOf(-0.5f, 0f, 0.5f)) {
+                    val dx = side * margins.horizontal(delta)
+                    val dy = side * margins.vertical(delta)
+                    assertTrue(left * side / n + dx >= 0f && right * side / n + dx <= side, actor.id)
+                    assertTrue(top * side / n + dy >= 0f && bottom * side / n + dy <= side, actor.id)
+                }
+            }
+        }
+    }
+
+    @Test fun edgeResistancePreservesSmallMotionAndDirection() {
+        val margins = AvatarMargins(0.1f, 0f, 0.25f, 0.2f)
+        assertEquals(-0.04f, margins.horizontal(-0.04f))
+        assertEquals(0f, margins.vertical(-0.1f))
+        assertTrue(margins.horizontal(-0.5f) in -0.1f..-0.08f)
+        assertTrue(margins.horizontal(0.5f) > margins.horizontal(0.3f))
+        assertTrue(margins.horizontal(0.5f) < 0.25f)
+    }
+
     @Test fun marksScaleWithThePortraitInsteadOfStayingAtDesignCoordinates() {
         fun checkCenter(pose: StackPose, x: Float, y: Float) {
             pixels.fill(0)

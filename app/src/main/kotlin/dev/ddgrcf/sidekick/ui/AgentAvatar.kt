@@ -22,7 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -680,11 +680,14 @@ private fun AvatarPictureView(
 ) {
     val frame = picture.frame
     val renderPose = frame.pose
-    fun displacement(): DpOffset {
-        val response = picture.response ?: return DpOffset.Zero
-        // 抓边位移已由物理解算，避免图层为未参与计算的每次体感更新重绘。
-        if (frame.grip != null) return frame.motion.sessionOffset(frame.grip)
-        return response.liveOffset(AvatarSensorHub.sessionSample, frame.motion, null)
+    val margins = picture.anchors?.margins
+    fun displacement(): Offset {
+        val response = picture.response ?: return Offset.Zero
+        if (margins == null) return Offset.Zero
+        val shift = if (frame.grip != null) frame.motion.sessionOffset(frame.grip)
+            else response.liveOffset(AvatarSensorHub.sessionSample, frame.motion, null)
+        // 物理位移基于 44dp 标题头像。各处共享同一比例，按实际图层尺寸投影。
+        return Offset(margins.horizontal(shift.x.value / 44f), margins.vertical(shift.y.value / 44f))
     }
     val shadowTint = if (MaterialTheme.colorScheme.background.red < 0.5f) {
         Color.Black.copy(alpha = 0.42f)
@@ -706,8 +709,8 @@ private fun AvatarPictureView(
             // 抓边悬空时阴影自然变淡；站立/打滑时随真实重心与重力偏移
             val clingFade = if (frame.grip?.state == AvatarPhysicsState.CLINGING) 0.22f else 1f
             val offset = displacement()
-            val shiftX = offset.x.toPx() * 0.72f
-            val shiftY = offset.y.toPx() * 0.42f + renderPose.depth * this.size.height / 16f
+            val shiftX = offset.x * this.size.width * 0.72f
+            val shiftY = offset.y * this.size.height * 0.42f + renderPose.depth * this.size.height / 16f
             val footY = this.size.height * 0.875f + shiftY
             drawOval(
                 color = shadowTint.copy(alpha = shadowTint.alpha * shadowAlphaScale * clingFade),
@@ -717,8 +720,8 @@ private fun AvatarPictureView(
         }
         val shift = Modifier.fillMaxSize().graphicsLayer {
             val offset = displacement()
-            translationX = offset.x.toPx()
-            translationY = offset.y.toPx()
+            translationX = offset.x * this.size.width
+            translationY = offset.y * this.size.height
         }
         Canvas(shift) {
             drawImage(
