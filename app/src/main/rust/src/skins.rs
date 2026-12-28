@@ -16,7 +16,7 @@ pub(super) fn get(index: u32) -> Option<&'static Skin> {
     SKINS.get(index as usize)?.get()
 }
 
-#[jni_mangle("dev.ddgrcf.sidekick.motion.NativeAvatar")]
+#[jni_mangle("dev.ddgrcf.docklet.motion.NativeAvatar")]
 pub fn bind<'l>(
     mut jni: EnvUnowned<'l>,
     _: JObject<'l>,

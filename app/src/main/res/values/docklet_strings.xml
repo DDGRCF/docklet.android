@@ -558,7 +558,7 @@
     <string name="docklet_failed_to_change_permissions">Failed to change permissions</string>
     <string name="docklet_failed_to_clear_default_settings">Failed to clear default settings</string>
     <string name="docklet_failed_to_connect_to_workstation">Failed to connect to workstation</string>
-    <string name="docklet_failed_to_create_branch_make_sure">Could not create branch. Make sure sidekick-bridge supports forking.</string>
+    <string name="docklet_failed_to_create_branch_make_sure">Could not create branch. Make sure docklet-bridge supports forking.</string>
     <string name="docklet_failed_to_create_folder">Failed to create folder</string>
     <string name="docklet_failed_to_delete_workstation">Failed to delete workstation</string>
     <string name="docklet_failed_to_disable_push">Failed to disable push</string>
@@ -696,7 +696,7 @@
     <string name="docklet_history_refreshed">History refreshed</string>
     <string name="docklet_history_sync_failed">History sync failed</string>
     <string name="docklet_hold_briefly_to_confirm">Hold briefly to confirm</string>
-    <string name="docklet_host_does_not_support_this_size">The workstation does not support this size. Update sidekick-bridge.</string>
+    <string name="docklet_host_does_not_support_this_size">The workstation does not support this size. Update docklet-bridge.</string>
     <plurals name="docklet_hours">
         <item quantity="one">%1$s hour</item>
         <item quantity="other">%1$s hours</item>
@@ -1145,8 +1145,8 @@
     <string name="docklet_rose">Rose</string>
     <string name="docklet_run">Run</string>
     <string name="docklet_run_command">Run command</string>
-    <string name="docklet_run_sidekick_bridge_enroll_in_the">Run the command below on your computer. After scanning, check the computer name, code and fingerprint before approving sign-in.</string>
-    <string name="docklet_run_sidekick_bridge_enroll_on_your">Run ~/.local/bin/docklet setup on your workstation, then tap the button below to scan the QR code and complete encrypted pairing.</string>
+    <string name="docklet_run_docklet_bridge_enroll_in_the">Run the command below on your computer. After scanning, check the computer name, code and fingerprint before approving sign-in.</string>
+    <string name="docklet_run_docklet_bridge_enroll_on_your">Run ~/.local/bin/docklet setup on your workstation, then tap the button below to scan the QR code and complete encrypted pairing.</string>
     <string name="docklet_running">Running</string>
     <string name="docklet_running_2">%1$s running</string>
     <string name="docklet_running_3">Running</string>
@@ -1437,7 +1437,7 @@
     <string name="docklet_thinking_3">Thinking…</string>
     <string name="docklet_thinking_process">Thinking process</string>
     <string name="docklet_this_app_subscribes_to_the_topic">Docklet subscribes to this topic and displays notifications directly. Do not subscribe in the ntfy app as well, or you will receive duplicates. Treat the topic name like a password and use a long, random string.</string>
-    <string name="docklet_this_bridge_version_does_not_support">This bridge version does not support %1$s. Update sidekick-bridge.</string>
+    <string name="docklet_this_bridge_version_does_not_support">This bridge version does not support %1$s. Update docklet-bridge.</string>
     <string name="docklet_this_device">" · This device"</string>
     <string name="docklet_this_device_is_incompatible_with_the">This device is incompatible with the engine</string>
     <string name="docklet_this_device_is_not_registered">This device is not registered</string>
@@ -1529,7 +1529,7 @@
     <string name="docklet_update_app_and">Update app and %1$s · %2$s</string>
     <string name="docklet_update_app_only">Update app only · %1$s</string>
     <string name="docklet_update_bridge_before_uploading_attachments_again">Update Bridge before uploading attachments again</string>
-    <string name="docklet_update_bridge_on_your_computer_and">Update sidekick-bridge on your workstation and enable screen sharing</string>
+    <string name="docklet_update_bridge_on_your_computer_and">Update docklet-bridge on your workstation and enable screen sharing</string>
     <string name="docklet_update_complete_reopen_the_app">Update complete. Reopen the app.</string>
     <string name="docklet_update_default">Update default</string>
     <string name="docklet_update_default_2">Update default?</string>
@@ -1628,7 +1628,7 @@
     <string name="docklet_workspace_files">Workspace files</string>
     <string name="docklet_workspace_write">Workspace write</string>
     <string name="docklet_workstation">Workstation</string>
-    <string name="docklet_workstation_is_offline_check_sidekick_bridge">Workstation is offline. Check that sidekick-bridge is running.</string>
+    <string name="docklet_workstation_is_offline_check_docklet_bridge">Workstation is offline. Check that docklet-bridge is running.</string>
     <string name="docklet_wrap">Wrap</string>
     <string name="docklet_write">Write</string>
     <string name="docklet_write_file">Write file</string>

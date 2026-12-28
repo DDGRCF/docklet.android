@@ -12,13 +12,13 @@ plugins {
 
 // Formal APK replaces the original OMS installation. Lab requires -PomsOfficial=false.
 val official = providers.gradleProperty("omsOfficial").map { it.toBooleanStrict() }.orElse(true).get()
-val callbackScheme = if (official) "sidekick" else "oms-rust-lab"
+val callbackScheme = if (official) "docklet" else "oms-rust-lab"
 
 val selectedAvatarBackend = rootProject.providers.gradleProperty("avatarBackend")
     .orElse(rootProject.providers.environmentVariable("DOCKLET_AVATAR_BACKEND")).orElse("cpu")
 
 android {
-    namespace = "dev.ddgrcf.sidekick"
+    namespace = "dev.ddgrcf.docklet"
     compileSdk {
         version = release(37) {
             minorApiLevel = 1
@@ -52,15 +52,15 @@ android {
             create("officialRelease") {
                 // Only use a complete source. Never mix a CI key with local passwords.
                 val env = mapOf(
-                    "storeFile" to "SIDEKICK_KEYSTORE_PATH",
-                    "storePassword" to "SIDEKICK_KEYSTORE_PASSWORD",
-                    "keyAlias" to "SIDEKICK_KEY_ALIAS",
-                    "keyPassword" to "SIDEKICK_KEY_PASSWORD",
+                    "storeFile" to "DOCKLET_KEYSTORE_PATH",
+                    "storePassword" to "DOCKLET_KEYSTORE_PASSWORD",
+                    "keyAlias" to "DOCKLET_KEY_ALIAS",
+                    "keyPassword" to "DOCKLET_KEY_PASSWORD",
                 ).mapValues { providers.environmentVariable(it.value).orNull }
-                val credentials = providers.environmentVariable("SIDEKICK_SIGNING_PROPS").orNull
+                val credentials = providers.environmentVariable("DOCKLET_SIGNING_PROPS").orNull
                     ?.takeIf { it.isNotBlank() }?.let { rootProject.file(it) }
                     ?: rootProject.file("keystore.properties").takeIf { it.isFile }
-                    ?: File(System.getProperty("user.home"), ".config/sidekick-android/signing.properties")
+                    ?: File(System.getProperty("user.home"), ".config/docklet-android/signing.properties")
                 val props = Properties()
                 if (env.values.any { !it.isNullOrBlank() }) {
                     env.forEach { (key, value) ->
@@ -262,8 +262,8 @@ androidComponents.onVariants { variant ->
 // Only the production build uses an optional native split. Local debug builds stay self-contained.
 if (official) {
     val engineAssets = layout.buildDirectory.dir("generated/engineAssets")
-    val inferenceApk = layout.buildDirectory.file("outputs/engine/sidekick-engine.apk")
-    val videoApk = layout.buildDirectory.file("outputs/engine/sidekick-video.apk")
+    val inferenceApk = layout.buildDirectory.file("outputs/engine/docklet-engine.apk")
+    val videoApk = layout.buildDirectory.file("outputs/engine/docklet-video.apk")
     val sdk = androidComponents.sdkComponents.sdkDirectory
     val signing = android.signingConfigs.getByName("officialRelease")
     val code = android.defaultConfig.versionCode!!

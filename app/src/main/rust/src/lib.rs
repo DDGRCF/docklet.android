@@ -41,14 +41,14 @@ fn buffer<T: Default + Copy>(v: &mut Vec<T>, n: usize) -> &mut [T] {
 }
 
 /// 宿主停止绘制后释放设备。重复调用安全，CPU 后端没有设备需要释放。
-#[jni_mangle("dev.ddgrcf.sidekick.motion.NativeAvatar")]
+#[jni_mangle("dev.ddgrcf.docklet.motion.NativeAvatar")]
 pub fn release<'l>(_: EnvUnowned<'l>, _: JObject<'l>) {
     #[cfg(feature = "vulkan")]
     vulkan::release();
 }
 
 /// 批量接收几何指令，返回包围盒和实际要求的通道。错误返回负数。
-#[jni_mangle("dev.ddgrcf.sidekick.motion.NativeAvatar")]
+#[jni_mangle("dev.ddgrcf.docklet.motion.NativeAvatar")]
 pub fn draw<'l>(
     mut jni: EnvUnowned<'l>,
     _: JObject<'l>,
@@ -146,7 +146,7 @@ pub fn draw<'l>(
 }
 
 /// 逐条骨架链原地更新，输入及输出的单位均为单精度浮点数。
-#[jni_mangle("dev.ddgrcf.sidekick.motion.NativeAvatar")]
+#[jni_mangle("dev.ddgrcf.docklet.motion.NativeAvatar")]
 pub fn solve<'l>(
     mut jni: EnvUnowned<'l>,
     _: JObject<'l>,
@@ -172,7 +172,7 @@ pub fn solve<'l>(
 }
 
 /// 合成圆台。仅从 JVM 读取背景、角色及命令区，画面单独写回。
-#[jni_mangle("dev.ddgrcf.sidekick.motion.NativeAvatar")]
+#[jni_mangle("dev.ddgrcf.docklet.motion.NativeAvatar")]
 pub fn stage<'l>(
     mut jni: EnvUnowned<'l>,
     _: JObject<'l>,

@@ -17,7 +17,7 @@ for (const [mode, source] of [['', manifest], ['light.', manifest.light]]) {
     }
   }
 }
-const temp = fs.mkdtempSync('/tmp/sidekick-icons-');
+const temp = fs.mkdtempSync('/tmp/docklet-icons-');
 try {
   fs.writeFileSync(path.join(temp, 'rules'), rules.join('\n'));
   for (const id of used) {

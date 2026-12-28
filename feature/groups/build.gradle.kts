@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.ddgrcf.sidekick.groups"
+    namespace = "dev.ddgrcf.docklet.groups"
     compileSdk {
         version = release(37) {
             minorApiLevel = 1

@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.ddgrcf.sidekick.core.store"
+    namespace = "dev.ddgrcf.docklet.core.store"
     compileSdk {
         version = release(37) {
             minorApiLevel = 1

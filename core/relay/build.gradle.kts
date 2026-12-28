@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.ddgrcf.sidekick.core.relay"
+    namespace = "dev.ddgrcf.docklet.core.relay"
     compileSdk {
         version = release(37) {
             minorApiLevel = 1

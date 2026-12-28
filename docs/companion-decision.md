@@ -6,8 +6,8 @@
 
 在「设置 → 外观 → 伙伴本地模型」操作。
 
-1. 正式包需下载或导入与主包同版本、同签名的 `sidekick-engine.apk`，按系统提示安装并重开应用。调试包已内置引擎。引擎缺失时仍可安装模型。
-2. 「后台下载」支持 Hugging Face、HF-Mirror 和自定义 HTTPS 直链，WorkManager 支持取消与续传。已有文件可选「本地导入」。应用按 [DecisionRelease.kt](../app/src/main/kotlin/dev/ddgrcf/sidekick/decision/DecisionRelease.kt) 核对文件大小和 SHA-256，校验通过后原子安装。首次加载还需额外的缓存空间。
+1. 正式包需下载或导入与主包同版本、同签名的 `docklet-engine.apk`，按系统提示安装并重开应用。调试包已内置引擎。引擎缺失时仍可安装模型。
+2. 「后台下载」支持 Hugging Face、HF-Mirror 和自定义 HTTPS 直链，WorkManager 支持取消与续传。已有文件可选「本地导入」。应用按 [DecisionRelease.kt](../app/src/main/kotlin/dev/ddgrcf/docklet/decision/DecisionRelease.kt) 核对文件大小和 SHA-256，校验通过后原子安装。首次加载还需额外的缓存空间。
 3. 「本机测速」使用合成消息，统计题面生成和推理耗时，初始化单独计时。打开「根据对话做动作」，为会话设置像素伙伴。「管理详情」可释放内存或删除模型。
 
 ## 输入范围

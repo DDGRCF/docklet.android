@@ -42,7 +42,6 @@
     <string name="group_dismiss">取消</string>
     <string name="group_back">返回</string>
     <string name="group_blank">点已入群成员的头像可编辑形象。新成员也能看到保留的群记录。</string>
-    <string name="group_visible">群内可见</string>
     <string name="group_replying">正在输入…</string>
     <string name="group_typing">%1$s 正在输入…</string>
     <string name="group_followup">接话</string>
@@ -89,10 +88,7 @@
     <string name="group_member_input_limit">任务过长，请缩短正文或减少附件。</string>
     <string name="group_member_linked">已关联</string>
     <string name="group_member_group_count">%1$d 位成员</string>
-    <string name="group_member_link_count">%1$d 个关联会话</string>
-    <string name="group_member_only_chat">仅讨论</string>
     <string name="group_member_linked_stop">已停止群聊接话，原会话中的任务请单独停止。</string>
-    <string name="group_member_image_hint">关联会话仅接收附件的文字摘录和文件信息。</string>
     <string name="group_member_id_default">默认模型</string>
     <string name="group_member_title">称呼、角色与模型</string>
     <string name="group_new_short">新建</string>

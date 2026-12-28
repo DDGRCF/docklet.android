@@ -11,8 +11,8 @@ tools, platform, output, assets, package, code, *aars = sys.argv[1:]
 output = Path(output)
 assets = Path(assets)
 split, digest = {
-    "sidekick-engine.apk": ("config.litert", "engine.sha256"),
-    "sidekick-video.apk": ("config.webrtc", "video.sha256"),
+    "docklet-engine.apk": ("config.litert", "engine.sha256"),
+    "docklet-video.apk": ("config.webrtc", "video.sha256"),
 }[output.name]
 output.parent.mkdir(parents=True, exist_ok=True)
 assets.mkdir(parents=True, exist_ok=True)

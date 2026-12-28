@@ -2,8 +2,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SRC="${ROOT_DIR}/../server/proto/sidekick/v1/remote.proto"
-DST="${ROOT_DIR}/proto/sidekick/v1/remote.proto"
+SRC="${ROOT_DIR}/../server/proto/docklet/v1/remote.proto"
+DST="${ROOT_DIR}/proto/docklet/v1/remote.proto"
 
 if [[ ! -f "${SRC}" ]]; then
   echo "error: source proto not found at ${SRC}" >&2

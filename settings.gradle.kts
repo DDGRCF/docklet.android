@@ -20,7 +20,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "sidekick"
+rootProject.name = "docklet"
 
 include(":core:protocol")
 include(":core:noise")

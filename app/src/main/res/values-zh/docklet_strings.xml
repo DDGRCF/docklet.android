@@ -1120,8 +1120,8 @@
     <string name="docklet_rose">玫瑰</string>
     <string name="docklet_run">运行</string>
     <string name="docklet_run_command">运行命令</string>
-    <string name="docklet_run_sidekick_bridge_enroll_in_the">在电脑终端运行下方命令。扫码后核对电脑名、核对码和指纹，再确认登录。</string>
-    <string name="docklet_run_sidekick_bridge_enroll_on_your">在电脑端运行 ~/.local/bin/docklet setup 后，点击下方按钮扫描二维码完成加密配对</string>
+    <string name="docklet_run_docklet_bridge_enroll_in_the">在电脑终端运行下方命令。扫码后核对电脑名、核对码和指纹，再确认登录。</string>
+    <string name="docklet_run_docklet_bridge_enroll_on_your">在电脑端运行 ~/.local/bin/docklet setup 后，点击下方按钮扫描二维码完成加密配对</string>
     <string name="docklet_running">运行中</string>
     <string name="docklet_running_2">%1$s 运行中</string>
     <string name="docklet_running_3">正在执行</string>
@@ -1406,7 +1406,7 @@
     <string name="docklet_thinking_3">思考中…</string>
     <string name="docklet_thinking_process">思考过程</string>
     <string name="docklet_this_app_subscribes_to_the_topic">本应用自己订阅该主题并渲染通知，请勿在 ntfy 客户端里重复订阅，否则会收到两条。主题名即密码，务必用高熵随机串。</string>
-    <string name="docklet_this_bridge_version_does_not_support">桥版本过旧：不支持 %1$s，请升级 sidekick-bridge</string>
+    <string name="docklet_this_bridge_version_does_not_support">桥版本过旧：不支持 %1$s，请升级 docklet-bridge</string>
     <string name="docklet_this_device">" · 本机"</string>
     <string name="docklet_this_device_is_incompatible_with_the">此设备不兼容该引擎</string>
     <string name="docklet_this_device_is_not_registered">当前设备尚未注册</string>
@@ -1595,7 +1595,7 @@
     <string name="docklet_workspace_files">工作区文件</string>
     <string name="docklet_workspace_write">工作区写入</string>
     <string name="docklet_workstation">工作站</string>
-    <string name="docklet_workstation_is_offline_check_sidekick_bridge">工作站当前离线，请检查电脑端 sidekick-bridge</string>
+    <string name="docklet_workstation_is_offline_check_docklet_bridge">工作站当前离线，请检查电脑端 docklet-bridge</string>
     <string name="docklet_wrap">换行</string>
     <string name="docklet_write">写入</string>
     <string name="docklet_write_file">写入文件</string>

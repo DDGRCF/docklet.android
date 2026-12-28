@@ -42,7 +42,6 @@
     <string name="group_dismiss">Cancel</string>
     <string name="group_back">Back</string>
     <string name="group_blank">Tap a current member’s avatar to edit it. New members can also see retained group history.</string>
-    <string name="group_visible">Visible to everyone</string>
     <string name="group_replying">Typing…</string>
     <string name="group_typing">%1$s is typing…</string>
     <string name="group_followup">Follow-up</string>
@@ -89,10 +88,7 @@
     <string name="group_member_input_limit">Shorten the message or remove attachments.</string>
     <string name="group_member_linked">Linked</string>
     <string name="group_member_group_count">%1$d members</string>
-    <string name="group_member_link_count">%1$d linked sessions</string>
-    <string name="group_member_only_chat">Chat only</string>
     <string name="group_member_linked_stop">Group follow-ups stopped. Stop linked tasks in their own sessions.</string>
-    <string name="group_member_image_hint">Linked sessions receive text excerpts and file details only.</string>
     <string name="group_member_id_default">Default model</string>
     <string name="group_member_title">Name, role and model</string>
     <string name="group_new_short">New</string>

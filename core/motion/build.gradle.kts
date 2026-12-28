@@ -17,7 +17,7 @@ dependencies {
 
 // 仅测试及导出工具直接编译应用的 JVM 适配层和服务声明。
 sourceSets.named("test") {
-    kotlin.srcDir(rootProject.file("app/src/main/kotlin/dev/ddgrcf/sidekick/motion"))
+    kotlin.srcDir(rootProject.file("app/src/main/kotlin/dev/ddgrcf/docklet/motion"))
     resources.srcDir(rootProject.file("app/src/main/resources"))
 }
 
@@ -55,7 +55,7 @@ for ((taskName, entry) in mapOf(
         dependsOn(":buildAvatarHost", "testClasses")
         javaLauncher.set(toolLauncher)
         classpath = toolClasspath
-        mainClass.set("dev.ddgrcf.sidekick.motion.tools.$entry")
+        mainClass.set("dev.ddgrcf.docklet.motion.tools.$entry")
         systemProperty("java.library.path", hostLibrary.absolutePath)
         systemProperty("java.awt.headless", "true")
         when (taskName) {
