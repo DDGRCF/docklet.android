@@ -11,6 +11,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -252,11 +254,8 @@ fun AgentGroups(
                     },
                     actions = {
                         if (!editing && room != null && snapshot?.role_changes_supported == true) {
-                            val title = tr(R.string.group_roles)
-                            TextButton({ openEditor(roles = true) }, enabled = !busy,
-                                modifier = Modifier.semantics { contentDescription = title },
-                                contentPadding = PaddingValues(horizontal = 8.dp)) {
-                                Text(tr(R.string.group_roles_short))
+                            IconButton({ openEditor(roles = true) }, enabled = !busy) {
+                                Icon(Icons.Outlined.Badge, tr(R.string.group_roles), Modifier.size(22.dp))
                             }
                         }
                         if (!editing && snapshot != null) {
@@ -270,10 +269,10 @@ fun AgentGroups(
                             } else {
                                 val canEdit = !busy && room.run_id.isEmpty()
                                 if (snapshot?.profiles_supported == true) IconButton({ openEditor(invite = true) }, enabled = canEdit) {
-                                    Icon(Icons.Rounded.PersonAdd, tr(R.string.group_invite_existing))
+                                    Icon(Icons.Outlined.PersonAdd, tr(R.string.group_invite_existing), Modifier.size(22.dp))
                                 }
                                 IconButton({ openEditor() }, enabled = canEdit) {
-                                    Icon(Icons.Rounded.Tune, tr(R.string.group_edit))
+                                    Icon(Icons.Rounded.Tune, tr(R.string.group_edit), Modifier.size(22.dp))
                                 }
                             }
                         }

@@ -133,14 +133,14 @@ class GroupConversationUiTest {
 
     @Test fun customRoleAndCancelStayLocalAndClearOnlyChangesOneMember() {
         show(active = "running-question")
-        ui.onNodeWithText("分工").performClick()
+        ui.onNodeWithContentDescription("分配角色").performClick()
         ui.onNodeWithContentDescription("给小派分配角色").performClick()
         ui.onNodeWithText("自定义职责").performClick()
         ui.onNode(hasSetTextAction()).performTextInput("只核对账单")
         ui.onNodeWithText("取消").performClick()
         ui.mainClock.advanceTimeBy(500)
         assertTrue(sent.isEmpty())
-        ui.onNodeWithText("分工").performClick()
+        ui.onNodeWithContentDescription("分配角色").performClick()
         ui.onNodeWithText("只核对账单").assertDoesNotExist()
         ui.onNodeWithContentDescription("给Codex分配角色").performClick()
         ui.onNodeWithText("清除角色").performClick()
