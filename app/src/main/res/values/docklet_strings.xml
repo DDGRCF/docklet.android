@@ -1655,4 +1655,7 @@
     <string name="pair_link_detail">Computer: %1$s\nCode: %2$s\nFingerprint: %3$s\n\nCheck these details against your own terminal.</string>
     <string name="pair_link_action">Pair</string>
     <string name="pair_demo_recognized">Recognized %1$s. Pairing is disabled in demo mode.</string>
+    <string name="docklet_login_e2e_badge">E2E encrypted</string>
+    <string name="docklet_login_headline">Your workstation,\nalways in reach.</string>
+    <string name="docklet_login_subtitle">Chat with your workstation AI agents, approve actions, and view live screens from your phone.</string>
 </resources>

@@ -7,8 +7,12 @@ import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,11 +20,13 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -29,13 +35,13 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -50,7 +56,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -59,6 +70,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.ddgrcf.docklet.ui.theme.DockletThemeExtras
 import dev.ddgrcf.docklet.vm.AuthNavEvent
@@ -114,112 +126,301 @@ fun LoginContent(
     onDemoPreviewClick: (() -> Unit)? = null,
 ) {
     val official = dev.ddgrcf.docklet.BuildConfig.OFFICIAL
-    Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
-        Column(
+    val colors = MaterialTheme.colorScheme
+    val extras = DockletThemeExtras.colors
+    val haloTint = colors.primary.copy(alpha = if (extras.isDark) 0.22f else 0.14f)
+    val dotTint = colors.primary.copy(alpha = if (extras.isDark) 0.16f else 0.11f)
+    val relayHost = remember(relayUrl) {
+        relayUrl.trim().removePrefix("https://").removePrefix("http://").trimEnd('/')
+    }
+    val ctaContainer = if (extras.isDark) Color(0xFFF3F4F8) else Color(0xFF171923)
+    val ctaContent = if (extras.isDark) Color(0xFF12141C) else Color.White
+
+    Scaffold(containerColor = colors.background) { padding ->
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(haloTint, Color.Transparent),
+                        center = Offset(520f, 160f),
+                        radius = 860f,
+                    ),
+                )
                 .padding(padding)
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 32.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.Start,
+                .imePadding(),
         ) {
-            OmsMark(Modifier.size(48.dp))
-            Spacer(Modifier.height(14.dp))
-            Text(
-                text = androidx.compose.ui.res.stringResource(dev.ddgrcf.docklet.R.string.app_name),
-                style = MaterialTheme.typography.headlineMedium,
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = if (official) tr(R.string.docklet_sign_in_to_connect_to_your) else tr(R.string.docklet_enter_a_one_time_connection_code),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            Spacer(Modifier.height(28.dp))
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(0.5.dp, DockletThemeExtras.colors.hairline),
-                modifier = Modifier.fillMaxWidth(),
+            val minViewportHeight = maxHeight
+            // 顶部极淡渐变点阵，营造画报空间纵深感
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(minViewportHeight * 0.48f),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Language,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = tr(R.string.docklet_relay_server),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = relayUrl,
-                            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                val step = 18.dp.toPx()
+                val radius = 1.dp.toPx()
+                val cols = (size.width / step).toInt()
+                val rows = (size.height / step).toInt()
+                for (r in 0..rows) {
+                    val fade = (1f - r.toFloat() / rows.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    val alpha = dotTint.alpha * fade * fade
+                    if (alpha <= 0.004f) continue
+                    val c = dotTint.copy(alpha = alpha)
+                    val y = r * step + step * 0.5f
+                    for (col in 0..cols) {
+                        drawCircle(color = c, radius = radius, center = Offset(col * step + step * 0.5f, y))
                     }
                 }
             }
-            var code by remember { mutableStateOf("") }
-            if (!official) {
-                Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = code,
-                    onValueChange = { code = it.trim().take(32) },
-                    singleLine = true,
-                    label = { Text(tr(R.string.docklet_one_time_connection_code)) },
-                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(
-                        onDone = {
-                            if (!loading && code.isNotEmpty()) onConnect(code)
-                        },
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            Spacer(Modifier.height(16.dp))
-            Button(
-                onClick = { onConnect(code) },
-                enabled = !loading && (official || code.isNotEmpty()),
-                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp),
-                shape = RoundedCornerShape(12.dp),
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .heightIn(min = minViewportHeight)
+                    .padding(horizontal = 26.dp, vertical = 24.dp),
+                horizontalAlignment = Alignment.Start,
             ) {
-                Text(if (loading) tr(R.string.docklet_connecting_2) else if (official) tr(R.string.docklet_sign_in_with_github) else tr(R.string.docklet_connect_to_workstation))
-            }
-            if (onDemoPreviewClick != null) {
-                Spacer(Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = onDemoPreviewClick,
-                    shape = RoundedCornerShape(12.dp),
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp),
+                        .weight(1f)
+                        .heightIn(min = if (official) 250.dp else 180.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Text(tr(R.string.docklet_offline_preview))
+                    LoginEditorialStage(compact = !official)
+                }
+
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = androidx.compose.ui.res.stringResource(dev.ddgrcf.docklet.R.string.app_name).uppercase(),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.6.sp,
+                    ),
+                    color = colors.primary,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = tr(R.string.docklet_login_headline),
+                    style = MaterialTheme.typography.headlineLarge.copy(
+                        fontSize = 30.sp,
+                        lineHeight = 36.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.6).sp,
+                    ),
+                    color = colors.onBackground,
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = if (official) tr(R.string.docklet_login_subtitle) else tr(R.string.docklet_enter_a_one_time_connection_code),
+                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 21.sp),
+                    color = colors.onSurfaceVariant,
+                )
+
+                Spacer(Modifier.height(26.dp))
+
+                var code by remember { mutableStateOf("") }
+                if (!official) {
+                    OutlinedTextField(
+                        value = code,
+                        onValueChange = { code = it.trim().take(32) },
+                        singleLine = true,
+                        label = { Text(tr(R.string.docklet_one_time_connection_code)) },
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(
+                            onDone = {
+                                if (!loading && code.isNotEmpty()) onConnect(code)
+                            },
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(12.dp))
+                }
+
+                Button(
+                    onClick = { onConnect(code) },
+                    enabled = !loading && (official || code.isNotEmpty()),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 52.dp),
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ctaContainer,
+                        contentColor = ctaContent,
+                        disabledContainerColor = ctaContainer.copy(alpha = 0.38f),
+                        disabledContentColor = ctaContent.copy(alpha = 0.72f),
+                    ),
+                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp, pressedElevation = 0.dp),
+                ) {
+                    if (loading) {
+                        CircularProgressIndicator(
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp),
+                            color = ctaContent,
+                        )
+                    } else {
+                        Text(
+                            text = if (official) tr(R.string.docklet_sign_in_with_github) else tr(R.string.docklet_connect_to_workstation),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        )
+                    }
+                }
+
+                if (!error.isNullOrBlank()) {
+                    Spacer(Modifier.height(14.dp))
+                    ErrorBanner(error)
+                }
+
+                if (onDemoPreviewClick != null || relayHost.isNotBlank()) {
+                    Spacer(Modifier.height(14.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        if (onDemoPreviewClick != null) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(onClick = onDemoPreviewClick)
+                                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = tr(R.string.docklet_offline_preview),
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    color = colors.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                    contentDescription = null,
+                                    tint = colors.primary,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        } else {
+                            Spacer(Modifier.size(1.dp))
+                        }
+                        if (relayHost.isNotBlank()) {
+                            Text(
+                                text = relayHost,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                color = colors.onSurfaceVariant.copy(alpha = 0.72f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(start = 12.dp),
+                            )
+                        }
+                    }
                 }
             }
-            if (!error.isNullOrBlank()) {
-                Spacer(Modifier.height(14.dp))
-                ErrorBanner(error)
+        }
+    }
+}
+
+@Composable
+private fun LoginEditorialStage(compact: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    val extras = DockletThemeExtras.colors
+    val cardW = if (compact) 186.dp else 224.dp
+    val cardH = if (compact) 116.dp else 140.dp
+    val badgeSize = if (compact) 96.dp else 118.dp
+    val barTint = if (extras.isDark) colors.onSurface.copy(alpha = 0.11f) else Color(0xFFE7E6DF)
+    val accentBarTint = colors.primary.copy(alpha = if (extras.isDark) 0.28f else 0.18f)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(if (compact) 170.dp else 220.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        // 底层轻微倾斜的抽象工作站终端卡
+        Surface(
+            modifier = Modifier
+                .offset(x = (-24).dp, y = (-20).dp)
+                .rotate(-5f)
+                .size(cardW, cardH),
+            shape = RoundedCornerShape(18.dp),
+            color = if (extras.isDark) colors.surfaceContainerLow.copy(alpha = 0.85f) else colors.surface.copy(alpha = 0.76f),
+            border = BorderStroke(0.75.dp, colors.primary.copy(alpha = if (extras.isDark) 0.22f else 0.14f)),
+            shadowElevation = if (extras.isDark) 0.dp else 4.dp,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    repeat(3) {
+                        Box(
+                            Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(colors.onSurfaceVariant.copy(alpha = 0.22f)),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(2.dp))
+                Box(Modifier.fillMaxWidth(0.72f).height(6.dp).clip(RoundedCornerShape(3.dp)).background(accentBarTint))
+                Box(Modifier.fillMaxWidth(0.92f).height(6.dp).clip(RoundedCornerShape(3.dp)).background(barTint))
+                Box(Modifier.fillMaxWidth(0.56f).height(6.dp).clip(RoundedCornerShape(3.dp)).background(barTint))
+                Box(Modifier.fillMaxWidth(0.80f).height(6.dp).clip(RoundedCornerShape(3.dp)).background(barTint))
+            }
+        }
+
+        // 前景景深大徽章 + 右上角轻角标
+        Box(
+            modifier = Modifier.offset(x = 24.dp, y = 20.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Surface(
+                modifier = Modifier.size(badgeSize),
+                shape = RoundedCornerShape(if (compact) 26.dp else 30.dp),
+                color = if (extras.isDark) colors.surfaceContainerHigh else colors.surface,
+                border = BorderStroke(0.75.dp, colors.primary.copy(alpha = if (extras.isDark) 0.28f else 0.14f)),
+                shadowElevation = if (extras.isDark) 4.dp else 10.dp,
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxSize().padding(if (compact) 11.dp else 13.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    OmsMark(Modifier.fillMaxSize())
+                }
+            }
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 18.dp, y = (-10).dp),
+                shape = RoundedCornerShape(50),
+                color = if (extras.isDark) colors.surfaceContainerHighest else colors.surface,
+                border = BorderStroke(0.75.dp, extras.hairline),
+                shadowElevation = if (extras.isDark) 2.dp else 4.dp,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(extras.runningDot),
+                    )
+                    Text(
+                        text = tr(R.string.docklet_login_e2e_badge),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = extras.runningDot,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }

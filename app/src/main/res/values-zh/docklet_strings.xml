@@ -1622,4 +1622,7 @@
     <string name="pair_link_detail">电脑：%1$s\n核对码：%2$s\n指纹：%3$s\n\n请确认以上信息与自己电脑上的终端一致。</string>
     <string name="pair_link_action">确认配对</string>
     <string name="pair_demo_recognized">已识别电脑 %1$s。演示模式不会发起配对。</string>
+    <string name="docklet_login_e2e_badge">E2E 加密</string>
+    <string name="docklet_login_headline">你的工作站，\n随身在线。</string>
+    <string name="docklet_login_subtitle">随时在手机上与电脑里的 AI Agent 对话、审批改动并查看实时画面。</string>
 </resources>
