@@ -1,7 +1,26 @@
 package dev.ddgrcf.sidekick.groups
 
+import dev.ddgrcf.sidekick.proto.v1.AgentGroupSession
+import java.util.Locale
+
+data class GroupFileSuggestion(
+    val relPath: String,
+    val sizeBytes: Long = 0L,
+)
+
+internal sealed interface GroupExtraMention {
+    val stableKey: String
+    data class File(val file: GroupFileSuggestion) : GroupExtraMention {
+        override val stableKey: String get() = "file:${file.relPath}"
+    }
+    data class ExternalAgent(val session: AgentGroupSession) : GroupExtraMention {
+        override val stableKey: String get() = "ext:${session.session_id}"
+    }
+}
+
 private val mention = Regex("""[@＠]([a-zA-Z0-9_-]*)""")
 private val domain = Regex("""[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+""")
+private val filePathAfterAt = Regex("""[^\s]*[/][^\s]*|[^\s]+\.[A-Za-z0-9]{1,12}(?=[\s,;:)）\]】。，！？]|$)""")
 
 internal data class MentionRange(val start: Int, val end: Int, val tool: String)
 
@@ -13,6 +32,10 @@ internal fun mentionRanges(text: String, aliases: Map<String, String>): List<Men
         // 中英文标点、中文正文、相邻点名都能直接接 @，跳过邮箱的本地部分。
         if (at != next && text[at] == '@' && domain.matchesAt(text, at + 1) &&
             text[at - 1].let { c -> c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c in "_%+-" }) {
+            return@forEach
+        }
+        // 文件路径引用（如 @src/App.kt 或 @README.md）不当作群成员点名，避免定向发送误报。
+        if (filePathAfterAt.matchesAt(text, at + 1)) {
             return@forEach
         }
         val alias = aliases.keys.filter { name ->
@@ -42,4 +65,76 @@ internal fun mentionQuery(text: String, cursor: Int, names: List<String>): IntRa
     val query = text.substring(start + 1, cursor)
     if (query.isNotEmpty() && names.any { it.equals(query, true) }) return null
     return (start until cursor).takeIf { names.any { it.startsWith(query, ignoreCase = true) } }
+}
+
+/** 用于群聊中模糊匹配工作区文件与群外在线 Agent（允许路径分隔符与扩展名）。 */
+internal fun groupMentionFragment(text: String, cursor: Int): IntRange? {
+    if (cursor !in 1..text.length) return null
+    val start = text.lastIndexOfAny(charArrayOf('@', '＠'), cursor - 1)
+    if (start < 0 || cursor - start > 80) return null
+    if (start > 0 && text[start] == '@' &&
+        text[start - 1].let { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in "_%+-" }) return null
+    val query = text.substring(start + 1, cursor)
+    if (query.any { it.isWhitespace() }) return null
+    return start until cursor
+}
+
+private fun groupFuzzyScore(primary: String, secondary: String, needle: String): Int {
+    val p = primary.lowercase(Locale.ROOT)
+    val s = secondary.lowercase(Locale.ROOT)
+    return when {
+        p.startsWith(needle) -> 0
+        p.contains(needle) -> 1
+        s.startsWith(needle) -> 2
+        s.contains(needle) -> 3
+        groupIsSubseq(p, needle) || groupIsSubseq(s, needle) -> 4
+        else -> -1
+    }
+}
+
+private fun groupIsSubseq(haystack: String, needle: String): Boolean {
+    if (needle.isEmpty()) return true
+    var j = 0
+    for (i in haystack.indices) {
+        if (haystack[i] == needle[j]) {
+            j++
+            if (j == needle.length) return true
+        }
+    }
+    return false
+}
+
+/** 群聊扩展候选排序：工作区文件优先于群外在线 Agent；同一组内按模糊匹配相关度排序。 */
+internal fun rankGroupExtraMentions(
+    query: String,
+    files: List<GroupFileSuggestion>,
+    externalSessions: List<AgentGroupSession>,
+    excludedSessionIds: Set<String> = emptySet(),
+): List<GroupExtraMention> {
+    val liveExternal = externalSessions.filter { it.session_id.isNotBlank() && it.session_id !in excludedSessionIds }
+    val needle = query.trim().lowercase(Locale.ROOT)
+    if (needle.isEmpty()) {
+        val fileItems = files.take(6).map { GroupExtraMention.File(it) }
+        val extItems = liveExternal.take(3).map { GroupExtraMention.ExternalAgent(it) }
+        return fileItems + extItems
+    }
+    data class Scored(val tier: Int, val score: Int, val length: Int, val key: String, val item: GroupExtraMention)
+    val hits = ArrayList<Scored>(files.size + liveExternal.size)
+    for (file in files) {
+        val base = file.relPath.substringAfterLast('/')
+        val score = groupFuzzyScore(base, file.relPath, needle)
+        if (score >= 0) {
+            hits.add(Scored(0, score, file.relPath.length, file.relPath.lowercase(Locale.ROOT), GroupExtraMention.File(file)))
+        }
+    }
+    for (session in liveExternal) {
+        val title = session.title.ifBlank { agentName(session.tool) }
+        val secondary = listOf(session.tool, session.cwd.substringAfterLast('/')).filter { it.isNotBlank() }.joinToString(" ")
+        val score = groupFuzzyScore(title, secondary, needle)
+        if (score >= 0) {
+            hits.add(Scored(1, score, title.length, title.lowercase(Locale.ROOT), GroupExtraMention.ExternalAgent(session)))
+        }
+    }
+    hits.sortWith(compareBy<Scored>({ it.tier }, { it.score }, { it.length }, { it.key }))
+    return hits.map { it.item }
 }

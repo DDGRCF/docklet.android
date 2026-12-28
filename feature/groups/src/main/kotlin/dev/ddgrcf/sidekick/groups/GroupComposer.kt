@@ -1,16 +1,21 @@
 package dev.ddgrcf.sidekick.groups
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AlternateEmail
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,6 +29,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource as tr
 import androidx.compose.ui.semantics.Role
@@ -37,8 +43,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.ddgrcf.sidekick.proto.v1.AgentGroup
 import dev.ddgrcf.sidekick.proto.v1.AgentGroupRequest
+import dev.ddgrcf.sidekick.proto.v1.AgentGroupSession
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
 import java.util.UUID
@@ -61,6 +70,7 @@ typealias GroupComposerRows = @Composable (
 internal class GroupDraft {
     val input = mutableStateOf(TextFieldValue())
     val speakers = mutableStateOf(emptySet<String>())
+    val references = mutableStateOf(emptyList<String>())
     val discussion = mutableStateOf(true)
     private var uploadJob by mutableStateOf<Job?>(null)
     val uploading get() = uploadJob != null
@@ -138,6 +148,7 @@ internal class GroupDraft {
         previous = null
         input.value = TextFieldValue()
         speakers.value = emptySet()
+        references.value = emptyList()
     }
 }
 
@@ -152,6 +163,9 @@ internal fun GroupComposer(
     state: GroupDraft,
     listenersSupported: Boolean,
     interjectionsSupported: Boolean,
+    sessions: List<AgentGroupSession> = emptyList(),
+    searchFiles: (suspend (cwd: String, query: String) -> List<GroupFileSuggestion>)? = null,
+    agentReferencesSupported: Boolean = false,
     mentionTarget: Pair<Long, String>? = null,
     onFocus: () -> Unit = {},
     send: (AgentGroupRequest, () -> Unit) -> Unit,
@@ -159,6 +173,7 @@ internal fun GroupComposer(
     var draft by state.input
     val text = draft.text
     var selected by state.speakers
+    var references by state.references
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val requester = remember { FocusRequester() }
@@ -176,12 +191,55 @@ internal fun GroupComposer(
     val candidates = room.members + aliases.keys
     val fragment = if (focused && draft.selection.collapsed) mentionQuery(text, draft.selection.end, candidates) else null
     val query = fragment?.let { text.substring(it.first + 1, it.last + 1) }
+    val extraFragment = if (focused && draft.selection.collapsed) groupMentionFragment(text, draft.selection.end) else null
+    val extraQuery = extraFragment?.let { text.substring(it.first + 1, it.last + 1) }
+    val linkedSessionIds = remember(room.profiles) {
+        room.profiles.mapNotNull { it.session_id.takeIf(String::isNotBlank) }.toSet()
+    }
+    val groupCwd = remember(room.profiles, sessions) {
+        room.profiles.mapNotNull { it.sessionIn(sessions)?.cwd?.takeIf(String::isNotBlank) }.firstOrNull()
+            ?: sessions.firstOrNull { it.cwd.isNotBlank() }?.cwd
+    }
+    val externalSessions = remember(sessions, linkedSessionIds, agentReferencesSupported) {
+        if (!agentReferencesSupported) emptyList()
+        else sessions.filter { it.session_id.isNotBlank() && it.session_id !in linkedSessionIds }
+    }
+    var fileMatches by remember(room.id) { mutableStateOf<List<GroupFileSuggestion>>(emptyList()) }
+    LaunchedEffect(extraQuery, groupCwd, searchFiles) {
+        val q = extraQuery
+        val cwd = groupCwd
+        if (q == null || cwd.isNullOrBlank() || searchFiles == null) {
+            fileMatches = emptyList()
+            return@LaunchedEffect
+        }
+        delay(140)
+        fileMatches = try {
+            searchFiles(cwd, q)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+    val extraCandidates = remember(extraQuery, fileMatches, externalSessions, references) {
+        if (extraQuery == null) emptyList()
+        else rankGroupExtraMentions(
+            query = extraQuery,
+            files = fileMatches,
+            externalSessions = if (references.size < 3) externalSessions else emptyList(),
+            excludedSessionIds = references.toSet(),
+        )
+    }
+    val activeReferences = remember(references, externalSessions) {
+        val byId = externalSessions.associateBy { it.session_id }
+        references.mapNotNull { byId[it] }
+    }
     // 全群可见时，没在通讯录里的口头称呼也原样送达。定向发送或成员已离群时仍防止误发。
     val targets = groupTargets(text, selected, room.members, aliases, allowUnknown = listenersSupported && discuss)
     val openDiscussion = listenersSupported && discuss
     val keys = media?.draftKeys.orEmpty()
     val working = room.run_id.isNotBlank()
-    val expanded = focused || text.isNotEmpty() || keys.isNotEmpty() || selected.isNotEmpty()
+    val expanded = focused || text.isNotEmpty() || keys.isNotEmpty() || selected.isNotEmpty() || activeReferences.isNotEmpty()
     val palette = MaterialTheme.colorScheme
     val border by animateColorAsState(
         if (focused) palette.secondary.copy(alpha = .55f) else palette.outlineVariant,
@@ -208,7 +266,8 @@ internal fun GroupComposer(
                     send(AgentGroupRequest(action = "send", group_id = room.id, text = text.trim(),
                         continue_run_id = room.run_id,
                         display_names = if (listenersSupported) room.displayNames(avatars) else emptyList(),
-                        mentions = targets.orEmpty(), request_id = requestId, revision = room.revision, brief = !discuss)) {
+                        mentions = targets.orEmpty(), request_id = requestId, revision = room.revision, brief = !discuss,
+                        reference_session_ids = activeReferences.map { it.session_id })) {
                         avatars.sent(room, listeners, text)
                         focus.clearFocus(force = true)
                         keyboard?.hide()
@@ -230,6 +289,126 @@ internal fun GroupComposer(
                 Text(groupLabel(room.stage),
                     maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium,
                     color = palette.onSurfaceVariant)
+            }
+        }
+        AnimatedVisibility(visible = extraQuery != null && extraCandidates.isNotEmpty()) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                shape = RoundedCornerShape(14.dp),
+                color = palette.surface,
+                border = BorderStroke(0.5.dp, palette.outlineVariant),
+            ) {
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 160.dp)) {
+                    itemsIndexed(extraCandidates, key = { _, item -> item.stableKey }) { idx, item ->
+                        when (item) {
+                            is GroupExtraMention.File -> {
+                                val file = item.file
+                                val name = file.relPath.substringAfterLast('/')
+                                val parent = file.relPath.substringBeforeLast('/', "")
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 44.dp)
+                                        .clickable {
+                                            val r = extraFragment
+                                            val next = if (r != null) {
+                                                val inserted = "@${file.relPath} "
+                                                TextFieldValue(
+                                                    text.replaceRange(r, inserted),
+                                                    TextRange(r.first + inserted.length),
+                                                )
+                                            } else {
+                                                val inserted = "$text@${file.relPath} "
+                                                TextFieldValue(inserted, TextRange(inserted.length))
+                                            }
+                                            draft = next
+                                            requester.requestFocus()
+                                            keyboard?.show()
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Description, null, Modifier.size(17.dp), tint = palette.secondary)
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                        Text(name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        if (parent.isNotBlank()) {
+                                            Text(parent, style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                                color = palette.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                            }
+                            is GroupExtraMention.ExternalAgent -> {
+                                val sess = item.session
+                                val title = sess.title.ifBlank { agentName(sess.tool) }
+                                val leaf = sess.cwd.substringAfterLast('/').takeIf { it.isNotBlank() }
+                                val meta = listOfNotNull(agentName(sess.tool), leaf).joinToString(" · ")
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 44.dp)
+                                        .clickable {
+                                            val r = extraFragment
+                                            if (r != null) {
+                                                draft = TextFieldValue(text.removeRange(r), TextRange(r.first))
+                                            }
+                                            if (sess.session_id !in references && references.size < 3) {
+                                                references = references + sess.session_id
+                                            }
+                                            requester.requestFocus()
+                                            keyboard?.show()
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    avatars.SessionPortrait(sess, 22.dp)
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                        Text(title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        if (meta.isNotBlank()) {
+                                            Text(meta, style = MaterialTheme.typography.labelSmall,
+                                                color = palette.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (idx < extraCandidates.lastIndex) {
+                            HorizontalDivider(Modifier.padding(start = 38.dp), thickness = 0.5.dp, color = palette.outlineVariant)
+                        }
+                    }
+                }
+            }
+        }
+        if (activeReferences.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                for (sess in activeReferences) key(sess.session_id) {
+                    val label = sess.title.ifBlank { agentName(sess.tool) }
+                    Surface(
+                        onClick = { references = references.filterNot { it == sess.session_id } },
+                        enabled = !busy,
+                        shape = RoundedCornerShape(50),
+                        color = palette.secondaryContainer.copy(alpha = 0.7f),
+                        contentColor = palette.onSecondaryContainer,
+                        border = BorderStroke(0.5.dp, palette.secondary.copy(alpha = 0.28f)),
+                    ) {
+                        Row(
+                            Modifier.heightIn(min = 32.dp).padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            avatars.SessionPortrait(sess, 18.dp)
+                            Text("@$label", Modifier.widthIn(max = 130.dp),
+                                style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Icon(Icons.Rounded.Close, null, Modifier.size(14.dp))
+                        }
+                    }
+                }
             }
         }
         Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp),

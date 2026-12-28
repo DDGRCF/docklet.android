@@ -191,7 +191,9 @@ fun BridgeScreen(
                     fetchItem = { part, progress -> vm.fetchGroupMedia(bridgeId, part, progress) },
                 )
             }
-        }, openSession = { session ->
+        }, searchFiles = { cwd, query ->
+            vm.listGroupFiles(bridgeId, cwd, query)
+        }, agentReferencesSupported = vm.supportsAgentReferences(bridgeId), openSession = { session ->
             onOpenSession(session.session_id, session.tool, session.title.ifBlank { session.tool },
                 session.conversation_id, vm.isStructured(session.tool))
         }) { groupsOpen = false }

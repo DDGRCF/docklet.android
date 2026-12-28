@@ -270,6 +270,7 @@ fun SessionScreen(
     val slashCommands by vm.slashCommands.collectAsStateWithLifecycle()
     val availableTools by vm.availableTools.collectAsStateWithLifecycle()
     val otherSessions by vm.otherSessions.collectAsStateWithLifecycle()
+    val pendingAgentReferences by vm.pendingAgentReferences.collectAsStateWithLifecycle()
     val handoverBusy by vm.handoverBusy.collectAsStateWithLifecycle()
     val btwState by vm.btwState.collectAsStateWithLifecycle()
     val syncingHistory by vm.syncingHistory.collectAsStateWithLifecycle()
@@ -479,6 +480,10 @@ fun SessionScreen(
             slashCommands = slashCommands,
             availableTools = availableTools,
             otherSessions = otherSessions,
+            supportsAgentReferences = vm.supportsAgentReferences(),
+            pendingAgentReferences = pendingAgentReferences,
+            onAddAgentReference = vm::addAgentReference,
+            onRemoveAgentReference = vm::removeAgentReference,
             handoverBusy = handoverBusy,
             toast = toast,
             onClearToast = vm::clearToast,
@@ -694,6 +699,10 @@ fun SessionContent(
     slashCommands: List<SlashCommandSuggestion> = remember(tool) { coreBuiltinSlashCommands(tool) },
     availableTools: List<ToolInfo> = emptyList(),
     otherSessions: List<SessionEntity> = emptyList(),
+    supportsAgentReferences: Boolean = false,
+    pendingAgentReferences: List<SessionEntity> = emptyList(),
+    onAddAgentReference: (String) -> Unit = {},
+    onRemoveAgentReference: (String) -> Unit = {},
     handoverBusy: Boolean = false,
     onSendKeys: (List<Key>) -> Unit = { keys -> keys.forEach(onSendKey) },
     onSelectDialogOption: (Int) -> Unit = { idx ->
@@ -1258,6 +1267,10 @@ fun SessionContent(
                 pendingAttachments = pendingAttachments,
                 quotedMessage = quotedMessage,
                 fileSuggestions = fileSuggestions,
+                agentSuggestions = if (supportsAgentReferences) otherSessions else emptyList(),
+                pendingAgentReferences = pendingAgentReferences,
+                onAddAgentReference = onAddAgentReference,
+                onRemoveAgentReference = onRemoveAgentReference,
                 isRpcSession = isRpcSession,
                 slashCommands = remember(isRpcSession, slashCommands) {
                     if (isRpcSession) rpcSlashCommands(slashCommands) else slashCommands

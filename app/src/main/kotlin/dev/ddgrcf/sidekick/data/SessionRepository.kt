@@ -668,6 +668,7 @@ class SessionRepository @Inject constructor(
     }
 
     fun supportsDelivery(bridgeId: String) = bridgeCapsCache[bridgeId]?.contains("input_delivery_v1") == true
+    fun supportsAgentReferences(bridgeId: String) = bridgeCapsCache[bridgeId]?.contains("agent_reference_v1") == true
 
     internal fun supportsDesktopSessions(id: String) =
         bridgeCapsCache[id]?.contains("desktop_sessions_v1") == true
@@ -698,14 +699,31 @@ class SessionRepository @Inject constructor(
         }.agent_group_resp ?: error("missing agent_group_resp")
     }
 
-    suspend fun sendInput(bridgeId: String, sid: String, text: String, submit: Boolean, optId: String? = null, delivery: String = "") {
+    suspend fun sendInput(
+        bridgeId: String,
+        sid: String,
+        text: String,
+        submit: Boolean,
+        optId: String? = null,
+        delivery: String = "",
+        referenceSessionIds: List<String> = emptyList(),
+    ) {
         var requestId: Long? = null
         val start = System.nanoTime()
         try {
             socketManager.request(bridgeId) { id ->
                 requestId = id
-                if (submit) ChatTrace.i("input.request", "sid=$sid optId=$optId req=$id chars=${text.length}")
-                Frame(id = id, input = InputRequest(session_id = sid, text = text, submit = submit, delivery = delivery))
+                if (submit) ChatTrace.i("input.request", "sid=$sid optId=$optId req=$id chars=${text.length} refs=${referenceSessionIds.size}")
+                Frame(
+                    id = id,
+                    input = InputRequest(
+                        session_id = sid,
+                        text = text,
+                        submit = submit,
+                        delivery = delivery,
+                        reference_session_ids = referenceSessionIds,
+                    ),
+                )
             }
             if (submit) ChatTrace.i("input.ack", "sid=$sid req=$requestId elapsedMs=${(System.nanoTime() - start) / 1_000_000}")
         } catch (e: Exception) {

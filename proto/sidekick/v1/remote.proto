@@ -156,6 +156,7 @@ message AgentGroupRequest {
   repeated AgentGroupName display_names = 14; // Send only. Fallback for members without a group nickname.
   string continue_run_id = 15; // On send/roles, allow progress in this discussion only.
   repeated AgentGroupRoleChange role_changes = 16; // Atomic, role-only updates for existing members.
+  repeated string reference_session_ids = 17; // Lightweight read-only references to other live sessions.
 }
 
 message AgentGroupPost {
@@ -786,6 +787,8 @@ message InputRequest {
   bool submit = 3;
   // Native RPC only. Empty preserves legacy behavior. "steer" requests native steering, "queue" waits for turn end.
   string delivery = 4;
+  // Lightweight read-only references to other live sessions on this workstation (no conversation context).
+  repeated string reference_session_ids = 5;
 }
 
 // Allow-listed special keys; arbitrary key names are never accepted.

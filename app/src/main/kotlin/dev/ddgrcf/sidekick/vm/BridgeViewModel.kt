@@ -73,6 +73,13 @@ class BridgeViewModel @Inject constructor(
     internal suspend fun agentGroup(id: String, request: AgentGroupRequest) =
         repo.agentGroup(id, request)
 
+    internal suspend fun listGroupFiles(id: String, cwd: String, query: String) =
+        repo.listFiles(id, sid = "", query = query.trim(), limit = 30, cwd = cwd)
+            .map { dev.ddgrcf.sidekick.groups.GroupFileSuggestion(it.rel_path, it.size_bytes) }
+
+    internal fun supportsAgentReferences(id: String): Boolean =
+        repo.supportsAgentReferences(id)
+
     internal suspend fun uploadGroupMedia(
         id: String, room: String, item: PendingAttachment, receipt: GroupUploadReceipt, progress: (Int) -> Unit,
     ) = repo.uploadGroupMedia(id, room, item.kind.name, item.mimeType, item.name, item.uri, receipt, progress)

@@ -1,7 +1,9 @@
 package dev.ddgrcf.sidekick.groups
 
+import dev.ddgrcf.sidekick.proto.v1.AgentGroupSession
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GroupTargetsTest {
@@ -42,5 +44,27 @@ class GroupTargetsTest {
         assertNull(mentionQuery("a@c", 3, names))
         assertNull(mentionQuery("a@codex.dev", 2, names))
         assertNull(mentionQuery("@codex", 3, names))
+    }
+
+    @Test fun fileReferencesAreNotMisreadAsUnknownMembers() {
+        assertEquals(emptyList<String>(), groupTargets("请看 @src/main/App.kt 和 @README.md", emptySet(), members))
+        assertEquals(listOf("pi"), groupTargets("请@Pi看看 @src/ui/GroupChat.kt", emptySet(), members))
+        assertEquals(listOf("pi"), groupTargets("交给 @pi.", emptySet(), members))
+    }
+
+    @Test fun extraMentionsRankFilesBeforeExternalOnlineAgents() {
+        val files = listOf(
+            GroupFileSuggestion("src/ui/ChatComposer.kt", 1200L),
+            GroupFileSuggestion("README.md", 400L),
+        )
+        val external = listOf(
+            AgentGroupSession(tool = "codex", session_id = "ext-1", title = "Chat Debug", cwd = "/repo/app"),
+            AgentGroupSession(tool = "claude", session_id = "ext-2", title = "Docs", cwd = "/repo/docs"),
+        )
+        val ranked = rankGroupExtraMentions("chat", files, external, excludedSessionIds = setOf("ext-2"))
+        assertEquals(2, ranked.size)
+        assertTrue(ranked[0] is GroupExtraMention.File)
+        assertTrue(ranked[1] is GroupExtraMention.ExternalAgent)
+        assertEquals("ext-1", (ranked[1] as GroupExtraMention.ExternalAgent).session.session_id)
     }
 }

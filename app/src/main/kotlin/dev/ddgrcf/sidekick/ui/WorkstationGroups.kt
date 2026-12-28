@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalClipboard
 import dev.ddgrcf.sidekick.R
 import dev.ddgrcf.sidekick.groups.AgentGroups
 import dev.ddgrcf.sidekick.groups.GroupAttachments
+import dev.ddgrcf.sidekick.groups.GroupFileSuggestion
 import dev.ddgrcf.sidekick.groups.R as GroupR
 import dev.ddgrcf.sidekick.i18n.tr
 import dev.ddgrcf.sidekick.proto.v1.AgentGroupRequest
@@ -35,6 +36,8 @@ internal fun WorkstationGroups(
     bridge: String,
     request: suspend (AgentGroupRequest) -> AgentGroupResponse,
     attachments: (@Composable (String) -> GroupAttachments)? = null,
+    searchFiles: (suspend (cwd: String, query: String) -> List<GroupFileSuggestion>)? = null,
+    agentReferencesSupported: Boolean = false,
     openSession: (AgentGroupSession) -> Unit = {},
     projects: ConversationProjectsState = rememberConversationProjects(bridge),
     close: () -> Unit,
@@ -60,6 +63,8 @@ internal fun WorkstationGroups(
             ComposerRows(expanded, leading, field, tools, trailing)
         },
         attachments = attachments,
+        searchFiles = searchFiles,
+        agentReferencesSupported = agentReferencesSupported,
         openSession = openSession,
         close = close,
     )

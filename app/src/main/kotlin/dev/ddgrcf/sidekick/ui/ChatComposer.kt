@@ -117,6 +117,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.ddgrcf.sidekick.core.ansi.AnsiLine
+import dev.ddgrcf.sidekick.core.store.SessionEntity
 import dev.ddgrcf.sidekick.proto.v1.Key
 import dev.ddgrcf.sidekick.ui.theme.SidekickThemeExtras
 import dev.ddgrcf.sidekick.vm.MediaKind
@@ -161,6 +162,10 @@ internal fun SessionComposer(
     pendingAttachments: List<PendingAttachment>,
     quotedMessage: QuotedMessage?,
     fileSuggestions: List<WorkspaceFileSuggestion>,
+    agentSuggestions: List<SessionEntity> = emptyList(),
+    pendingAgentReferences: List<SessionEntity> = emptyList(),
+    onAddAgentReference: (String) -> Unit = {},
+    onRemoveAgentReference: (String) -> Unit = {},
     slashCommands: List<SlashCommandSuggestion>,
     isRpcSession: Boolean = false,
     onRequestCommands: () -> Unit = {},
@@ -536,8 +541,25 @@ internal fun SessionComposer(
             )
         }
 
+        val identities = LocalAgentIdentities.current
+        val excludedAgentSids = remember(pendingAgentReferences) {
+            pendingAgentReferences.mapTo(HashSet()) { it.sid }
+        }
+        val canAddMoreAgents = pendingAgentReferences.size < 3
+        val mentionCandidates = remember(atQuery, agentSuggestions, fileSuggestions, excludedAgentSids, canAddMoreAgents, identities) {
+            if (atQuery == null) emptyList()
+            else rankSingleChatMentions(
+                query = atQuery,
+                agents = if (canAddMoreAgents) agentSuggestions else emptyList(),
+                files = fileSuggestions,
+                excludedAgentSids = excludedAgentSids,
+                displayNameOf = { session ->
+                    sessionAgentLabel(session, identities)
+                },
+            )
+        }
         val showSlashPopup = !autocompleteDismissed && (slashQuery != null || livePtySlashMode)
-        val showAtPopup = !autocompleteDismissed && slashQuery == null && !livePtySlashMode && atQuery != null && fileSuggestions.isNotEmpty()
+        val showAtPopup = !autocompleteDismissed && slashQuery == null && !livePtySlashMode && atQuery != null && mentionCandidates.isNotEmpty()
         LaunchedEffect(showSlashPopup || showAtPopup) {
             onPopupVisibleChanged(showSlashPopup || showAtPopup)
         }
@@ -594,8 +616,8 @@ internal fun SessionComposer(
         }
 
         AnimatedVisibility(visible = showAtPopup) {
-            FileMentionAutocompleteSheet(
-                files = fileSuggestions,
+            UnifiedMentionAutocompleteSheet(
+                candidates = mentionCandidates,
                 onSelectFile = { file ->
                     val range = atMatch?.range
                     if (range != null) {
@@ -603,6 +625,13 @@ internal fun SessionComposer(
                     } else {
                         updateText("$text@${file.relPath} ")
                     }
+                },
+                onSelectAgent = { session ->
+                    val range = atMatch?.range
+                    if (range != null) {
+                        updateText(text.removeRange(range))
+                    }
+                    onAddAgentReference(session.sid)
                 },
             )
         }
@@ -696,7 +725,7 @@ internal fun SessionComposer(
             }
         }
 
-        if (quotedMessage != null || pendingAttachments.isNotEmpty()) {
+        if (quotedMessage != null || pendingAttachments.isNotEmpty() || pendingAgentReferences.isNotEmpty()) {
             val stripState = rememberLazyListState()
             LaunchedEffect(quotedMessage) {
                 if (quotedMessage != null) stripState.scrollToItem(0)
@@ -711,7 +740,14 @@ internal fun SessionComposer(
                     PendingQuoteChip(
                         quote = quotedMessage,
                         onClear = onClearQuote,
-                        modifier = Modifier.fillParentMaxWidth(if (pendingAttachments.isEmpty()) 1f else 0.68f),
+                        modifier = Modifier.fillParentMaxWidth(if (pendingAttachments.isEmpty() && pendingAgentReferences.isEmpty()) 1f else 0.68f),
+                    )
+                }
+                items(pendingAgentReferences, key = { "agent-ref-${it.sid}" }) { ref ->
+                    PendingAgentReferenceChip(
+                        session = ref,
+                        label = sessionAgentLabel(ref, identities),
+                        onRemove = { onRemoveAgentReference(ref.sid) },
                     )
                 }
                 if (pendingAttachments.size > 1) item(key = "summary") {
@@ -727,9 +763,9 @@ internal fun SessionComposer(
             }
         }
 
-        // 有焦点、草稿或附件时保持展开。切换工具栏不销毁当前输入法连接。
+        // 有焦点、草稿、附件或引用时保持展开。切换工具栏不销毁当前输入法连接。
         val composerExpanded = composerFocused || text.isNotEmpty() ||
-            pendingAttachments.isNotEmpty() || quotedMessage != null
+            pendingAttachments.isNotEmpty() || pendingAgentReferences.isNotEmpty() || quotedMessage != null
         val composerBorder by animateColorAsState(
             if (composerFocused) MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f) else extras.hairline,
             tween(SidekickMotion.Control), label = "composerFocus",
@@ -1567,10 +1603,131 @@ private fun SlashCommandAutocompleteSheet(
     }
 }
 
-@Composable
-private fun FileMentionAutocompleteSheet(
+internal sealed interface ComposerMentionCandidate {
+    val stableKey: String
+    data class Agent(val session: SessionEntity, val displayName: String) : ComposerMentionCandidate {
+        override val stableKey: String get() = "agent:${session.sid}"
+    }
+    data class File(val file: WorkspaceFileSuggestion) : ComposerMentionCandidate {
+        override val stableKey: String get() = "file:${file.relPath}"
+    }
+}
+
+private fun fuzzyMatchScore(primary: String, secondary: String, needle: String): Int {
+    val p = primary.lowercase(Locale.ROOT)
+    val s = secondary.lowercase(Locale.ROOT)
+    return when {
+        p.startsWith(needle) -> 0
+        p.contains(needle) -> 1
+        s.startsWith(needle) -> 2
+        s.contains(needle) -> 3
+        isFuzzySubsequence(p, needle) || isFuzzySubsequence(s, needle) -> 4
+        else -> -1
+    }
+}
+
+private fun isFuzzySubsequence(haystack: String, needle: String): Boolean {
+    if (needle.isEmpty()) return true
+    var j = 0
+    for (i in haystack.indices) {
+        if (haystack[i] == needle[j]) {
+            j++
+            if (j == needle.length) return true
+        }
+    }
+    return false
+}
+
+internal fun rankSingleChatMentions(
+    query: String,
+    agents: List<SessionEntity>,
     files: List<WorkspaceFileSuggestion>,
+    excludedAgentSids: Set<String> = emptySet(),
+    displayNameOf: (SessionEntity) -> String = { it.title?.takeIf(String::isNotBlank) ?: it.tool.replaceFirstChar(Char::uppercase) },
+): List<ComposerMentionCandidate> {
+    val liveAgents = agents.filter { it.live && it.sid !in excludedAgentSids }
+    val needle = query.trim().lowercase(Locale.ROOT)
+    if (needle.isEmpty()) {
+        val topAgents = liveAgents.take(3).map { ComposerMentionCandidate.Agent(it, displayNameOf(it)) }
+        val topFiles = files.map { ComposerMentionCandidate.File(it) }
+        return topAgents + topFiles
+    }
+    data class Scored(val score: Int, val isFile: Int, val length: Int, val sortKey: String, val item: ComposerMentionCandidate)
+    val hits = ArrayList<Scored>(liveAgents.size + files.size)
+    for (agent in liveAgents) {
+        val label = displayNameOf(agent)
+        val secondary = listOfNotNull(agent.tool, agent.title, agent.cwd.substringAfterLast('/')).joinToString(" ")
+        val score = fuzzyMatchScore(label, secondary, needle)
+        if (score >= 0) {
+            hits.add(Scored(score, 0, label.length, label.lowercase(Locale.ROOT), ComposerMentionCandidate.Agent(agent, label)))
+        }
+    }
+    for (file in files) {
+        val base = file.relPath.substringAfterLast('/')
+        val score = fuzzyMatchScore(base, file.relPath, needle)
+        if (score >= 0) {
+            hits.add(Scored(score, 1, file.relPath.length, file.relPath.lowercase(Locale.ROOT), ComposerMentionCandidate.File(file)))
+        }
+    }
+    hits.sortWith(compareBy<Scored>({ it.score }, { it.isFile }, { it.length }, { it.sortKey }))
+    return hits.map { it.item }
+}
+
+private fun sessionAgentLabel(session: SessionEntity, identities: AgentIdentities?): String {
+    val avatarKey = AvatarSession(session.tool, session.convId.orEmpty(), session.sid).key
+    val customName = identities?.getOrNull(avatarKey, session.tool)?.name?.takeIf { it.isNotBlank() }
+    return customName
+        ?: session.title?.takeIf { it.isNotBlank() }
+        ?: session.tool.replaceFirstChar { it.uppercase() }
+}
+
+@Composable
+private fun PendingAgentReferenceChip(
+    session: SessionEntity,
+    label: String,
+    onRemove: () -> Unit,
+) {
+    val extras = SidekickThemeExtras.colors
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
+                ToolIcon(session.tool, size = 16.dp, contentDescription = null)
+                Box(
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(extras.runningDot),
+                )
+            }
+            Text(
+                text = "@$label",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 140.dp),
+            )
+            IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
+                Icon(Icons.Rounded.Close, contentDescription = tr(R.string.docklet_remove_attachment), modifier = Modifier.size(15.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun UnifiedMentionAutocompleteSheet(
+    candidates: List<ComposerMentionCandidate>,
     onSelectFile: (WorkspaceFileSuggestion) -> Unit,
+    onSelectAgent: (SessionEntity) -> Unit,
 ) {
     val extras = SidekickThemeExtras.colors
     Surface(
@@ -1579,65 +1736,105 @@ private fun FileMentionAutocompleteSheet(
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(0.5.dp, extras.hairline),
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                text = tr(R.string.docklet_quote_workspace_file),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            )
-            HairlineDivider()
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 150.dp),
-            ) {
-                itemsIndexed(files, key = { _, f -> f.relPath }) { idx, file ->
-                    val name = file.relPath.substringAfterLast('/')
-                    val parent = file.relPath.substringBeforeLast('/', "")
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                            .clickable { onSelectFile(file) }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Icon(
-                            imageVector = DocumentIcon,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                            Text(
-                                text = name,
-                                style = MaterialTheme.typography.labelLarge,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (parent.isNotBlank()) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 180.dp),
+        ) {
+            itemsIndexed(candidates, key = { _, item -> item.stableKey }) { idx, item ->
+                when (item) {
+                    is ComposerMentionCandidate.Agent -> {
+                        val leaf = item.session.cwd.substringAfterLast('/').takeIf { it.isNotBlank() }
+                        val meta = listOfNotNull(
+                            item.session.tool.replaceFirstChar { it.uppercase() },
+                            leaf,
+                        ).joinToString(" · ")
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clickable { onSelectAgent(item.session) }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+                                ToolIcon(item.session.tool, size = 18.dp, contentDescription = null)
+                                Box(
+                                    Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(extras.runningDot),
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                 Text(
-                                    text = parent,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    text = item.displayName,
+                                    style = MaterialTheme.typography.labelLarge,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                if (meta.isNotBlank()) {
+                                    Text(
+                                        text = meta,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
-                        if (file.sizeBytes > 0L) {
-                            Text(
-                                text = formatByteSize(file.sizeBytes),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    }
+                    is ComposerMentionCandidate.File -> {
+                        val file = item.file
+                        val name = file.relPath.substringAfterLast('/')
+                        val parent = file.relPath.substringBeforeLast('/', "")
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clickable { onSelectFile(file) }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = DocumentIcon,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(18.dp),
                             )
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(
+                                    text = name,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (parent.isNotBlank()) {
+                                    Text(
+                                        text = parent,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            if (file.sizeBytes > 0L) {
+                                Text(
+                                    text = formatByteSize(file.sizeBytes),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
-                    if (idx < files.lastIndex) {
-                        HairlineDivider(Modifier.padding(start = 40.dp))
-                    }
+                }
+                if (idx < candidates.lastIndex) {
+                    HairlineDivider(Modifier.padding(start = 40.dp))
                 }
             }
         }

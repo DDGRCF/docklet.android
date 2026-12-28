@@ -65,6 +65,8 @@ fun AgentGroups(
     action: GroupAction,
     rows: GroupComposerRows,
     attachments: (@Composable (String) -> GroupAttachments)? = null,
+    searchFiles: (suspend (cwd: String, query: String) -> List<GroupFileSuggestion>)? = null,
+    agentReferencesSupported: Boolean = false,
     openSession: (AgentGroupSession) -> Unit = {},
     openLatest: (AgentGroupSession) -> Unit = openSession,
     close: () -> Unit,
@@ -334,6 +336,8 @@ fun AgentGroups(
                     }
                     else -> key(room.id) {
                         GroupChat(room, busy, avatars, messages, action, rows, media, draft, reading, checkNotNull(snapshot),
+                            searchFiles = searchFiles,
+                            agentReferencesSupported = agentReferencesSupported,
                             resolve = { tool ->
                                 // 每次点击都取完整绑定。普通增量轮询可能不带 group，旧绑定不能作为回退。
                                 val latest = channel(AgentGroupRequest(action = "get", group_id = room.id))

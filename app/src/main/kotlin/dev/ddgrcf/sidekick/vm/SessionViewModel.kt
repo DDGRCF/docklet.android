@@ -258,6 +258,27 @@ class SessionViewModel @Inject constructor(
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    private val _pendingAgentReferenceIds = MutableStateFlow<List<String>>(emptyList())
+    val pendingAgentReferences: StateFlow<List<SessionEntity>> =
+        combine(_pendingAgentReferenceIds, otherSessions) { ids, sessions ->
+            val byId = sessions.associateBy { it.sid }
+            ids.mapNotNull { byId[it] }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun supportsAgentReferences(): Boolean = repo.supportsAgentReferences(bridgeId)
+
+    fun addAgentReference(targetSid: String) {
+        val clean = targetSid.trim()
+        if (clean.isEmpty() || clean == sid) return
+        _pendingAgentReferenceIds.update { current ->
+            if (clean in current || current.size >= 3) current else current + clean
+        }
+    }
+
+    fun removeAgentReference(targetSid: String) {
+        _pendingAgentReferenceIds.update { current -> current.filterNot { it == targetSid } }
+    }
+
     private val _handoverBusy = MutableStateFlow(false)
     val handoverBusy: StateFlow<Boolean> = _handoverBusy.asStateFlow()
 
@@ -1686,21 +1707,33 @@ class SessionViewModel @Inject constructor(
             }
         }
         val delivery = delivery(submit, queue)
+        val referenceIds = if (submit && repo.supportsAgentReferences(bridgeId)) {
+            pendingAgentReferences.value.map { it.sid }
+        } else {
+            emptyList()
+        }
+        if (referenceIds.isNotEmpty()) _pendingAgentReferenceIds.value = emptyList()
         val optId = enqueueOptimisticTurnIfSubmitted(normalized, submit, delivery)
         ChatTrace.i(
             "vm.send",
             "sendInput submit=$submit sid=$sid conv=${_activeConvId.value} " +
-                "chars=${normalized.length} optId=$optId",
+                "chars=${normalized.length} refs=${referenceIds.size} optId=$optId",
         )
         viewModelScope.launch {
             val targetSid = awaitResumeReady()
             if (targetSid == null) {
                 rollbackOptimisticTurn(optId)
+                if (referenceIds.isNotEmpty() && _pendingAgentReferenceIds.value.isEmpty()) {
+                    _pendingAgentReferenceIds.value = referenceIds
+                }
                 return@launch
             }
-            runCatchingNonCancel { repo.sendInput(bridgeId, targetSid, normalized, submit, optId, delivery) }
+            runCatchingNonCancel { repo.sendInput(bridgeId, targetSid, normalized, submit, optId, delivery, referenceIds) }
                 .onFailure {
                     rollbackOptimisticTurn(optId)
+                    if (referenceIds.isNotEmpty() && _pendingAgentReferenceIds.value.isEmpty()) {
+                        _pendingAgentReferenceIds.value = referenceIds
+                    }
                     checkMissingSession(targetSid, it)
                     _toast.value = formatUserFacingError(it, tr(R.string.docklet_failed_to_send))
                 }
@@ -1821,10 +1854,19 @@ class SessionViewModel @Inject constructor(
             val payload = listOf(text.trim(), refs).filter { it.isNotBlank() }.joinToString("\n\n")
             if (payload.isNotBlank()) {
                 val delivery = delivery(submit, queue)
+                val referenceIds = if (repo.supportsAgentReferences(currentBridgeId)) {
+                    pendingAgentReferences.value.map { it.sid }
+                } else {
+                    emptyList()
+                }
+                if (referenceIds.isNotEmpty()) _pendingAgentReferenceIds.value = emptyList()
                 val optId = enqueueOptimisticTurnIfSubmitted(payload, submit, delivery)
-                runCatchingNonCancel { repo.sendInput(currentBridgeId, resolvedSid, payload, submit, optId, delivery) }
+                runCatchingNonCancel { repo.sendInput(currentBridgeId, resolvedSid, payload, submit, optId, delivery, referenceIds) }
                     .onFailure { err ->
                         rollbackOptimisticTurn(optId)
+                        if (referenceIds.isNotEmpty() && _pendingAgentReferenceIds.value.isEmpty()) {
+                            _pendingAgentReferenceIds.value = referenceIds
+                        }
                         _toast.value = tr(R.string.docklet_send_after_upload_error, formatUserFacingError(err, tr(R.string.docklet_failed_to_send)))
                         return@launch
                     }
