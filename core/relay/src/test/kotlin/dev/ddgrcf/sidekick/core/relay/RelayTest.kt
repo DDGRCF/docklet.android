@@ -48,6 +48,32 @@ class RelayApiAndTokenTest {
     }
 
     @Test
+    fun workstationApprovalStaysOnSignedInRelayAndOnlySendsCode() = runTest {
+        val base = server.url("").toString().trimEnd('/')
+        val key = java.util.Base64.getEncoder().encodeToString(ByteArray(32) { 4 })
+        val qr = QrPairingPayload(2, base, "A23BCDE8", key, key, "test-host", "login")
+        assertTrue(qr.validFor(base))
+        assertTrue(!qr.toString().contains(key))
+        for (bad in listOf(qr.copy(v = 3), qr.copy(eid = "123"), qr.copy(relay = "https://other.invalid"),
+            qr.copy(psk = ""), qr.copy(pk = "bad"), qr.copy(name = "x\ny"), qr.copy(v = 1))) {
+            assertTrue(runCatching { api.approveWorkstation(base, "fixture", bad) }.isFailure)
+        }
+        assertEquals(0, server.requestCount)
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        api.approveWorkstation(base, "fixture", qr)
+        val req = server.takeRequest()
+        assertEquals("/auth/device/approve", req.path)
+        assertEquals("Bearer fixture", req.getHeader("Authorization"))
+        assertEquals("""{"user_code":"A23BCDE8"}""", req.body.readUtf8())
+        assertTrue(!qr.copy(v = 1).validFor(base))
+        assertTrue(!qr.copy(action = "pair").validFor(base))
+        val pair = qr.copy(action = "pair", eid = "abcd1234-0000-0000-0000-000000000001")
+        assertTrue(pair.validFor(base))
+        assertTrue(runCatching { api.approveWorkstation(base, "fixture", pair) }.isFailure)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
     fun proactiveRefreshAnd401LogoutFlow() = runTest {
         val store = testStore(backgroundScope)
         val baseUrl = server.url("").toString().trimEnd('/')

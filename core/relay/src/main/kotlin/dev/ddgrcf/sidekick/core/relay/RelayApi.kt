@@ -87,12 +87,31 @@ data class PushConfigResponse(
 
 @Serializable
 data class QrPairingPayload(
-    val v: Int = 1,
+    val v: Int,
     val relay: String,
     val eid: String,
     val pk: String,
     val psk: String,
-)
+    val name: String,
+    val action: String,
+) {
+    fun validFor(base: String): Boolean {
+        if (v != 2 || relay.isBlank() || RelayApi.normalizeHttp(relay) != RelayApi.normalizeHttp(base)) return false
+        if (name.isBlank() || name.length > 128 ||
+            name.any { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }) return false
+        when (action) {
+            "login" -> if (!Regex("[A-HJ-NP-Z2-9]{8}").matches(eid)) return false
+            "pair" -> if (!Regex("[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}").matches(eid)) return false
+            else -> return false
+        }
+        return listOf(pk, psk).all { value ->
+            value.length in 43..44 && runCatching { java.util.Base64.getDecoder().decode(value).size == 32 }.getOrDefault(false)
+        }
+    }
+
+    // 防止调试输出记录二维码内容。
+    override fun toString() = "QrPairingPayload(v=$v)"
+}
 
 class RelayApi(
     private val client: OkHttpClient,
@@ -199,16 +218,22 @@ class RelayApi(
         if (status != 200) throw parseError(status, body)
     }
 
+    /** 仅在手机用户明确同意后提交短码，不将二维码密钥传给中继。 */
+    suspend fun approveWorkstation(baseUrl: String, accessToken: String, qr: QrPairingPayload) {
+        require(qr.action == "login" && qr.validFor(baseUrl))
+        val payload = json.encodeToString(mapOf("user_code" to qr.eid))
+        val (status, body) = postJson(baseUrl, "/auth/device/approve", accessToken, payload)
+        if (status != 200) throw parseError(status, body)
+    }
+
     suspend fun approveEnroll(
         baseUrl: String,
         accessToken: String,
-        enrollId: String?,
-        userCode: String?,
+        enrollId: String,
         deviceId: String,
     ): ApproveEnrollResponse {
         val reqObj = ApproveEnrollReq(
-            enroll_id = enrollId ?: "",
-            user_code = userCode ?: "",
+            enroll_id = enrollId,
             device_id = deviceId,
         )
         val (status, body) = postJson(baseUrl, "/devices/enroll/approve", accessToken, json.encodeToString(reqObj))
@@ -265,7 +290,7 @@ class RelayApi(
     private data class DevicesListJson(val devices: List<RelayDevice> = emptyList())
 
     @Serializable
-    private data class ApproveEnrollReq(val enroll_id: String = "", val user_code: String = "", val device_id: String)
+    private data class ApproveEnrollReq(val enroll_id: String, val device_id: String)
 
     @Serializable
     private data class PushRegisterReq(val endpoint: String, val kind: String)

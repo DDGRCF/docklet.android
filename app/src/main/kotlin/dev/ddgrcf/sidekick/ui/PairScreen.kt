@@ -49,22 +49,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Keyboard
-import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -77,7 +70,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -124,6 +116,20 @@ fun PairScreen(
     val isError by vm.isError.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     val paired by vm.pairedSuccess.collectAsStateWithLifecycle()
+    val login by vm.loginPrompt.collectAsStateWithLifecycle()
+    login?.let { prompt ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = vm::cancelLogin,
+            title = { Text(tr(if (prompt.firstLogin) R.string.pair_allow_title else R.string.pair_link_title)) },
+            text = { Text(tr(if (prompt.firstLogin) R.string.pair_allow_detail else R.string.pair_link_detail, prompt.name, prompt.code, prompt.fingerprint)) },
+            confirmButton = {
+                Button(onClick = vm::confirmLogin) { Text(tr(if (prompt.firstLogin) R.string.pair_allow_action else R.string.pair_link_action)) }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = vm::cancelLogin) { Text(tr(R.string.docklet_cancel)) }
+            },
+        )
+    }
 
     LaunchedEffect(paired) {
         if (paired) {
@@ -135,11 +141,10 @@ fun PairScreen(
     PairContent(
         status = status,
         isError = isError,
-        busy = busy,
+        busy = busy || login != null,
         paired = paired,
         onBack = onBack,
         onPairQrJson = vm::pairWithQrJson,
-        onPairManualCode = vm::pairWithManualCode,
     )
 }
 
@@ -152,7 +157,6 @@ fun PairContent(
     paired: Boolean,
     onBack: () -> Unit,
     onPairQrJson: (String) -> Unit,
-    onPairManualCode: (String, String) -> Unit,
     isDemo: Boolean = false,
 ) {
     val context = LocalContext.current
@@ -162,38 +166,22 @@ fun PairContent(
         ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
 
     var hasCameraPerm by remember { mutableStateOf(checkCamPerm()) }
-    var manualMode by rememberSaveable { mutableStateOf(false) }
-    var userCode by rememberSaveable { mutableStateOf("") }
-    var pskText by rememberSaveable { mutableStateOf("") }
     var cameraError by remember { mutableStateOf<String?>(null) }
 
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasCameraPerm = granted
-        if (!granted) {
-            manualMode = true
-        }
     }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                val granted = checkCamPerm()
-                if (granted && !hasCameraPerm) {
-                    hasCameraPerm = true
-                    manualMode = false
-                } else {
-                    hasCameraPerm = granted
-                }
-            }
+            if (event == Lifecycle.Event.ON_RESUME) hasCameraPerm = checkCamPerm()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(Unit) {
-        if (!hasCameraPerm) {
-            permLauncher.launch(Manifest.permission.CAMERA)
-        }
+        if (!hasCameraPerm) permLauncher.launch(Manifest.permission.CAMERA)
     }
 
     Scaffold(
@@ -232,28 +220,28 @@ fun PairContent(
             if (busy) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
-            if (hasCameraPerm) {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    SegmentedButton(
-                        selected = !manualMode,
-                        onClick = { manualMode = false },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                        icon = { Icon(Icons.Rounded.QrCodeScanner, contentDescription = null) },
+            if (!status.isNullOrBlank()) {
+                val msg = status
+                val extras = SidekickThemeExtras.colors
+                if (isError) {
+                    ErrorBanner(msg)
+                } else {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        color = extras.successContainer,
                     ) {
-                        Text(tr(R.string.docklet_scan_to_pair))
-                    }
-                    SegmentedButton(
-                        selected = manualMode,
-                        onClick = { manualMode = true },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                        icon = { Icon(Icons.Rounded.Keyboard, contentDescription = null) },
-                    ) {
-                        Text(tr(R.string.docklet_enter_manually))
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = extras.onSuccessContainer,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        )
                     }
                 }
             }
-
-            if (!manualMode && hasCameraPerm) {
+            if (hasCameraPerm) {
+                var scanPaused by remember { mutableStateOf(false) }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -261,9 +249,12 @@ fun PairContent(
                         .clip(RoundedCornerShape(24.dp)),
                 ) {
                     QrScannerView(
-                        canScan = !busy && !paired,
+                        canScan = !busy && !paired && !scanPaused,
                         onDetected = { raw ->
-                            if (!busy) onPairQrJson(raw)
+                            if (!busy && !scanPaused) {
+                                scanPaused = true
+                                onPairQrJson(raw)
+                            }
                         },
                         onCameraError = { err -> cameraError = err },
                     )
@@ -271,6 +262,11 @@ fun PairContent(
                         accentColor = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.fillMaxSize(),
                     )
+                    if (scanPaused && !busy && !paired) {
+                        Button(onClick = { scanPaused = false }, modifier = Modifier.align(Alignment.Center)) {
+                            Text(tr(R.string.pair_scan_again))
+                        }
+                    }
                     Surface(
                         shape = RoundedCornerShape(999.dp),
                         color = Color.Black.copy(alpha = 0.6f),
@@ -327,7 +323,7 @@ fun PairContent(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "sidekick-bridge enroll",
+                                text = "~/.local/bin/docklet setup",
                                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                                 color = extras.codeText,
                                 modifier = Modifier
@@ -336,7 +332,7 @@ fun PairContent(
                             )
                             IconButton(
                                 onClick = {
-                                    clipboard.setText(AnnotatedString("sidekick-bridge enroll"))
+                                    clipboard.setText(AnnotatedString("~/.local/bin/docklet setup"))
                                     SidekickHaptics.tick(view)
                                     copiedCmd = true
                                 },
@@ -356,111 +352,35 @@ fun PairContent(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(tr(R.string.docklet_manual_pairing_6_digit_pairing_code), style = MaterialTheme.typography.titleSmall)
-                    OutlinedTextField(
-                        value = userCode,
-                        onValueChange = { userCode = it },
-                        label = { Text(tr(R.string.docklet_6_digit_pairing_code_user_code)) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = pskText,
-                        onValueChange = { pskText = it },
-                        label = { Text(tr(R.string.docklet_one_time_psk_base64)) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Button(
-                        onClick = {
-                            val trimmed = userCode.trim()
-                            if (trimmed.startsWith("{")) {
-                                onPairQrJson(trimmed)
-                            } else {
-                                onPairManualCode(userCode, pskText)
-                            }
-                        },
-                        enabled = !busy && (userCode.trim().startsWith("{") || (userCode.isNotBlank() && pskText.isNotBlank())),
+                    OutlinedButton(
+                        onClick = { permLauncher.launch(Manifest.permission.CAMERA) },
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .defaultMinSize(minHeight = 50.dp),
+                            .defaultMinSize(minHeight = 48.dp),
                     ) {
-                        if (busy) {
-                            CircularProgressIndicator(
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(18.dp),
-                                color = MaterialTheme.colorScheme.onPrimary,
-                            )
-                        } else {
-                            Text(tr(R.string.docklet_confirm_pairing))
-                        }
+                        Text(tr(R.string.docklet_grant_camera_permission_to_scan))
                     }
-                    if (hasCameraPerm) {
-                        OutlinedButton(
-                            onClick = { manualMode = false },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp),
-                        ) {
-                            Text(tr(R.string.docklet_switch_back_to_camera))
-                        }
-                    } else {
-                        OutlinedButton(
-                            onClick = { permLauncher.launch(Manifest.permission.CAMERA) },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp),
-                        ) {
-                            Text(tr(R.string.docklet_grant_camera_permission_to_scan))
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                val intent = Intent(
-                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                    Uri.fromParts("package", context.packageName, null),
-                                )
-                                runCatching { context.startActivity(intent) }
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Settings,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
+                    OutlinedButton(
+                        onClick = {
+                            val intent = Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.fromParts("package", context.packageName, null),
                             )
-                            Spacer(Modifier.size(6.dp))
-                            Text(tr(R.string.docklet_enable_camera_permission_in_system_settings))
-                        }
-                    }
-                }
-            }
-
-            if (!status.isNullOrBlank()) {
-                val msg = status
-                val extras = SidekickThemeExtras.colors
-                if (isError) {
-                    ErrorBanner(msg)
-                } else {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
-                        color = extras.successContainer,
+                            runCatching { context.startActivity(intent) }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp),
                     ) {
-                        Text(
-                            text = msg,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = extras.onSuccessContainer,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
                         )
+                        Spacer(Modifier.size(6.dp))
+                        Text(tr(R.string.docklet_enable_camera_permission_in_system_settings))
                     }
                 }
             }

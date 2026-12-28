@@ -1614,9 +1614,7 @@ class AppUiTest {
     }
 
     @Test
-    fun pairContentValidatesManualPairingAndShowsPermissionAction() {
-        var manualCalled: Pair<String, String>? = null
-        var qrJsonCalled: String? = null
+    fun pairContentOffersCameraPermissionWithoutManualSecrets() {
         composeRule.setContent {
             SidekickTheme(darkTheme = true) {
                 PairContent(
@@ -1625,20 +1623,14 @@ class AppUiTest {
                     busy = false,
                     paired = false,
                     onBack = {},
-                    onPairQrJson = { qrJsonCalled = it },
-                    onPairManualCode = { code, psk -> manualCalled = code to psk },
+                    onPairQrJson = {},
                 )
             }
         }
         composeRule.onNodeWithText("添加电脑").assertIsDisplayed()
-        composeRule.onNodeWithText("6 位配对码 (user_code)").performTextInput("123456")
-        composeRule.onNodeWithText("一次性 PSK (base64)").performTextInput("AAAA")
-        composeRule.onNodeWithText("确认配对").performClick()
-        assertEquals("123456" to "AAAA", manualCalled)
-
-        composeRule.onNodeWithText("6 位配对码 (user_code)").performTextReplacement("""{"v":1,"eid":"e1","pk":"pk1","psk":"psk1","relay":"ws://127.0.0.1:18090"}""")
-        composeRule.onNodeWithText("确认配对").performClick()
-        assertEquals("""{"v":1,"eid":"e1","pk":"pk1","psk":"psk1","relay":"ws://127.0.0.1:18090"}""", qrJsonCalled)
+        composeRule.onNodeWithText("授予相机权限扫码").assertIsDisplayed()
+        composeRule.onNodeWithText("手动输入").assertDoesNotExist()
+        composeRule.onNodeWithText("PSK", substring = true).assertDoesNotExist()
     }
 
     @Test

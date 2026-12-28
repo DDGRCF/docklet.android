@@ -7,6 +7,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.ddgrcf.sidekick.core.relay.QrPairingPayload
+import dev.ddgrcf.sidekick.core.relay.ApproveEnrollResponse
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import dev.ddgrcf.sidekick.core.relay.RelayApi
 import dev.ddgrcf.sidekick.core.relay.RelayDevice
 import dev.ddgrcf.sidekick.core.relay.RelaySocketManager
@@ -48,33 +51,69 @@ class PairViewModel @Inject constructor(
         _pairedSuccess.value = false
     }
 
+    data class LoginPrompt(val name: String, val code: String, val fingerprint: String, val firstLogin: Boolean)
+    private val _loginPrompt = MutableStateFlow<LoginPrompt?>(null)
+    val loginPrompt = _loginPrompt.asStateFlow()
+    private var pending: QrPairingPayload? = null
+
+    fun cancelLogin() {
+        pending = null
+        _loginPrompt.value = null
+    }
+
+    fun confirmLogin() {
+        val qr = pending ?: return
+        cancelLogin()
+        approveAndHandshake(qr)
+    }
+
     fun pairWithQrJson(rawJson: String) {
-        val qr = runCatching { json.decodeFromString<QrPairingPayload>(rawJson) }.getOrNull()
-        if (qr == null || qr.v != 1 || qr.eid.isBlank()) {
-            _isError.value = true
-            _status.value = tr(R.string.docklet_invalid_pairing_qr_code)
-            return
-        }
-        if (qr.psk.isBlank()) {
-            _isError.value = true
-            _status.value = tr(R.string.docklet_qr_code_is_missing_a_psk)
-            return
-        }
-        approveAndHandshake(enrollId = qr.eid, userCode = null, expectedPk = qr.pk, psk = qr.psk)
-    }
-
-    fun pairWithManualCode(userCode: String, psk: String) {
-        if (psk.isBlank()) {
-            _isError.value = true
-            _status.value = tr(R.string.docklet_one_time_psk_is_missing_downgrading)
-            return
-        }
-        approveAndHandshake(enrollId = null, userCode = userCode.trim(), expectedPk = null, psk = psk.trim())
-    }
-
-    private fun approveAndHandshake(enrollId: String?, userCode: String?, expectedPk: String?, psk: String) {
+        if (_busy.value || pending != null || _pairedSuccess.value) return
+        _busy.value = true
+        _status.value = null
+        _isError.value = false
         viewModelScope.launch {
-            _busy.value = true
+            try {
+                val qr = if (rawJson.length <= 2048) runCatching { json.decodeFromString<QrPairingPayload>(rawJson) }.getOrNull() else null
+                val base = secretStore.current().relayUrl
+                if (qr == null || !qr.validFor(base)) {
+                    _isError.value = true
+                    _status.value = if (qr != null && RelayApi.normalizeHttp(qr.relay) != RelayApi.normalizeHttp(base))
+                        tr(R.string.pair_wrong_relay) else tr(R.string.docklet_invalid_pairing_qr_code)
+                    return@launch
+                }
+                pending = qr
+                _loginPrompt.value = LoginPrompt(qr.name, qr.eid.take(8), SecretStore.fingerprintFromBase64(qr.pk), qr.action == "login")
+            } catch (e: java.io.IOException) {
+                _isError.value = true
+                _status.value = tr(R.string.docklet_pairing_failed)
+            } finally {
+                _busy.value = false
+            }
+        }
+    }
+
+    private suspend fun registerWorkstation(qr: QrPairingPayload): ApproveEnrollResponse {
+        tokenManager.withValidToken { url, tok -> api.approveWorkstation(url, tok, qr) }
+        _status.value = tr(R.string.pair_wait_online)
+        val device = withTimeoutOrNull(60_000L) {
+            var found: RelayDevice? = null
+            while (found == null) {
+                delay(1500)
+                found = tokenManager.withValidToken { url, tok ->
+                    check(qr.validFor(url))
+                    api.listDevices(url, tok).singleOrNull { it.kind == "bridge" && it.online && it.pubkey == qr.pk }
+                }
+            }
+            found
+        } ?: error(tr(R.string.pair_online_timeout))
+        return ApproveEnrollResponse(ok = true, bridge_device_id = device.id, bridge_name = device.name, bridge_pubkey = device.pubkey)
+    }
+
+    private fun approveAndHandshake(qr: QrPairingPayload) {
+        if (_busy.value || pending != null) return
+        _busy.value = true
+        viewModelScope.launch {
             _isError.value = false
             _status.value = tr(R.string.docklet_pairing)
             runCatching {
@@ -88,13 +127,16 @@ class PairViewModel @Inject constructor(
                     secretStore.updateTokens(reg.access_token, reg.expires_at_ms, reg.refresh_token, deviceId = reg.device_id)
                     deviceId = reg.device_id
                 }
-                val approved = tokenManager.withValidToken { url, tok ->
-                    api.approveEnroll(url, tok, enrollId, userCode, deviceId)
+                val approved = if (qr.action == "login") registerWorkstation(qr) else tokenManager.withValidToken { url, tok ->
+                    check(qr.validFor(url)) { tr(R.string.pair_wrong_relay) }
+                    api.approveEnroll(url, tok, qr.eid, deviceId)
                 }
+                check(approved.ok && approved.bridge_device_id.isNotBlank() &&
+                    qr.pk == approved.bridge_pubkey) { tr(R.string.docklet_pairing_failed) }
                 socketManager.pairWithBridge(
                     bridgeId = approved.bridge_device_id,
-                    pskB64 = psk,
-                    expectedBridgePubB64 = expectedPk ?: approved.bridge_pubkey,
+                    pskB64 = qr.psk,
+                    expectedBridgePubB64 = qr.pk,
                 )
                 if (approved.bridge_name.isNotBlank()) {
                     secretStore.cacheBridgeNames(mapOf(approved.bridge_device_id to approved.bridge_name))
@@ -103,8 +145,14 @@ class PairViewModel @Inject constructor(
                 _status.value = tr(R.string.docklet_successfully_paired, approved.bridge_name)
                 _pairedSuccess.value = true
             }.onFailure { e ->
+                _busy.value = false
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 _isError.value = true
-                _status.value = e.message ?: tr(R.string.docklet_pairing_failed)
+                _status.value = when {
+                    e is dev.ddgrcf.sidekick.core.relay.RelayHttpException && e.statusCode in setOf(404, 409, 410) -> tr(R.string.pair_expired)
+                    e.message == tr(R.string.pair_online_timeout) -> tr(R.string.pair_online_timeout)
+                    else -> tr(R.string.docklet_pairing_failed)
+                }
             }
             _busy.value = false
         }

@@ -266,21 +266,12 @@ fun DemoPreviewFlow(
                 onBack = { page = DemoPage.Home },
                 onPairQrJson = { raw ->
                     val qr = runCatching { json.decodeFromString<QrPairingPayload>(raw) }.getOrNull()
-                    if (qr == null || qr.v != 1 || qr.eid.isBlank() || qr.psk.isBlank()) {
+                    if (qr == null || !qr.validFor(qr.relay)) {
                         pairIsError = true
                         pairStatus = tr(R.string.docklet_the_scanned_code_is_not_a)
                     } else {
                         pairIsError = false
-                        pairStatus = tr(R.string.docklet_pairing_qr_code_recognized_eid_connect, qr.eid)
-                    }
-                },
-                onPairManualCode = { userCode, psk ->
-                    if (psk.isBlank()) {
-                        pairIsError = true
-                        pairStatus = tr(R.string.docklet_missing_one_time_psk_handshake_without)
-                    } else {
-                        pairIsError = false
-                        pairStatus = tr(R.string.docklet_demo_verification_passed_pairing_code, userCode.trim())
+                        pairStatus = tr(R.string.pair_demo_recognized, qr.name)
                     }
                 },
             )

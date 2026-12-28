@@ -532,6 +532,11 @@ private fun CodeBlockCard(
     var copiedRecently by remember { mutableStateOf(false) }
     val canPreviewHtml = remember(lang, code) { isPreviewableHtmlBlock(lang, code) }
     var showHtmlPreview by remember { mutableStateOf(false) }
+    val mermaidDiagram = remember(lang, code) {
+        if (lang.equals("mermaid", ignoreCase = true)) parseMermaid(code) else null
+    }
+    var showMermaidSource by remember(code) { mutableStateOf(false) }
+    var showMermaidFullscreen by remember { mutableStateOf(false) }
     LaunchedEffect(copiedRecently) {
         if (copiedRecently) {
             delay(1500)
@@ -561,33 +566,58 @@ private fun CodeBlockCard(
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Row(
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable {
-                            onCopy()
-                            copiedRecently = true
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (mermaidDiagram != null) {
+                        Row(
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { showMermaidSource = !showMermaidSource }
+                                .padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = tr(if (showMermaidSource) R.string.docklet_preview else R.string.docklet_source),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
                         }
-                        .padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(
-                        imageVector = if (copiedRecently) Icons.Rounded.Check else ActionIcons.Copy,
-                        contentDescription = null,
-                        tint = if (copiedRecently) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Text(
-                        text = if (copiedRecently) tr(R.string.docklet_copied) else if (canPreviewHtml) tr(R.string.docklet_copy_source) else tr(R.string.docklet_copy_code),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (copiedRecently) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable {
+                                onCopy()
+                                copiedRecently = true
+                            }
+                            .padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (copiedRecently) Icons.Rounded.Check else ActionIcons.Copy,
+                            contentDescription = null,
+                            tint = if (copiedRecently) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = if (copiedRecently) tr(R.string.docklet_copied)
+                            else if (canPreviewHtml || mermaidDiagram != null) tr(R.string.docklet_copy_source)
+                            else tr(R.string.docklet_copy_code),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (copiedRecently) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
             if (canPreviewHtml) {
                 DocumentThumbnail(lang, code) { showHtmlPreview = true }
+            } else if (mermaidDiagram != null && !showMermaidSource) {
+                MermaidDiagramView(
+                    diagram = mermaidDiagram,
+                    onOpenFullscreen = { showMermaidFullscreen = true },
+                )
             } else {
                 val highlighted = remember(code, lang, extras.isDark) {
                     RenderCaches.getOrHighlightCode(code, lang, extras.isDark) {
@@ -619,6 +649,17 @@ private fun CodeBlockCard(
                 copiedRecently = true
             },
             onDismiss = { showHtmlPreview = false },
+        )
+    }
+    if (showMermaidFullscreen && mermaidDiagram != null) {
+        MermaidFullscreenDialog(
+            diagram = mermaidDiagram,
+            source = code,
+            onCopy = {
+                onCopy()
+                copiedRecently = true
+            },
+            onDismiss = { showMermaidFullscreen = false },
         )
     }
 }

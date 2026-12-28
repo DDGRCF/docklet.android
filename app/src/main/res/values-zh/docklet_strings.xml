@@ -1,5 +1,4 @@
 <resources>
-    <string name="docklet_6_digit_pairing_code_user_code">6 位配对码 (user_code)</string>
     <string name="docklet_a_project_with_this_name_already">已有同名工程</string>
     <string name="docklet_a_screen_preview_is_already_active">已有屏幕预览，请稍后重试</string>
     <string name="docklet_access_denied">没有访问权限</string>
@@ -278,7 +277,6 @@
     <string name="docklet_confirm_deletion">确认删除</string>
     <string name="docklet_confirm_handoff">确认移交</string>
     <string name="docklet_confirm_installation_in_the_system_dialog">请在系统弹窗中确认安装。若未弹出，可手动打开。</string>
-    <string name="docklet_confirm_pairing">确认配对</string>
     <string name="docklet_confirm_revocation">确认吊销</string>
     <string name="docklet_confirm_the_update_in_the_system">请在系统弹窗中确认更新</string>
     <string name="docklet_confirming_permissions">正在确认权限…</string>
@@ -412,7 +410,6 @@
     <plurals name="docklet_demo_sending_media_attachments">
         <item quantity="other">演示发送 %1$s 个媒体附件（%2$s）</item>
     </plurals>
-    <string name="docklet_demo_verification_passed_pairing_code">演示校验通过：配对码 %1$s</string>
     <string name="docklet_demo_video_preview">演示视频预览</string>
     <string name="docklet_denied_awaiting_response">已拒绝，等待回应…</string>
     <string name="docklet_deny">拒绝</string>
@@ -518,7 +515,6 @@
     <string name="docklet_enter_an_answer">输入回答…</string>
     <string name="docklet_enter_directory">进入目录</string>
     <string name="docklet_enter_feedback_to_reject_and_guide">输入反馈以拒绝并引导 Agent…</string>
-    <string name="docklet_enter_manually">手动输入</string>
     <string name="docklet_enter_planning">进入规划</string>
     <string name="docklet_enter_the_16_digit_connection_code">请输入 16 位连接码</string>
     <string name="docklet_enter_the_6_digit_authenticator_code">输入验证器 6 位验证码确认</string>
@@ -772,7 +768,6 @@
     <string name="docklet_manage_conversations">管理对话 · %1$s</string>
     <string name="docklet_manage_conversations_2">管理对话</string>
     <string name="docklet_manage_notification_channels_sounds_and_lock">管理通知渠道、铃声和锁屏显示</string>
-    <string name="docklet_manual_pairing_6_digit_pairing_code">手动配对（6 位配对码 + 一次性 PSK）</string>
     <string name="docklet_me">我</string>
     <string name="docklet_memory_frame">内存帧</string>
     <string name="docklet_message">消息</string>
@@ -781,7 +776,6 @@
         <item quantity="other">%1$s 分钟</item>
     </plurals>
     <string name="docklet_missing_message_history_response">缺少消息历史响应</string>
-    <string name="docklet_missing_one_time_psk_handshake_without">缺少一次性 PSK，禁止无 PSK 握手</string>
     <string name="docklet_missing_session_details_for_recovery">缺少可恢复的会话信息</string>
     <string name="docklet_missing_session_information_restore_from_history">缺少会话信息，请从历史记录恢复</string>
     <string name="docklet_mmm_d_hh_mm">M月d日 HH:mm</string>
@@ -893,8 +887,6 @@
     <string name="docklet_omp_startup_permissions_full_access">OMP 启动权限 · 完全访问</string>
     <string name="docklet_on">已开启</string>
     <string name="docklet_one_time_connection_code">一次性连接码</string>
-    <string name="docklet_one_time_psk_base64">一次性 PSK (base64)</string>
-    <string name="docklet_one_time_psk_is_missing_downgrading">缺少一次性 PSK，禁止降级为无 PSK 握手，请重新扫码或输入完整 PSK</string>
     <string name="docklet_one_time_recovery_codes">一次性恢复码</string>
     <string name="docklet_online">在线</string>
     <string name="docklet_online_2">%1$s/%2$s 在线</string>
@@ -937,7 +929,6 @@
     <string name="docklet_paired_workstations">已配对电脑</string>
     <string name="docklet_pairing">正在配对…</string>
     <string name="docklet_pairing_failed">配对失败</string>
-    <string name="docklet_pairing_qr_code_recognized_eid_connect">已成功识别配对二维码（eid=%1$s），请连接真实 Relay 后完成加密绑定</string>
     <string name="docklet_parent">上级</string>
     <string name="docklet_parent_2">"上级 "</string>
     <string name="docklet_parent_directory">上级目录</string>
@@ -999,7 +990,6 @@
     <string name="docklet_push_address">推送地址</string>
     <string name="docklet_push_channel">推送通道</string>
     <string name="docklet_push_privacy_information">推送隐私说明</string>
-    <string name="docklet_qr_code_is_missing_a_psk">二维码缺少 PSK，禁止降级为无 PSK 握手，请重新生成</string>
     <string name="docklet_question">问题 %1$s</string>
     <string name="docklet_question_details">问题详情</string>
     <string name="docklet_question_ended_text_remains_in_the">问题已结束，文字保留在输入框中</string>
@@ -1130,8 +1120,8 @@
     <string name="docklet_rose">玫瑰</string>
     <string name="docklet_run">运行</string>
     <string name="docklet_run_command">运行命令</string>
-    <string name="docklet_run_sidekick_bridge_enroll_in_the">在工作站终端执行 sidekick-bridge enroll，扫描输出的二维码并核对公钥指纹（Noise XXpsk3）。</string>
-    <string name="docklet_run_sidekick_bridge_enroll_on_your">在电脑端运行 sidekick-bridge enroll 后，点击下方按钮扫描二维码完成加密配对</string>
+    <string name="docklet_run_sidekick_bridge_enroll_in_the">在电脑终端运行下方命令。扫码后核对电脑名、核对码和指纹，再确认登录。</string>
+    <string name="docklet_run_sidekick_bridge_enroll_on_your">在电脑端运行 ~/.local/bin/docklet setup 后，点击下方按钮扫描二维码完成加密配对</string>
     <string name="docklet_running">运行中</string>
     <string name="docklet_running_2">%1$s 运行中</string>
     <string name="docklet_running_3">正在执行</string>
@@ -1334,7 +1324,6 @@
     <string name="docklet_summarize_the_key_conclusions">总结关键结论</string>
     <string name="docklet_supports_documents_and_media_up_to">支持 ≤ 16 MiB 的文档与媒体，可按目录授权</string>
     <string name="docklet_switch_automatic_approval_mode">切换自动审批模式</string>
-    <string name="docklet_switch_back_to_camera">切回相机扫码</string>
     <string name="docklet_switch_in_progress_try_again_shortly">正在切换，请稍后再试</string>
     <string name="docklet_switch_terminal">切换终端</string>
     <string name="docklet_switch_to_direct_ntfy">切到 ntfy 直连</string>
@@ -1400,7 +1389,7 @@
     <string name="docklet_the_ntfy_endpoint_must_start_with">ntfy 推送地址必须以 https:// 开头</string>
     <string name="docklet_the_previous_aside_is_still_being">上一条旁白仍在生成中，请稍候</string>
     <string name="docklet_the_returned_session_does_not_match">返回的会话与原会话不一致</string>
-    <string name="docklet_the_scanned_code_is_not_a">已扫码内容非 sidekick 配对二维码（需含 v=1/eid/psk）</string>
+    <string name="docklet_the_scanned_code_is_not_a">请扫描 Docklet 生成的配对二维码。</string>
     <string name="docklet_the_system_decides_whether_to_display">由系统决定是否显示任务胶囊</string>
     <string name="docklet_the_system_has_not_responded_check">系统尚未响应，请检查安装权限后重试</string>
     <string name="docklet_the_system_has_set_the_current">系统已将当前任务设为实时更新</string>
@@ -1621,4 +1610,16 @@
     <string name="docklet_upload_error">附件上传失败 (%1$s): %2$s</string>
     <string name="docklet_send_after_upload_error">附件已上传，但发送指令失败（附件已保留，可重试）: %1$s</string>
     <string name="docklet_reasoning_off">关闭</string>
+    <string name="pair_scan_again">重新扫码</string>
+    <string name="pair_allow_title">允许这台电脑登录吗？</string>
+    <string name="pair_allow_detail">电脑：%1$s\n核对码：%2$s\n指纹：%3$s\n\n仅当你在这台电脑上发起配对且核对码和指纹一致时继续。确认后，这台电脑会登录你的账号并与手机配对。</string>
+    <string name="pair_allow_action">登录并配对</string>
+    <string name="pair_wrong_relay">手机与电脑的中继地址不同，请核对后再扫码。</string>
+    <string name="pair_wait_online">已授权，正在等待电脑上线…</string>
+    <string name="pair_online_timeout">电脑没有响应，请检查 Bridge 状态后重新运行 setup。</string>
+    <string name="pair_expired">二维码已过期或已使用，请重新运行 setup。</string>
+    <string name="pair_link_title">配对这台电脑吗？</string>
+    <string name="pair_link_detail">电脑：%1$s\n核对码：%2$s\n指纹：%3$s\n\n请确认以上信息与自己电脑上的终端一致。</string>
+    <string name="pair_link_action">确认配对</string>
+    <string name="pair_demo_recognized">已识别电脑 %1$s。演示模式不会发起配对。</string>
 </resources>

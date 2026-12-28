@@ -443,26 +443,20 @@ class RelaySocketManager(
             pendingHandshakes.remove(bridgeId)?.completeExceptionally(PinMismatchException(bridgeId))
             return
         }
-        if (!isXX && expected != null) {
-            // Pin was already validated against SecretStore before sending m1.
-            // Complete synchronously on the WebSocket reader thread to avoid an
-            // extra dispatch race before queued RPCs start sending.
+        if (isXX || expected != null) {
+            // 首次配对由发起协程在确认响应后写入公钥。KK 已在发出首包前检查。
             pendingHandshakes.remove(bridgeId)?.complete(Unit)
             return
         }
         CoroutineScope(Dispatchers.IO).launch {
-            if (isXX && remoteStatic.size == 32) {
-                secretStore.pinPeer(bridgeId, remoteStatic)
-            } else {
-                val pinned = secretStore.getPeerPin(bridgeId)
-                if (pinned == null || !pinned.contentEquals(remoteStatic)) {
-                    if (noiseSessions.remove(bridgeId, sess)) {
-                        sess.close()
-                    }
-                    _pinMismatches.tryEmit(bridgeId)
-                    pendingHandshakes.remove(bridgeId)?.completeExceptionally(PinMismatchException(bridgeId))
-                    return@launch
+            val pinned = secretStore.getPeerPin(bridgeId)
+            if (pinned == null || !pinned.contentEquals(remoteStatic)) {
+                if (noiseSessions.remove(bridgeId, sess)) {
+                    sess.close()
                 }
+                _pinMismatches.tryEmit(bridgeId)
+                pendingHandshakes.remove(bridgeId)?.completeExceptionally(PinMismatchException(bridgeId))
+                return@launch
             }
             pendingHandshakes.remove(bridgeId)?.complete(Unit)
         }
@@ -471,11 +465,16 @@ class RelaySocketManager(
     /**
      * Initiates a first-time Noise XXpsk3 pairing handshake. Refuses if psk is invalid.
      */
-    suspend fun pairWithBridge(bridgeId: String, pskB64: String, expectedBridgePubB64: String?) {
+    suspend fun pairWithBridge(
+        bridgeId: String,
+        pskB64: String,
+        expectedBridgePubB64: String,
+    ) {
         val psk = runCatching { Base64.getDecoder().decode(pskB64.trim()) }.getOrNull()
             ?: throw IllegalArgumentException((if (java.util.Locale.getDefault().language == "zh") "无效的 PSK，拒绝建立连接" else "Invalid PSK; connection refused"))
         require(psk.size == 32) { (if (java.util.Locale.getDefault().language == "zh") "PSK 必须为 32 字节，禁止无 PSK 降级" else "PSK must be 32 bytes; downgrade to a connection without a PSK is prohibited") }
 
+        check(awaitConnectedIfLoopActive()) { "relay websocket offline" }
         val kp = secretStore.ensureNoiseKeyPair()
         val lock = handshakeLocks.computeIfAbsent(bridgeId) { Mutex() }
         val (sess, ready) = lock.withLock {
@@ -483,10 +482,8 @@ class RelaySocketManager(
                 RelayTransientDisconnectException((if (java.util.Locale.getDefault().language == "zh") "重新配对，已重置旧握手" else "Re-pairing; old handshake reset")),
             )
             noiseSessions.remove(bridgeId)?.close()
-            if (!expectedBridgePubB64.isNullOrBlank()) {
-                expectedBridgePub[bridgeId] = Base64.getDecoder().decode(expectedBridgePubB64.trim())
-            } else {
-                expectedBridgePub.remove(bridgeId)
+            expectedBridgePub[bridgeId] = Base64.getDecoder().decode(expectedBridgePubB64).also {
+                require(it.size == 32)
             }
             val newSess = NoiseSession.xxPsk3(initiator = true, staticKey = kp, psk = psk)
             val newReady = CompletableDeferred<Unit>()
@@ -499,9 +496,18 @@ class RelaySocketManager(
             val (m1, _) = sess.writeHandshake()
             sendBinary(bridgeId, m1)
             awaitHandshake(ready)
+            val key = checkNotNull(sess.remoteStatic)
+            val oldPin = secretStore.getPeerPin(bridgeId)
+            if (key.size != 32 || (oldPin != null && !oldPin.contentEquals(key))) {
+                throw PinMismatchException(bridgeId)
+            }
+            check(withTimeoutOrNull(15_000L) { hello(bridgeId) } != null) { "Bridge hello timed out" }
+            check(noiseSessions[bridgeId] === sess)
+            secretStore.pinPeer(bridgeId, key)
         } catch (t: Throwable) {
             pendingHandshakes.remove(bridgeId, ready)
             if (noiseSessions.remove(bridgeId, sess)) {
+                rpcs.remove(bridgeId)?.failAll(RelayTransientDisconnectException("Pairing failed"))
                 sess.close()
             }
             expectedBridgePub.remove(bridgeId)

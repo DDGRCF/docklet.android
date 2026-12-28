@@ -1,5 +1,4 @@
 <resources>
-    <string name="docklet_6_digit_pairing_code_user_code">6-digit pairing code (user_code)</string>
     <string name="docklet_a_project_with_this_name_already">A project with this name already exists</string>
     <string name="docklet_a_screen_preview_is_already_active">A screen preview is already active. Try again later.</string>
     <string name="docklet_access_denied">Access denied</string>
@@ -283,7 +282,6 @@
     <string name="docklet_confirm_deletion">Confirm deletion</string>
     <string name="docklet_confirm_handoff">Confirm handoff</string>
     <string name="docklet_confirm_installation_in_the_system_dialog">Confirm installation in the system dialog. If it does not appear, open it manually.</string>
-    <string name="docklet_confirm_pairing">Confirm pairing</string>
     <string name="docklet_confirm_revocation">Confirm revocation</string>
     <string name="docklet_confirm_the_update_in_the_system">Confirm the update in the system dialog</string>
     <string name="docklet_confirming_permissions">Confirming permissions…</string>
@@ -421,7 +419,6 @@
         <item quantity="one">Demo: sending %1$s media attachment (%2$s)</item>
         <item quantity="other">Demo: sending %1$s media attachments (%2$s)</item>
     </plurals>
-    <string name="docklet_demo_verification_passed_pairing_code">Demo verification passed: pairing code %1$s</string>
     <string name="docklet_demo_video_preview">Demo video preview</string>
     <string name="docklet_denied_awaiting_response">Denied, awaiting response…</string>
     <string name="docklet_deny">Deny</string>
@@ -531,7 +528,6 @@
     <string name="docklet_enter_an_answer">Enter an answer…</string>
     <string name="docklet_enter_directory">Enter directory</string>
     <string name="docklet_enter_feedback_to_reject_and_guide">Enter feedback to reject and guide the agent…</string>
-    <string name="docklet_enter_manually">Enter manually</string>
     <string name="docklet_enter_planning">Enter planning</string>
     <string name="docklet_enter_the_16_digit_connection_code">Enter the 16-digit connection code</string>
     <string name="docklet_enter_the_6_digit_authenticator_code">Enter the 6-digit authenticator code to confirm</string>
@@ -790,7 +786,6 @@
     <string name="docklet_manage_conversations">Manage conversations · %1$s</string>
     <string name="docklet_manage_conversations_2">Manage conversations</string>
     <string name="docklet_manage_notification_channels_sounds_and_lock">Manage notification channels, sounds, and lock screen display</string>
-    <string name="docklet_manual_pairing_6_digit_pairing_code">Manual pairing (6-digit pairing code + one-time PSK)</string>
     <string name="docklet_me">Me</string>
     <string name="docklet_memory_frame">Memory frame</string>
     <string name="docklet_message">Message</string>
@@ -800,7 +795,6 @@
         <item quantity="other">%1$s minutes</item>
     </plurals>
     <string name="docklet_missing_message_history_response">Missing message history response</string>
-    <string name="docklet_missing_one_time_psk_handshake_without">Missing one-time PSK. Handshakes without a PSK are not allowed.</string>
     <string name="docklet_missing_session_details_for_recovery">Missing session details for recovery</string>
     <string name="docklet_missing_session_information_restore_from_history">Missing session information. Restore from history.</string>
     <string name="docklet_mmm_d_hh_mm">MMM d HH:mm</string>
@@ -913,8 +907,6 @@
     <string name="docklet_omp_startup_permissions_full_access">OMP startup permissions · Full access</string>
     <string name="docklet_on">On</string>
     <string name="docklet_one_time_connection_code">One-time connection code</string>
-    <string name="docklet_one_time_psk_base64">One-time PSK (base64)</string>
-    <string name="docklet_one_time_psk_is_missing_downgrading">One-time PSK is missing. Cannot downgrade to a handshake without a PSK. Scan again or enter the complete PSK.</string>
     <string name="docklet_one_time_recovery_codes">One-time recovery codes</string>
     <string name="docklet_online">Online</string>
     <string name="docklet_online_2">%1$s/%2$s online</string>
@@ -957,7 +949,6 @@
     <string name="docklet_paired_workstations">Paired workstations</string>
     <string name="docklet_pairing">Pairing…</string>
     <string name="docklet_pairing_failed">Pairing failed</string>
-    <string name="docklet_pairing_qr_code_recognized_eid_connect">Pairing QR code recognized (eid=%1$s). Connect to a real relay to complete encrypted pairing.</string>
     <string name="docklet_parent">Parent</string>
     <string name="docklet_parent_2">"Parent "</string>
     <string name="docklet_parent_directory">Parent directory</string>
@@ -1021,7 +1012,6 @@
     <string name="docklet_push_address">Push address</string>
     <string name="docklet_push_channel">Push channel</string>
     <string name="docklet_push_privacy_information">Push privacy</string>
-    <string name="docklet_qr_code_is_missing_a_psk">QR code is missing a PSK. Cannot downgrade to a handshake without a PSK. Generate a new code.</string>
     <string name="docklet_question">Question %1$s</string>
     <string name="docklet_question_details">Question details</string>
     <string name="docklet_question_ended_text_remains_in_the">Question closed. Your draft is still in the input box.</string>
@@ -1155,8 +1145,8 @@
     <string name="docklet_rose">Rose</string>
     <string name="docklet_run">Run</string>
     <string name="docklet_run_command">Run command</string>
-    <string name="docklet_run_sidekick_bridge_enroll_in_the">Run sidekick-bridge enroll in the workstation terminal, scan the resulting QR code, and verify the public key fingerprint (Noise XXpsk3).</string>
-    <string name="docklet_run_sidekick_bridge_enroll_on_your">Run sidekick-bridge enroll on your workstation, then tap the button below to scan the QR code and complete encrypted pairing.</string>
+    <string name="docklet_run_sidekick_bridge_enroll_in_the">Run the command below on your computer. After scanning, check the computer name, code and fingerprint before approving sign-in.</string>
+    <string name="docklet_run_sidekick_bridge_enroll_on_your">Run ~/.local/bin/docklet setup on your workstation, then tap the button below to scan the QR code and complete encrypted pairing.</string>
     <string name="docklet_running">Running</string>
     <string name="docklet_running_2">%1$s running</string>
     <string name="docklet_running_3">Running</string>
@@ -1365,7 +1355,6 @@
     <string name="docklet_summarize_the_key_conclusions">Summarize the key conclusions</string>
     <string name="docklet_supports_documents_and_media_up_to">Supports documents and media up to 16 MiB · Grant access by folder</string>
     <string name="docklet_switch_automatic_approval_mode">Switch automatic approval mode</string>
-    <string name="docklet_switch_back_to_camera">Switch back to camera</string>
     <string name="docklet_switch_in_progress_try_again_shortly">Switch in progress. Try again shortly.</string>
     <string name="docklet_switch_terminal">Switch terminal</string>
     <string name="docklet_switch_to_direct_ntfy">Switch to direct ntfy</string>
@@ -1431,7 +1420,7 @@
     <string name="docklet_the_ntfy_endpoint_must_start_with">The ntfy endpoint must start with https://</string>
     <string name="docklet_the_previous_aside_is_still_being">The previous aside is still generating. Please wait.</string>
     <string name="docklet_the_returned_session_does_not_match">The returned session does not match the original</string>
-    <string name="docklet_the_scanned_code_is_not_a">The scanned code is not a Docklet pairing QR code (requires v=1/eid/psk)</string>
+    <string name="docklet_the_scanned_code_is_not_a">Scan a pairing QR code generated by Docklet.</string>
     <string name="docklet_the_system_decides_whether_to_display">The system decides whether to display the task capsule</string>
     <string name="docklet_the_system_has_not_responded_check">The system has not responded. Check installation permissions and try again.</string>
     <string name="docklet_the_system_has_set_the_current">The system has set the current task as a live update</string>
@@ -1654,4 +1643,16 @@
     <string name="docklet_upload_error">Could not upload %1$s: %2$s</string>
     <string name="docklet_send_after_upload_error">Attachments uploaded, but sending failed. Attachments kept for retry: %1$s</string>
     <string name="docklet_reasoning_off">Off</string>
+    <string name="pair_scan_again">Scan again</string>
+    <string name="pair_allow_title">Allow this computer to sign in?</string>
+    <string name="pair_allow_detail">Computer: %1$s\nCode: %2$s\nFingerprint: %3$s\n\nOnly continue if you initiated setup on this computer and the code and fingerprint match. This signs the computer in to your account and pairs it with this phone.</string>
+    <string name="pair_allow_action">Sign in and pair</string>
+    <string name="pair_wrong_relay">Different relay. Check the relay on the phone and computer.</string>
+    <string name="pair_wait_online">Authorized. Waiting for the computer to come online…</string>
+    <string name="pair_online_timeout">Computer did not respond. Check Bridge and run setup again.</string>
+    <string name="pair_expired">Code expired or already used. Run setup again.</string>
+    <string name="pair_link_title">Pair this computer?</string>
+    <string name="pair_link_detail">Computer: %1$s\nCode: %2$s\nFingerprint: %3$s\n\nCheck these details against your own terminal.</string>
+    <string name="pair_link_action">Pair</string>
+    <string name="pair_demo_recognized">Recognized %1$s. Pairing is disabled in demo mode.</string>
 </resources>

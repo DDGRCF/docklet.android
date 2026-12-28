@@ -116,7 +116,7 @@ class RelaySocketAndApiIntegrationTest {
                 """{"ok":true,"enroll_id":"e-1","bridge_device_id":"br-1","bridge_name":"mac-studio","bridge_pubkey":"YnI="}""",
             ),
         )
-        val app = api.approveEnroll(baseUrl, reg.access_token, "e-1", null, reg.device_id)
+        val app = api.approveEnroll(baseUrl, reg.access_token, "e-1", reg.device_id)
         assertTrue(app.ok)
         assertEquals("br-1", app.bridge_device_id)
         assertEquals("/devices/enroll/approve", server.takeRequest().path)
@@ -383,12 +383,10 @@ class RelaySocketAndApiIntegrationTest {
         try {
             withTimeout(15_000L) {
                 mgr.connectionState.first { it == ConnectionState.CONNECTED }
-                mgr.pairWithBridge(bridgeId, pskB64, bridgePubB64)
                 val err = runCatching {
-                    mgr.request(bridgeId) { id ->
-                        Frame(id = id, list_sessions = dev.ddgrcf.sidekick.proto.v1.ListSessionsRequest())
-                    }
+                    mgr.pairWithBridge(bridgeId, pskB64, bridgePubB64)
                 }.exceptionOrNull()
+                assertTrue("未确认的工作站不可保存", store.getPeerPin(bridgeId) == null)
                 assertTrue("expected the inflight RPC to fail, got $err", err is IllegalStateException)
                 assertTrue("expected peer-offline reason, got ${err?.message}", err?.message?.contains("peer offline") == true)
                 // The bridge must be marked offline so the UI stops offering actions on it.
