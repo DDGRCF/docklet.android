@@ -3,6 +3,7 @@ package dev.ddgrcf.sidekick.ui
 import dev.ddgrcf.sidekick.R
 import dev.ddgrcf.sidekick.i18n.tr
 import dev.ddgrcf.sidekick.ui.theme.DarkColorScheme
+import dev.ddgrcf.sidekick.ui.theme.SidekickThemeExtras
 import android.content.pm.ActivityInfo
 import android.os.Build
 import android.view.HapticFeedbackConstants
@@ -308,6 +309,7 @@ internal fun DesktopPane(
             val drag = rememberDraggableState { delta ->
                 layout.dragBy(delta, density.density)
             }
+            HorizontalDivider(thickness = 0.5.dp, color = SidekickThemeExtras.colors.hairline)
             Box(
                 Modifier.fillMaxWidth().height(24.dp).background(strip)
                     .draggable(
@@ -351,6 +353,8 @@ private fun PreviewControls(
     val focus = LocalFocusManager.current
     val shape = RoundedCornerShape(10.dp)
     val view = LocalView.current
+    val colors = MaterialTheme.colorScheme
+    val extras = SidekickThemeExtras.colors
     fun feedback(on: Boolean) {
         view.performHapticFeedback(if (Build.VERSION.SDK_INT >= 34) {
             if (on) HapticFeedbackConstants.TOGGLE_ON else HapticFeedbackConstants.TOGGLE_OFF
@@ -358,7 +362,14 @@ private fun PreviewControls(
     }
     // Keep 48 dp hit targets where possible and fit all actions in narrow floating windows.
     Box(Modifier.padding(4.dp)) {
-        Box(Modifier.matchParentSize().padding(8.dp).background(Color.Black.copy(alpha = .68f), shape))
+        val pillModifier = if (live) {
+            Modifier.matchParentSize().padding(8.dp).background(Color.Black.copy(alpha = .68f), shape)
+        } else {
+            Modifier.matchParentSize().padding(8.dp)
+                .background(colors.surface, shape)
+                .border(0.5.dp, extras.hairline, shape)
+        }
+        Box(pillModifier)
         val hasMouse = sources.inputs and 2 != 0
         val hasKeyboard = sources.inputs and 1 != 0
         val count = if (!live) 1 else (if (layout.keyboard) 1 else if (mode == DesktopMode.Full) 4 else 3) +
@@ -369,7 +380,11 @@ private fun PreviewControls(
                 @Composable fun button(icon: ImageVector, label: String, active: Boolean? = null, action: () -> Unit) {
                     val source = remember { MutableInteractionSource() }
                     val tint by animateColorAsState(
-                        if (active == true) DarkColorScheme.onPrimaryContainer else Color.White,
+                        when {
+                            active == true -> DarkColorScheme.onPrimaryContainer
+                            live -> Color.White
+                            else -> colors.onSurfaceVariant
+                        },
                         animationSpec = tween(110), label = "inputTint",
                     )
                     Box(
@@ -383,7 +398,7 @@ private fun PreviewControls(
                         Box(
                             Modifier.size(32.dp).clip(shape)
                                 .background(if (active == true) DarkColorScheme.primaryContainer else Color.Transparent)
-                                .indication(source, ripple(color = Color.White)),
+                                .indication(source, ripple(color = if (live) Color.White else colors.onSurface)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(icon, label, Modifier.size(18.dp), tint = tint)

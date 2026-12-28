@@ -18,13 +18,22 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import dev.ddgrcf.sidekick.BuildConfig
 import org.webrtc.SurfaceViewRenderer
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.TvOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import dev.ddgrcf.sidekick.ui.theme.SidekickThemeExtras
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -271,20 +280,44 @@ internal fun DesktopPreview(
                 val colors = MaterialTheme.colorScheme
                 Column(
                     Modifier.fillMaxSize().background(colors.surfaceContainerLow)
-                        .verticalScroll(rememberScrollState()).padding(horizontal = 52.dp, vertical = 8.dp),
+                        .verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+                    verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
                 ) {
-                    if (failure == null) {
-                        CircularProgressIndicator(Modifier.size(20.dp), color = colors.secondary, strokeWidth = 2.dp)
-                    }
-                    Text(
-                        failure ?: label,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (failure == null) colors.onSurfaceVariant else colors.error,
-                    )
-                    if (failure != null) {
+                    val errorText = failure
+                    if (errorText == null) {
+                        CircularProgressIndicator(Modifier.size(20.dp), color = colors.primary, strokeWidth = 2.dp)
+                        Text(
+                            label,
+                            textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                            modifier = Modifier.widthIn(max = 300.dp),
+                        )
+                    } else {
+                        val isLockError = errorText.contains("锁屏") || errorText.contains("lock", ignoreCase = true)
+                        Surface(
+                            shape = CircleShape,
+                            color = colors.errorContainer.copy(alpha = 0.72f),
+                            border = BorderStroke(0.5.dp, colors.error.copy(alpha = 0.22f)),
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (isLockError) Icons.Rounded.Lock else Icons.Rounded.TvOff,
+                                    contentDescription = null,
+                                    tint = colors.error,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            errorText,
+                            textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurface,
+                            modifier = Modifier.widthIn(max = 300.dp),
+                        )
                         DesktopRetryActions(options, startup.preparing) {
                             options = it
                             attempt++
@@ -303,14 +336,53 @@ internal fun DesktopRetryActions(
     preparing: Boolean,
     reconnect: (DesktopPreviewOptions) -> Unit,
 ) {
-    FlowRow(horizontalArrangement = Arrangement.Center) {
-        TextButton(onClick = { reconnect(options.retry(preparing)) }) { Text(tr(R.string.docklet_reconnect)) }
-        TextButton(onClick = { reconnect(options.reselect()) }) {
-            Text(tr(R.string.docklet_select_again_on_computer))
+    val colors = MaterialTheme.colorScheme
+    val extras = SidekickThemeExtras.colors
+    val pill = RoundedCornerShape(50)
+    val secondaryBorder = BorderStroke(0.5.dp, extras.hairline)
+    val secondaryColors = ButtonDefaults.outlinedButtonColors(
+        containerColor = colors.surface,
+        contentColor = colors.onSurface,
+    )
+    FlowRow(
+        modifier = Modifier.padding(top = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        FilledTonalButton(
+            onClick = { reconnect(options.retry(preparing)) },
+            shape = pill,
+            colors = ButtonDefaults.filledTonalButtonColors(
+                containerColor = colors.primaryContainer,
+                contentColor = colors.onPrimaryContainer,
+            ),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+            modifier = Modifier.height(36.dp),
+        ) {
+            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(5.dp))
+            Text(tr(R.string.docklet_reconnect), style = MaterialTheme.typography.labelMedium)
+        }
+        OutlinedButton(
+            onClick = { reconnect(options.reselect()) },
+            shape = pill,
+            border = secondaryBorder,
+            colors = secondaryColors,
+            contentPadding = PaddingValues(horizontal = 13.dp, vertical = 0.dp),
+            modifier = Modifier.height(36.dp),
+        ) {
+            Text(tr(R.string.docklet_select_again_on_computer), style = MaterialTheme.typography.labelMedium)
         }
         if (options.pointer) {
-            TextButton(onClick = { reconnect(options.retry(preparing, viewOnly = true)) }) {
-                Text(tr(R.string.docklet_view_only))
+            OutlinedButton(
+                onClick = { reconnect(options.retry(preparing, viewOnly = true)) },
+                shape = pill,
+                border = secondaryBorder,
+                colors = secondaryColors,
+                contentPadding = PaddingValues(horizontal = 13.dp, vertical = 0.dp),
+                modifier = Modifier.height(36.dp),
+            ) {
+                Text(tr(R.string.docklet_view_only), style = MaterialTheme.typography.labelMedium)
             }
         }
     }
