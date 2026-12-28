@@ -599,8 +599,7 @@ internal fun SessionComposer(
                 onSelectFile = { file ->
                     val range = atMatch?.range
                     if (range != null) {
-                        val leadingSpace = if (text.substring(range).startsWith(" ")) " " else ""
-                        updateText(text.replaceRange(range, "$leadingSpace@${file.relPath} "))
+                        updateText(text.replaceRange(range, "@${file.relPath} "))
                     } else {
                         updateText("$text@${file.relPath} ")
                     }

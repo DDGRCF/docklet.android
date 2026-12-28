@@ -2,21 +2,24 @@ package dev.ddgrcf.sidekick.groups
 
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource as tr
@@ -36,16 +39,22 @@ private val SpinnerSize = 12.dp
 /** 多人时先点开头像堆，再选成员；只有一人时直接进入。 */
 @Composable
 internal fun GroupReplyProgress(
-    room: AgentGroup, members: List<String>, avatars: GroupAvatars, jump: (String) -> Unit, modifier: Modifier,
+    room: AgentGroup,
+    members: List<String>,
+    avatars: GroupAvatars,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    jump: (String) -> Unit,
+    modifier: Modifier,
 ) {
     if (members.isEmpty()) return
     val single = members.size == 1
-    var expanded by rememberSaveable(room.id, room.run_id, single) { mutableStateOf(false) }
+    val open = !single && expanded
     val step by animateDpAsState(
-        if (expanded) MemberWidth else StackedStep, tween(260), label = "groupReplyStep",
+        if (open) MemberWidth else StackedStep, tween(260), label = "groupReplyStep",
     )
     // 移动中的头像不接收跳转，避免连续点按时误进相邻成员的会话。
-    val selectable = single || (expanded && step == MemberWidth)
+    val selectable = single || (open && step == MemberWidth)
     val enter = tr(R.string.group_member_enter)
     val colors = MaterialTheme.colorScheme
     val tint = colors.onSurfaceVariant
@@ -56,11 +65,15 @@ internal fun GroupReplyProgress(
         val capacity = (constraints.maxWidth / slotPx - 1).coerceAtLeast(1)
         val visible = if (members.size <= capacity) members.size else capacity - 1
         val target = Modifier.size(MemberWidth, 48.dp).clip(CircleShape)
-        val expand = if (!single && !expanded) Modifier.clickable(
-            interactionSource = null, indication = null, role = Role.Button,
-            onClickLabel = tr(R.string.group_progress_expand),
-        ) { expanded = true } else Modifier
-        Row(Modifier.testTag("group_reply_row").then(expand), verticalAlignment = Alignment.CenterVertically) {
+        val rowAction = when {
+            !single && !open -> Modifier.clickable(
+                interactionSource = null, indication = null, role = Role.Button,
+                onClickLabel = tr(R.string.group_progress_expand),
+            ) { onExpandedChange(true) }
+            open -> Modifier.pointerInput(Unit) { detectTapGestures {} }
+            else -> Modifier
+        }
+        Row(Modifier.testTag("group_reply_row").then(rowAction), verticalAlignment = Alignment.CenterVertically) {
             Row(horizontalArrangement = Arrangement.spacedBy(step - MemberWidth)) {
                 for (tool in members.take(visible)) key(tool) {
                     val action = if (selectable) {
@@ -82,7 +95,7 @@ internal fun GroupReplyProgress(
                 }
             }
             if (visible < members.size) {
-                var menu by remember(room.id, room.run_id, expanded) { mutableStateOf(false) }
+                var menu by remember(room.id, room.run_id, open) { mutableStateOf(false) }
                 val action = if (selectable) Modifier.clickable(
                     role = Role.Button, onClickLabel = tr(R.string.group_progress_all),
                 ) { menu = true } else Modifier
@@ -91,7 +104,13 @@ internal fun GroupReplyProgress(
                         Text("+${members.size - visible}", style = MaterialTheme.typography.labelMedium,
                             color = tint, maxLines = 1)
                     }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenu(
+                        expanded = menu,
+                        onDismissRequest = { menu = false },
+                        shape = RoundedCornerShape(16.dp),
+                        containerColor = colors.surfaceContainer,
+                        border = BorderStroke(0.5.dp, colors.outlineVariant),
+                    ) {
                         for (tool in members) key(tool) {
                             DropdownMenuItem(
                                 text = { Text(room.memberName(avatars, tool), maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -102,9 +121,9 @@ internal fun GroupReplyProgress(
                     }
                 }
             }
-            val collapse = if (expanded) Modifier.clickable(
+            val collapse = if (open) Modifier.clickable(
                 role = Role.Button, onClickLabel = tr(R.string.group_progress_collapse),
-            ) { expanded = false } else Modifier
+            ) { onExpandedChange(false) } else Modifier
             Box(target.then(collapse).padding(start = 4.dp), contentAlignment = Alignment.CenterStart) {
                 CircularProgressIndicator(
                     Modifier.size(SpinnerSize).testTag("group_reply_progress").semantics { contentDescription = description },

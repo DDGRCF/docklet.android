@@ -63,7 +63,7 @@ internal fun GroupRow(
                         val date = Instant.ofEpochMilli(room.updated_unix_ms).atZone(ZoneId.systemDefault())
                         val format = if (date.toLocalDate() == LocalDate.now()) DateTimeFormatter.ofPattern("HH:mm")
                             else DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT)
-                        Text(format.format(date), style = typography.labelSmall, maxLines = 1, color = colors.onSurfaceVariant)
+                        Text(format.format(date), style = typography.labelSmall.copy(fontFeatureSettings = "tnum"), maxLines = 1, color = colors.onSurfaceVariant)
                     }
                 }
                 if (post != null) {

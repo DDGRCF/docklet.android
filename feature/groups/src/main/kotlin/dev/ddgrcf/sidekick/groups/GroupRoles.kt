@@ -1,5 +1,6 @@
 package dev.ddgrcf.sidekick.groups
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -66,8 +67,13 @@ internal fun RolePicker(
                 maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
             Icon(Icons.Rounded.ExpandMore, null, Modifier.size(16.dp))
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false },
-            containerColor = MaterialTheme.colorScheme.surface) {
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            shape = RoundedCornerShape(16.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
             for (role in presets) {
                 DropdownMenuItem(text = { Text(role) },
                     trailingIcon = if (role != value) null else ({ Icon(Icons.Rounded.Check, null) }),

@@ -1,13 +1,17 @@
 package dev.ddgrcf.sidekick.groups
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.semantics.contentDescription
@@ -26,7 +30,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Reply
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -34,11 +40,17 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource as tr
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.ddgrcf.sidekick.proto.v1.AgentGroup
@@ -73,12 +85,14 @@ internal class GroupReading(var seq: Long = 0L, var offset: Int = 0, var tail: L
 }
 
 @Composable
-private fun Modifier.dismissGroupInputOnGesture(list: LazyListState): Modifier {
+private fun Modifier.dismissGroupInputOnGesture(list: LazyListState, onDismiss: () -> Unit = {}): Modifier {
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val currentDismiss by rememberUpdatedState(onDismiss)
     fun dismiss() {
         focus.clearFocus(force = true)
         keyboard?.hide()
+        currentDismiss()
     }
     // 只响应列表自身的手势，自动跟随、跳到 @ 和键盘调整视口都不能打断输入。
     LaunchedEffect(list, focus, keyboard) {
@@ -142,6 +156,10 @@ internal fun ColumnScope.GroupChat(
     }
     var followBottom by remember(list) { mutableStateOf(anchor < 0) }
     var unseen by rememberSaveable(room.id) { mutableStateOf(false) }
+    var progressExpanded by rememberSaveable(room.id, room.run_id, responding.size == 1) { mutableStateOf(false) }
+    LaunchedEffect(responding.size) {
+        if (responding.size <= 1) progressExpanded = false
+    }
     var mentionTarget by remember { mutableStateOf<Pair<Long, String>?>(null) }
     var mentionSeq by remember { mutableLongStateOf(0L) }
     val tailKey = (room.posts.lastOrNull()?.seq ?: 0L) to progressItems
@@ -236,10 +254,21 @@ internal fun ColumnScope.GroupChat(
             question.seq to GroupMentions(uniqueMentionNames(roster), roster.filterKeys { it in names }, primary, jump)
         }
     }
+    val farFromBottom by remember(list) {
+        derivedStateOf {
+            if (!list.canScrollForward) return@derivedStateOf false
+            val info = list.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull() ?: return@derivedStateOf false
+            val itemsRemaining = info.totalItemsCount - 1 - lastVisible.index
+            val overflowPx = lastVisible.offset + lastVisible.size - info.viewportEndOffset
+            itemsRemaining >= 2 || overflowPx > info.viewportSize.height / 2
+        }
+    }
+    val showBottomJump = unseen || (!followBottom && farFromBottom)
     val rowGap = if (responding.isEmpty()) 22.dp else 8.dp
     Box(Modifier.weight(1f).fillMaxWidth()) {
         LazyColumn(
-            Modifier.fillMaxSize().dismissGroupInputOnGesture(list), state = list,
+            Modifier.fillMaxSize().dismissGroupInputOnGesture(list, onDismiss = { progressExpanded = false }), state = list,
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp,
                 bottom = if (responding.isNotEmpty() && waiting.isEmpty()) 6.dp else 14.dp),
             verticalArrangement = Arrangement.spacedBy(rowGap),
@@ -252,19 +281,31 @@ internal fun ColumnScope.GroupChat(
                             avatars.Portrait(room, name, 64.dp, edit = true, slot = GroupPortraitSlot.MESSAGE)
                         }
                     }
-                    Text(room.members.joinToString(" · ") { room.memberName(avatars, it) }, style = MaterialTheme.typography.titleMedium)
+                    Text(room.members.joinToString(" · ") { room.memberName(avatars, it) },
+                        style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
                     Text(tr(R.string.group_start), style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                 }
             }
             items(room.posts, key = { it.seq }) { post ->
-                val tint by androidx.compose.animation.animateColorAsState(
-                    if (highlight == post.seq) primary.copy(alpha = .09f) else androidx.compose.ui.graphics.Color.Transparent,
+                val tint by animateColorAsState(
+                    if (highlight == post.seq) primary.copy(alpha = .09f) else Color.Transparent,
                     label = "mentionTarget",
                 )
                 // 消息之间仍留 22dp，末条消息和进度之间只留 8dp，另有透明的点击留白。
                 val gap = if (post.seq == room.posts.last().seq) 0.dp else 22.dp - rowGap
-                Column(Modifier.fillMaxWidth().padding(bottom = gap).background(tint, RoundedCornerShape(12.dp))) {
+                Column(Modifier.fillMaxWidth().padding(bottom = gap).drawBehind {
+                    if (tint.alpha > 0f) {
+                        val hx = 8.dp.toPx()
+                        val vy = 6.dp.toPx()
+                        drawRoundRect(
+                            color = tint,
+                            topLeft = Offset(-hx, -vy),
+                            size = Size(size.width + hx * 2, size.height + vy * 2),
+                            cornerRadius = CornerRadius(12.dp.toPx()),
+                        )
+                    }
+                }) {
                     // 迟到的答复仍属于原问题。仅在它与补充交错时标记来源。
                     if (post.kind != "question" && post.topic_seq > 0L &&
                         room.posts.any { it.continues_topic > 0L && it.seq in (post.topic_seq + 1) until post.seq }) {
@@ -290,42 +331,89 @@ internal fun ColumnScope.GroupChat(
                 }
             }
             if (responding.isNotEmpty()) item(key = "group_progress") {
-                GroupReplyProgress(room, responding, avatars, jump,
-                    Modifier.animateItem(fadeInSpec = tween(190), placementSpec = tween(230), fadeOutSpec = tween(110)))
+                GroupReplyProgress(
+                    room = room,
+                    members = responding,
+                    avatars = avatars,
+                    expanded = progressExpanded,
+                    onExpandedChange = { progressExpanded = it },
+                    jump = jump,
+                    modifier = Modifier.animateItem(fadeInSpec = tween(190), placementSpec = tween(230), fadeOutSpec = tween(110)),
+                )
             }
             items(waiting, key = { "waiting_$it" }) { tool ->
                 WaitingMemberRow(room, tool, avatars, links.getValue(tool).state, jump,
                     Modifier.animateItem(fadeInSpec = tween(190), placementSpec = tween(230), fadeOutSpec = tween(110)))
             }
         }
-        SnackbarHost(notice, Modifier.align(Alignment.BottomCenter))
-        androidx.compose.animation.AnimatedVisibility(
-            visible = unseen,
-            enter = fadeIn(tween(150)) + scaleIn(tween(150), initialScale = 0.9f),
-            exit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.9f),
+        if (locating) {
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth().height(2.dp).align(Alignment.TopCenter),
+            )
+        }
+        Column(
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Surface(
-                onClick = {
-                    scope.launch {
-                        unseen = false
-                        followBottom = true
-                        messages.scrollToEnd(list, totalItems - 1)
-                    }
-                },
-                shape = RoundedCornerShape(50),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                shadowElevation = 3.dp,
-                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+            SnackbarHost(notice)
+            AnimatedVisibility(
+                visible = showBottomJump,
+                enter = fadeIn(tween(150)) + scaleIn(tween(170), initialScale = 0.88f),
+                exit = fadeOut(tween(130)) + scaleOut(tween(130), targetScale = 0.88f),
             ) {
-                Row(
-                    Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                val highlighted = unseen || active.isNotEmpty()
+                val colors = MaterialTheme.colorScheme
+                val containerColor by animateColorAsState(
+                    if (highlighted) colors.primaryContainer else colors.surface,
+                    tween(140), label = "groupJumpContainer",
+                )
+                val contentColor by animateColorAsState(
+                    if (highlighted) colors.onPrimaryContainer else colors.onSurface,
+                    tween(140), label = "groupJumpContent",
+                )
+                val borderColor by animateColorAsState(
+                    if (highlighted) colors.primary.copy(alpha = 0.35f) else colors.outlineVariant,
+                    tween(140), label = "groupJumpBorder",
+                )
+                Surface(
+                    onClick = {
+                        scope.launch {
+                            unseen = false
+                            followBottom = true
+                            messages.scrollToEnd(list, totalItems - 1)
+                        }
+                    },
+                    shape = RoundedCornerShape(50),
+                    color = containerColor,
+                    contentColor = contentColor,
+                    shadowElevation = 2.dp,
+                    border = BorderStroke(if (highlighted) 0.75.dp else 0.5.dp, borderColor),
                 ) {
-                    Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(16.dp))
-                    Text(tr(R.string.group_new_messages), style = MaterialTheme.typography.labelMedium)
+                    Row(
+                        modifier = Modifier
+                            .height(40.dp)
+                            .animateContentSize(tween(180))
+                            .padding(horizontal = if (unseen) 14.dp else 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ArrowDownward,
+                            contentDescription = if (unseen) null else tr(R.string.group_back_to_bottom),
+                            modifier = Modifier.size(18.dp),
+                        )
+                        AnimatedVisibility(
+                            visible = unseen,
+                            enter = fadeIn(tween(140)) + expandHorizontally(tween(180)),
+                            exit = fadeOut(tween(100)) + shrinkHorizontally(tween(140)),
+                        ) {
+                            Text(
+                                text = tr(R.string.group_new_messages),
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.padding(start = 6.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -337,11 +425,18 @@ internal fun ColumnScope.GroupChat(
             !snapshot.auto_sessions_supported && !media?.draftKeys.isNullOrEmpty() -> R.string.group_member_image_hint
             else -> null
         }
-        if (hint != null) Text(tr(hint), Modifier.padding(horizontal = 20.dp),
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (hint != null) Surface(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            Text(tr(hint), Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
     GroupComposer(room, busy, avatars, action, rows, media, draft,
-        snapshot.listeners_supported, snapshot.interjections_supported, mentionTarget, send)
+        snapshot.listeners_supported, snapshot.interjections_supported, mentionTarget,
+        onFocus = { progressExpanded = false }, send = send)
     avatars.MemberEditor(room, active, links.mapValues { it.value.state })
 }
 
@@ -380,7 +475,21 @@ private fun GroupMessage(
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         messages.Author(name, label) { avatars.ReplyPortrait(room, tool, livePortrait) }
         if (post.kind == "error") {
-            Text(memberError(post.text), color = MaterialTheme.colorScheme.error)
+            val colors = MaterialTheme.colorScheme
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = colors.errorContainer.copy(alpha = 0.65f),
+                border = BorderStroke(0.5.dp, colors.error.copy(alpha = 0.25f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.ErrorOutline, null, Modifier.size(16.dp), tint = colors.error)
+                    Text(memberError(post.text), style = MaterialTheme.typography.bodySmall, color = colors.onErrorContainer)
+                }
+            }
         } else if (post.text.isNotBlank()) {
             messages.Body(post.text, remember(mentions) { mentions::body })
             messages.Actions(post.text, name, selected, if (present) ({ onMention(tool) }) else null)
@@ -393,24 +502,35 @@ private fun WaitingMemberRow(
     room: AgentGroup, tool: String, avatars: GroupAvatars, state: String, jump: (String) -> Unit, modifier: Modifier,
 ) {
     val label = tr(R.string.group_member_enter)
-    Row(
-        modifier.fillMaxWidth().clickable(onClickLabel = label) { jump(tool) }.heightIn(min = 48.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = { jump(tool) },
+        modifier = modifier.fillMaxWidth().semantics { contentDescription = label },
+        shape = RoundedCornerShape(14.dp),
+        color = colors.tertiaryContainer.copy(alpha = 0.42f),
+        border = BorderStroke(0.5.dp, colors.tertiary.copy(alpha = 0.35f)),
     ) {
-        avatars.ReplyPortrait(room, tool, live = true, state = state)
-        Text(
-            room.memberName(avatars, tool), modifier = Modifier.weight(1f, fill = false),
-            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-        Crossfade(state, animationSpec = tween(180), label = "waitingStatus") { current ->
-            val tint = MaterialTheme.colorScheme.tertiary
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(if (current == "approval") Icons.Rounded.VerifiedUser else Icons.AutoMirrored.Rounded.Reply,
-                    contentDescription = null, tint = tint, modifier = Modifier.size(15.dp))
-                Text(sessionState(current), style = MaterialTheme.typography.bodySmall, color = tint,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            avatars.ReplyPortrait(room, tool, live = true, state = state, editable = false)
+            Text(
+                room.memberName(avatars, tool), modifier = Modifier.weight(1f, fill = false),
+                style = MaterialTheme.typography.titleSmall, color = colors.onSurface,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Crossfade(state, animationSpec = tween(180), label = "waitingStatus", modifier = Modifier.weight(1f)) { current ->
+                val tint = colors.tertiary
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Icon(if (current == "approval") Icons.Rounded.VerifiedUser else Icons.AutoMirrored.Rounded.Reply,
+                        contentDescription = null, tint = tint, modifier = Modifier.size(15.dp))
+                    Text(sessionState(current), style = MaterialTheme.typography.labelMedium, color = tint,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
+            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = colors.tertiary, modifier = Modifier.size(18.dp))
         }
     }
 }

@@ -1,11 +1,14 @@
 package dev.ddgrcf.sidekick.groups
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
@@ -209,10 +212,20 @@ fun AgentGroups(
                     windowInsets = WindowInsets(0),
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                     title = {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(room?.name ?: tr(R.string.group_title), modifier = Modifier.weight(1f, fill = false),
-                                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val canManage = !editing && !busy && room != null && room.run_id.isEmpty()
+                        Column(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(enabled = canManage, onClickLabel = tr(R.string.group_edit)) { openEditor() }
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                room?.name ?: tr(R.string.group_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                             if (room != null) {
                                 val links = room.profiles.count { it.session_id.isNotEmpty() }
                                 val mode = when {
@@ -220,8 +233,13 @@ fun AgentGroups(
                                     links > 0 -> tr(R.string.group_member_link_count, links)
                                     else -> tr(R.string.group_member_only_chat)
                                 }
-                                Text(mode, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    mode,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                         }
                     },
@@ -239,7 +257,7 @@ fun AgentGroups(
                                 Text(tr(R.string.group_roles_short))
                             }
                         }
-                        if (!editing && snapshot != null && room?.run_id.isNullOrEmpty()) {
+                        if (!editing && snapshot != null) {
                             if (room == null) {
                                 FilledTonalButton({ openEditor() }, enabled = !busy, modifier = Modifier.padding(end = 12.dp),
                                     contentPadding = PaddingValues(horizontal = 14.dp)) {
@@ -248,10 +266,11 @@ fun AgentGroups(
                                     Text(tr(R.string.group_new_short))
                                 }
                             } else {
-                                if (snapshot?.profiles_supported == true) IconButton({ openEditor(invite = true) }, enabled = !busy) {
+                                val canEdit = !busy && room.run_id.isEmpty()
+                                if (snapshot?.profiles_supported == true) IconButton({ openEditor(invite = true) }, enabled = canEdit) {
                                     Icon(Icons.Rounded.PersonAdd, tr(R.string.group_invite_existing))
                                 }
-                                IconButton({ openEditor() }, enabled = !busy) {
+                                IconButton({ openEditor() }, enabled = canEdit) {
                                     Icon(Icons.Rounded.Tune, tr(R.string.group_edit))
                                 }
                             }
@@ -259,12 +278,38 @@ fun AgentGroups(
                     },
                 )
                 HorizontalDivider(thickness = .5.dp, color = layout.hairline)
-                if (!editing && (offline || failed)) Text(
-                    tr(if (failed) R.string.group_failed else R.string.group_offline),
-                    Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error,
-                )
+                if (!editing && (offline || failed)) {
+                    val colors = MaterialTheme.colorScheme
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        color = colors.errorContainer,
+                        border = BorderStroke(0.5.dp, colors.error.copy(alpha = 0.25f)),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = if (failed && !offline) 4.dp else 12.dp, top = 8.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Rounded.ErrorOutline, null, Modifier.size(16.dp), tint = colors.error)
+                            Text(
+                                tr(if (failed) R.string.group_failed else R.string.group_offline),
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onErrorContainer,
+                            )
+                            if (failed && !offline) {
+                                IconButton(onClick = { failed = false }, modifier = Modifier.size(28.dp)) {
+                                    Icon(Icons.Rounded.Close, tr(R.string.group_dismiss), Modifier.size(16.dp), tint = colors.onErrorContainer)
+                                }
+                            }
+                        }
+                    }
+                }
                 when {
-                    snapshot == null -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+                    snapshot == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
                     room == null -> LazyColumn(Modifier.fillMaxSize()) {
                         if (snapshot?.groups.isNullOrEmpty()) item {
                             Column(

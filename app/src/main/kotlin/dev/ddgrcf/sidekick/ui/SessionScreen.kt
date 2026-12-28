@@ -133,7 +133,7 @@ internal const val SILENCE_WARN_MS = 75_000L
 /** After this long with no token the wait label turns into a warning instead of a calm clock. */
 internal const val STALL_NOTICE_MS = 75_000L
 
-internal val COMPOSER_AT_MENTION_REGEX = Regex("(?:^|\\s)@([^\\s]*)$")
+internal val COMPOSER_AT_MENTION_REGEX = Regex("(?<![A-Za-z0-9._%+-])[@＠]([^\\s]*)$")
 
 internal object SessionDraftCache {
     private const val MAX_ENTRIES = 40

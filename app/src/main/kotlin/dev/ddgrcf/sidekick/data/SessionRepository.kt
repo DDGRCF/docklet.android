@@ -958,11 +958,17 @@ class SessionRepository @Inject constructor(
         refreshHistory(bridgeId)
     }
 
-    suspend fun listFiles(bridgeId: String, sid: String, query: String, limit: Int = 50): List<FileEntry> {
+    suspend fun listFiles(
+        bridgeId: String,
+        sid: String,
+        query: String,
+        limit: Int = 50,
+        cwd: String = "",
+    ): List<FileEntry> {
         val resp = socketManager.request(bridgeId) { id ->
             Frame(
                 id = id,
-                list_files = ListFilesRequest(session_id = sid, query = query, limit = limit),
+                list_files = ListFilesRequest(session_id = sid, cwd = cwd, query = query, limit = limit),
             )
         }
         return resp.files?.files ?: emptyList()

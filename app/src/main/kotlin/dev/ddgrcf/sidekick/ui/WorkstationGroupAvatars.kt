@@ -124,9 +124,9 @@ internal class WorkstationGroupAvatars(
     }
 
     @Composable
-    override fun ReplyPortrait(room: AgentGroup, tool: String, live: Boolean, state: String) {
+    override fun ReplyPortrait(room: AgentGroup, tool: String, live: Boolean, state: String, editable: Boolean) {
         val key = room.avatarKey(tool)
-        val modifier = if (tool in room.members) Modifier.testTag("group_profile_$tool")
+        val modifier = if (editable && tool in room.members) Modifier.testTag("group_profile_$tool")
             .clickable(onClickLabel = tr(R.string.agent_avatar_edit)) { editing = tool to key } else Modifier
         Face(key, tool, ReplyAvatarSize, if (live) GroupPortraitSlot.MESSAGE else GroupPortraitSlot.STILL,
             state, modifier, badge = false, inline = true)

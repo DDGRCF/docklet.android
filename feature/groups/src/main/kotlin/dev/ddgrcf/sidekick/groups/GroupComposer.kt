@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AlternateEmail
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Forum
@@ -152,6 +153,7 @@ internal fun GroupComposer(
     listenersSupported: Boolean,
     interjectionsSupported: Boolean,
     mentionTarget: Pair<Long, String>? = null,
+    onFocus: () -> Unit = {},
     send: (AgentGroupRequest, () -> Unit) -> Unit,
 ) {
     var draft by state.input
@@ -253,7 +255,10 @@ internal fun GroupComposer(
                             },
                             modifier = fieldModifier.heightIn(min = 48.dp, max = 112.dp)
                                 .focusRequester(requester)
-                                .onFocusChanged { focused = it.isFocused },
+                                .onFocusChanged {
+                                    focused = it.isFocused
+                                    if (it.isFocused) onFocus()
+                                },
                             textStyle = style, maxLines = 4,
                             placeholder = {
                                 Text(tr(when {
@@ -276,62 +281,91 @@ internal fun GroupComposer(
                         }
                         val scroll = rememberScrollState()
                         LaunchedEffect(query, selected) { scroll.scrollTo(0) }
-                        Row(Modifier.weight(1f).horizontalScroll(scroll),
+                        val showAutoToggle = query == null && targets != null && !(targets.size == 1 && !listenersSupported)
+                        Row(Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            // 选人和接话共用一行。已离群的点名保留到用户明确取消，避免误发给所有人。
-                            val choices = if (query == null) selected else (options - selected) + selected
-                            for (tool in choices) key(tool) {
-                                val active = tool in selected
-                                Surface(
-                                    onClick = {
-                                        selected = if (active) selected - tool else selected + tool
-                                        if (fragment != null) {
-                                            draft = TextFieldValue(text.removeRange(fragment), TextRange(fragment.first))
+                            Row(Modifier.weight(1f).horizontalScroll(scroll),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (query == null && room.members.any { it !in selected }) {
+                                    Surface(
+                                        onClick = {
+                                            val cursor = draft.selection.end.coerceIn(0, text.length)
+                                            val prefix = text.substring(0, cursor)
+                                            val suffix = text.substring(cursor)
+                                            val needSpace = prefix.isNotEmpty() && prefix.last().let { c ->
+                                                c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c in "_%+-"
+                                            }
+                                            val insert = if (needSpace) " @" else "@"
+                                            draft = TextFieldValue(prefix + insert + suffix, TextRange(cursor + insert.length))
+                                            requester.requestFocus()
+                                            keyboard?.show()
+                                        },
+                                        enabled = !busy,
+                                        shape = RoundedCornerShape(50),
+                                        color = palette.surface,
+                                        contentColor = palette.onSurfaceVariant,
+                                        border = BorderStroke(.5.dp, palette.outlineVariant),
+                                    ) {
+                                        Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+                                            Icon(Icons.Rounded.AlternateEmail, tr(R.string.group_mention), Modifier.size(16.dp))
                                         }
-                                        requester.requestFocus()
-                                        keyboard?.show()
-                                    },
-                                    enabled = !busy, shape = RoundedCornerShape(50),
-                                    modifier = Modifier.testTag("group_target_$tool").semantics {
-                                        role = Role.Checkbox
-                                        toggleableState = ToggleableState(active)
-                                    },
-                                    color = if (active) palette.primaryContainer else palette.surface,
-                                    contentColor = if (active) palette.onPrimaryContainer else palette.onSurface,
-                                    border = BorderStroke(.5.dp, if (active) palette.primary.copy(alpha = .26f) else palette.outlineVariant),
-                                ) {
-                                    Row(Modifier.heightIn(min = 34.dp).padding(horizontal = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        avatars.Portrait(room, tool, 18.dp)
-                                        Text(room.memberName(avatars, tool), modifier = Modifier.widthIn(max = 120.dp),
-                                            style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        if (active) Icon(Icons.Rounded.Close, null, Modifier.size(14.dp))
                                     }
                                 }
-                            }
-                            when {
-                                query != null -> Unit
-                                targets == null -> Text(tr(R.string.group_unknown),
-                                    style = MaterialTheme.typography.labelMedium, color = palette.error)
-                                targets.size == 1 && !listenersSupported -> Text(tr(R.string.group_visible), style = MaterialTheme.typography.labelMedium,
-                                    color = palette.onSurfaceVariant)
-                                else -> {
+                                // 选人和接话共用一行。已离群的点名保留到用户明确取消，避免误发给所有人。
+                                val choices = if (query == null) selected else (options - selected) + selected
+                                for (tool in choices) key(tool) {
+                                    val active = tool in selected
                                     Surface(
-                                        onClick = { discuss = !discuss }, enabled = !busy,
-                                        modifier = Modifier.semantics {
-                                            role = Role.Switch
-                                            toggleableState = ToggleableState(discuss)
+                                        onClick = {
+                                            selected = if (active) selected - tool else selected + tool
+                                            if (fragment != null) {
+                                                draft = TextFieldValue(text.removeRange(fragment), TextRange(fragment.first))
+                                            }
+                                            requester.requestFocus()
+                                            keyboard?.show()
                                         },
-                                        shape = RoundedCornerShape(50),
-                                        color = if (discuss) palette.primaryContainer else palette.surface,
-                                        contentColor = if (discuss) palette.onPrimaryContainer else palette.onSurfaceVariant,
-                                        border = BorderStroke(.5.dp, if (discuss) palette.primary.copy(alpha = .28f) else palette.outlineVariant),
+                                        enabled = !busy, shape = RoundedCornerShape(50),
+                                        modifier = Modifier.testTag("group_target_$tool").semantics {
+                                            role = Role.Checkbox
+                                            toggleableState = ToggleableState(active)
+                                        },
+                                        color = if (active) palette.primaryContainer else palette.surface,
+                                        contentColor = if (active) palette.onPrimaryContainer else palette.onSurface,
+                                        border = BorderStroke(.5.dp, if (active) palette.primary.copy(alpha = .26f) else palette.outlineVariant),
                                     ) {
-                                        Row(Modifier.heightIn(min = 34.dp).padding(horizontal = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                            Icon(if (discuss) Icons.Rounded.Check else Icons.Rounded.Forum, null, Modifier.size(15.dp))
-                                            Text(tr(R.string.group_auto), style = MaterialTheme.typography.labelMedium)
+                                        Row(Modifier.heightIn(min = 34.dp).padding(horizontal = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            avatars.Portrait(room, tool, 18.dp)
+                                            Text(room.memberName(avatars, tool), modifier = Modifier.widthIn(max = 120.dp),
+                                                style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            if (active) Icon(Icons.Rounded.Close, null, Modifier.size(14.dp))
                                         }
+                                    }
+                                }
+                                when {
+                                    query != null -> Unit
+                                    targets == null -> Text(tr(R.string.group_unknown),
+                                        style = MaterialTheme.typography.labelMedium, color = palette.error)
+                                    targets.size == 1 && !listenersSupported -> Text(tr(R.string.group_visible), style = MaterialTheme.typography.labelMedium,
+                                        color = palette.onSurfaceVariant)
+                                }
+                            }
+                            if (showAutoToggle) {
+                                Surface(
+                                    onClick = { discuss = !discuss }, enabled = !busy,
+                                    modifier = Modifier.semantics {
+                                        role = Role.Switch
+                                        toggleableState = ToggleableState(discuss)
+                                    },
+                                    shape = RoundedCornerShape(50),
+                                    color = if (discuss) palette.primaryContainer else palette.surface,
+                                    contentColor = if (discuss) palette.onPrimaryContainer else palette.onSurfaceVariant,
+                                    border = BorderStroke(.5.dp, if (discuss) palette.primary.copy(alpha = .28f) else palette.outlineVariant),
+                                ) {
+                                    Row(Modifier.heightIn(min = 34.dp).padding(horizontal = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        Icon(if (discuss) Icons.Rounded.Check else Icons.Rounded.Forum, null, Modifier.size(15.dp))
+                                        Text(tr(R.string.group_auto), style = MaterialTheme.typography.labelMedium)
                                     }
                                 }
                             }

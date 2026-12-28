@@ -53,6 +53,8 @@
     <string name="group_member_think">思考中</string>
     <string name="group_member_review">接话中</string>
     <string name="group_new_messages">新消息</string>
+    <string name="group_back_to_bottom">回到底部</string>
+    <string name="group_mention">提及成员</string>
     <string name="group_copy">复制</string>
     <string name="group_reply_member">@ %1$s</string>
     <string name="group_member_settings">%1$s 的成员设置</string>

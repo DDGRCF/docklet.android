@@ -25,7 +25,7 @@ interface GroupAvatarDraft : GroupFaces {
 }
 
 interface GroupAvatars : GroupFaces {
-    @Composable fun ReplyPortrait(room: AgentGroup, tool: String, live: Boolean, state: String = "idle")
+    @Composable fun ReplyPortrait(room: AgentGroup, tool: String, live: Boolean, state: String = "idle", editable: Boolean = true)
     @Composable fun ListeningPortraits(room: AgentGroup, topic: Long, tools: List<String>)
     fun draft(): GroupAvatarDraft
     fun typing(room: AgentGroup, tools: List<String>, delta: Int, text: String, cursor: Int)

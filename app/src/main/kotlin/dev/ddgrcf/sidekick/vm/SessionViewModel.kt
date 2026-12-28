@@ -2775,9 +2775,10 @@ class SessionViewModel @Inject constructor(
     fun searchWorkspaceFiles(query: String) {
         fileSearchJob?.cancel()
         if (bridgeId.isBlank() || sid.isBlank()) return
+        val cwd = fileBrowseCwd()
         fileSearchJob = viewModelScope.launch {
             delay(160)
-            runCatching { repo.listFiles(bridgeId, sid, query.trim(), limit = 40) }
+            runCatching { repo.listFiles(bridgeId, sid, query.trim(), limit = 40, cwd = cwd) }
                 .onSuccess { list ->
                     _fileSuggestions.value = list.map {
                         WorkspaceFileSuggestion(

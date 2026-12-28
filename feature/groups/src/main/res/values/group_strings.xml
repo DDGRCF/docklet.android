@@ -53,6 +53,8 @@
     <string name="group_member_think">Thinking</string>
     <string name="group_member_review">Follow-up</string>
     <string name="group_new_messages">New messages</string>
+    <string name="group_back_to_bottom">Back to bottom</string>
+    <string name="group_mention">Mention member</string>
     <string name="group_copy">Copy</string>
     <string name="group_reply_member">Mention %1$s</string>
     <string name="group_member_settings">Settings for %1$s</string>
