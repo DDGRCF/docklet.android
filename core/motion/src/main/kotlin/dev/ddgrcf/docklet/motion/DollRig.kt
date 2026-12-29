@@ -141,25 +141,26 @@ internal fun SculptCanvas.Canvas.dollLeg(side: Int, ch: PixelCharacter, model: F
 internal fun SculptCanvas.Canvas.dollArm(ch: PixelCharacter, model: FigurineDynamics, side: Int, sleeve: Int) {
     val arm = limb.arm(side)
     val sx = arm.rootX; val sy = arm.rootY
-    val raised = arm.extra(0)
     val ex = arm.midX; val ey = arm.midY; val ez = arm.midZ
     val x = arm.x; val y = arm.y; val z = arm.z
     if (model == ROBOT) polished {
         val seam = SculptCanvas.mix(sleeve, SculptCanvas.MINT_ARGB, 0.35f)
-        line(sx, sy, 4f, ex, ey, ez, 5.8f, 3.72f, sleeve)
+        line(sx, sy, arm.rootZ, ex, ey, ez, 5.8f, 3.72f, sleeve)
         solidOval(ex, ey, ez, 6.1f, 6.1f, 5.24f, seam)
         sph(ex, ey, ez + 4f, 2.7f, SculptCanvas.MINT_ARGB, flat = true)
         line(ex, ey, ez, x, y, z, 3.6f, 4.3f, sleeve)
         line(ex + side * 2f, ey, ez + 3f, x + side * 3f, y, z + 3f, 1.12f, 1.1f, ch.paletteArgb[2])
-        bevel.draw(this, x, y, z, 7.3f, 7.64f, 6.9f, sleeve, bevel = 4.2f)
-        relief(Relief.COIL, x, y, z + 6.56f, 4.2f, 4.2f, 1.7f, ch.paletteArgb[2], SculptCanvas.MINT_ARGB)
+        at(x, y, z, arm.extra(2), 1f, arm.extra(1)) {
+            bevel.draw(this, 0f, 0f, 0f, 7.3f, 7.64f, 6.9f, sleeve, bevel = 4.2f)
+            relief(Relief.COIL, 0f, 0f, 6.56f, 4.2f, 4.2f, 1.7f, ch.paletteArgb[2], SculptCanvas.MINT_ARGB)
+        }
     } else satin {
         val coat = when (model) {
             BUNNY -> SculptCanvas.mix(SculptCanvas.WHITE_ARGB, ch.paletteArgb[2], 0.16f)
             FOX -> ch.paletteArgb[1]
             else -> sleeve
         }
-        forePaw(model, side, raised, sx, sy, ex, ey, ez, x, y, z, coat, ch.pawArgb, ch.paletteArgb[8])
+        forePaw(model, side, arm, coat, ch.pawArgb, ch.paletteArgb[8])
     }
     anchors.place(this, if (side < 0) "elbowL" else "elbowR", ex, ey, ez)
     anchors.place(this, if (side < 0) "pawL" else "pawR", x, y, z)

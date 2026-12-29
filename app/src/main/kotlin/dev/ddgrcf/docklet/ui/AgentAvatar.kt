@@ -59,6 +59,7 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.roundToInt
 
 /** 轻量交互控制器：把输入框光标位置、按键节奏、发送事件、流式速率与点击连击传递给像素头像。 */
@@ -88,7 +89,7 @@ internal class AgentAvatarController(
     private var lastStreamMs = 0L
     private var streamRate = 0f
     private var earLag = 0f
-    private var prevLookX = 0f
+    private var lastLookMs = -1L
     private val enterMs = SystemClock.uptimeMillis()
     val birthMs: Long = enterMs
 
@@ -261,7 +262,7 @@ internal class AgentAvatarController(
 
     fun isActiveNow(nowMs: Long = SystemClock.uptimeMillis()): Boolean {
         val tapDur = if (isDizzy) 1350L else 680L
-        return director.hasParticles() ||
+        return timeline.last?.pose?.settling == true || director.hasParticles() ||
             director.hasRunningSequence() ||
             (nowMs - enterMs < 560L) ||
             (nowMs - lastTapMs < tapDur) ||
@@ -275,15 +276,27 @@ internal class AgentAvatarController(
     }
 
     fun sample(nowMs: Long = SystemClock.uptimeMillis()): StackInteraction {
-        smoothLookX += (gazeX(nowMs) - smoothLookX) * 0.24f
-        smoothLookY += (gazeY(nowMs) - smoothLookY) * 0.24f
+        // 相同的滑动在标题与低频列表有相同的追视时间，不按渲染帧数递推。
+        val gap = nowMs - lastLookMs
+        val resume = lastLookMs < 0L || gap > 600L
+        val dt = if (resume) 33f else gap.coerceAtLeast(0L).toFloat()
+        lastLookMs = nowMs
+        val follow = 1f - exp(-dt / 120f)
+        if (resume) {
+            smoothLookX = 0f
+            smoothLookY = 0f
+            focusWeight = 0f
+        }
+        val before = smoothLookX
+        smoothLookX += (gazeX(nowMs) - smoothLookX) * follow
+        smoothLookY += (gazeY(nowMs) - smoothLookY) * follow
 
         val weight = if (chatGaze.focus != null) 1f else 0f
-        focusWeight += (weight - focusWeight) * 0.24f
+        focusWeight += (weight - focusWeight) * follow
         if (focusWeight < 0.001f) focusWeight = 0f
-        val velX = smoothLookX - prevLookX
-        prevLookX = smoothLookX
-        earLag = ((earLag - velX * 4.5f) * 0.78f).coerceIn(-1f, 1f)
+        val decay = exp(-dt / 132f)
+        earLag = if (resume) 0f else
+            (earLag * decay - (smoothLookX - before) * 4f * (1f + decay) * 0.5f).coerceIn(-1f, 1f)
 
         val enterAge = nowMs - enterMs
         val enterProgress = if (greet && !preview && enterAge in 0 until 540L) enterAge.toFloat() / 540L else 1f
@@ -546,6 +559,7 @@ private fun rememberRowFrame(
             val interval = when {
                 sensor.moving || controller.isActiveNow(now) -> 48L
                 controller.director.activeAction == "stopped" -> 250L
+                abs(pose.scene?.turning ?: 0f) > 0.02f -> 50L
                 base == "idle" -> 112L
                 else -> 72L
             }
@@ -698,6 +712,7 @@ internal fun AgentAvatar(
             while (true) {
                 val intervalMs = when {
                     controller?.isActiveNow() == true || PixelStack.isPureCreature(character.id) ||
+                        abs(controller?.timeline?.last?.pose?.scene?.turning ?: 0f) > 0.02f ||
                         inspector != null || (trackingMotion && AvatarSensorHub.sample.moving) -> 33L
                     baseAction == "idle" || baseAction == "stopped" -> 64L
                     else -> 40L

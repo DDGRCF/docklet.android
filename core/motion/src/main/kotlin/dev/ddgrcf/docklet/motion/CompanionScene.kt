@@ -22,7 +22,9 @@ data class SceneInput(
 )
 
 /** 上一个姿势被高优先级事件打断后，只允许关节收势，不重放旧的动作。 */
-data class SceneRelease(val action: SceneAction, val seconds: Float, val intensity: Float)
+data class SceneRelease(
+    val action: SceneAction, val seconds: Float, val intensity: Float, val turning: Float = 0f,
+)
 
 data class SceneProfile(val actions: List<SceneAction>)
 
@@ -44,6 +46,8 @@ data class SceneFrame(
     val turnTravel: Float = 0f,
     val turnLag: Float = 0f,
     val turnBank: Float = turning,
+    /** 原动作的颈部下压按打断时的转速收回。腿部仍使用当前转速和实际转角。 */
+    val postureTurn: Float = turning,
 )
 
 /** 每位伙伴一份记忆。短暂交互不重放上一个片段，离开太久只选择下一段。 */
@@ -77,7 +81,7 @@ class CompanionScene(id: String, seed: Int = Random.nextInt()) {
                 outgoing = null
             } else if (old != null && old.release == null && old.state == CompanionState.FREE &&
                 old.intensity > 0.01f) {
-                outgoing = SceneRelease(old.action, old.seconds, old.intensity)
+                outgoing = SceneRelease(old.action, old.seconds, old.intensity, old.turning)
                 releasedAt = now
             }
             started = now
@@ -150,7 +154,7 @@ private fun CompanionBody.viewAngle(action: SceneAction): ViewAngle {
 
 /** 收势只提供给关节。外部仍然读到这一帧的真实会话状态。 */
 internal fun SceneFrame.joints(): SceneFrame = release?.let {
-    copy(action = it.action, seconds = it.seconds, intensity = it.intensity, release = null)
+    copy(action = it.action, seconds = it.seconds, intensity = it.intensity, postureTurn = it.turning, release = null)
 } ?: this
 
 fun StackPose.inScene(id: String, frame: SceneFrame): StackPose {

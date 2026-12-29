@@ -41,9 +41,9 @@ class SignatureRenderTest {
             for (elapsed in 33L..middle step 33L) {
                 frame = motion.sample(actor, "signature", elapsed + 33L, localMs = elapsed)
             }
-            assertNotSame(frame, c.perform(body, frame), actor.id)
+            assertNotSame(frame, body.articulate(frame, c.sequence), actor.id)
             val held = PixelStack.sessionProjection(actor, frame, StackInteraction(clingPaws = 1))
-            assertSame(held, c.perform(body, held), actor.id)
+            assertSame(held, body.articulate(held, c.sequence), actor.id)
             assertEquals(5.2f, held.pawL)
             assertEquals(5.2f, held.pawR)
         }

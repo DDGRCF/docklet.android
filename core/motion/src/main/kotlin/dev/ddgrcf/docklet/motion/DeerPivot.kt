@@ -46,6 +46,7 @@ internal class DeerPivot {
         d[27] = rig.side.toFloat()
         d[28] = rig.pullX
         d[29] = rig.pullUp
+        d[30] = scene?.postureTurn ?: 0f
         NativeRig.solve(4, d)
     }
 

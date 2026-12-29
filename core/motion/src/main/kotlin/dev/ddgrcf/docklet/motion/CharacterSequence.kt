@@ -3,16 +3,15 @@ package dev.ddgrcf.docklet.motion
 import kotlin.math.abs
 
 /** 在投影前把招牌或空闲小动作送进同一套骨架，触摸、移动、转场和侧滑优先。 */
-internal fun SculptCanvas.Canvas.perform(body: CompanionBody, p: StackPose): StackPose {
-    val values = sequence
-    values.fill(0f, 21, 25)
-    if (body.slot in 36..44 || p.slipPhase != 0f || p.gripping || p.motionScale <= 0f) return p
-    val skill = p.clip == body.signature
+internal fun CompanionBody.articulate(p: StackPose, values: FloatArray): StackPose {
+    if (p.articulated) return p
+    if (slot in 36..44 || p.slipPhase != 0f || p.gripping || p.motionScale <= 0f) return p
+    val skill = p.clip == signature
     if (!skill && (p.rest > 0.05f || p.clip != "idle" || p.orbitClock < 0f || p.idleWeight <= 0f ||
         p.scene?.let { it.state != CompanionState.FREE || it.release != null } == true ||
         p.burstProgress > 0f || p.fxMark != null || p.travelPhase >= 0f)) return p
-    values[0] = body.slot.toFloat()
-    values[1] = if (skill) (p.elapsedSec * 1000f / PixelStack.clipDurationMs(body.signature)).coerceIn(0f, 1f)
+    values[0] = slot.toFloat()
+    values[1] = if (skill) (p.elapsedSec * 1000f / PixelStack.clipDurationMs(signature)).coerceIn(0f, 1f)
         else p.orbitClock
     values[2] = if (skill) 1f else 0f
     // 场景控制转身与落脚。平稳时允许局部小动作，换步或被用户拉动时渐退。
@@ -45,5 +44,7 @@ internal fun SculptCanvas.Canvas.perform(body: CompanionBody, p: StackPose): Sta
         bobY = values[9], shakeX = values[10], compress = values[11], reach = values[12],
         pawL = values[13], pawR = values[14], pawIn = values[15], earLeft = values[16],
         earRight = values[17], earLag = values[18], airborne = values[19], squash = values[20],
+        headLift = values[21], headNod = values[22], tailSwing = values[23], chestDrop = values[24],
+        articulated = true,
     )
 }

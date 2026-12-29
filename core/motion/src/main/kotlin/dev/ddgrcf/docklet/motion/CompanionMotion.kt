@@ -29,6 +29,7 @@ class CompanionMotion(id: String, seed: Int, private val originMs: Long = 0L) {
     private val scene = CompanionScene(id, seed)
     private val track = MotionTrack(seed xor 0x4d4f5645)
     private val slip = SlipReaction(body.slot)
+    private val continuity = MotionContinuity(body)
 
     fun sample(actor: PixelCharacter, nowMs: Long, input: CompanionInput, context: MotionContext): StackPose {
         require(actor.body === body) { "伙伴已更换，需重建动作时间线" }
@@ -43,6 +44,7 @@ class CompanionMotion(id: String, seed: Int, private val originMs: Long = 0L) {
         val projected = if (inspector) base else PixelStack.sessionProjection(actor, base, force ?: input.gesture)
         val cues = SceneInput(input.state, input.feeling, if (force == null) null else projected.balanceX)
         val frame = scene.sample(actor, nowMs, cues)
-        return slip.apply(body.compose(projected, frame), input, nowMs)
+        val goal = slip.apply(body.compose(projected, frame), input, nowMs)
+        return continuity.step(goal, nowMs)
     }
 }

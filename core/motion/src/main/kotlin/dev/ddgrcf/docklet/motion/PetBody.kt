@@ -38,7 +38,9 @@ internal object PetBody {
             "spin", "flip" -> 0f
             else -> pose.yaw
         }
-        data[41] = if (pose.travelPhase < 0f && pose.depth >= 0f) scene?.turning ?: 0f else 0f
+        val pivoting = pose.travelPhase < 0f && pose.depth >= 0f
+        data[41] = if (pivoting) scene?.turning ?: 0f else 0f
+        data[53] = if (pivoting) scene?.postureTurn ?: 0f else 0f
         data[42] = scene?.turnTravel ?: 0f
         data[43] = scene?.intensity ?: 0f
         data[44] = when (scene?.action) {
@@ -49,7 +51,8 @@ internal object PetBody {
         }
         data[45] = scene?.seconds ?: 0f
         data[46] = scene?.turnLag ?: 0f
-        c.sequence.copyInto(data, 49, 21, 25)
+        data[49] = pose.headLift; data[50] = pose.headNod
+        data[51] = pose.tailSwing; data[52] = pose.chestDrop
         NativeRig.solve(13, data)
         val y = data[0]
         val length = data[6]

@@ -183,7 +183,9 @@ internal fun Canvas.mammalBody(ch: PixelCharacter, model: FigurineDynamics, pose
     val hips = 2.2f * ch.form.softness + when (model) {
         PANDA -> 29f; LION, TIGER -> 26f; DOG -> 25f; CAT -> 24f; FOX -> 22f; else -> 28f
     }
-    val lean = pose.balanceX * 2f
+    val lean = limb.data[6]
+    val hip = limb.data[5]
+    val waist = lean * 0.52f + hip * 0.48f
     val mid = pose.balanceY * 2f
     val air = pose.resting(1.2f, 1.8f) * sin(pose.animSec * 2.4f)
     var ring = FurRing(lean, y - 10f, mid, 8f, 8f, low)
@@ -196,17 +198,17 @@ internal fun Canvas.mammalBody(ch: PixelCharacter, model: FigurineDynamics, pose
     row(1, lean, 13f, mid, rib * 0.92f, 17.7f + air * 0.58f, if (model == PANDA) pal[8] else fur)
     row(2, lean, 22f, mid, rib, 21f + air, fur)
     // 从髋上收回腹线，腹底留在膝盖附近。屈腿时两侧大腿仍能包入腰身。
-    row(3, lean * 0.52f, 31f, 0f, hips * 0.95f, 21.6f + air * 0.5f, fur)
-    row(4, 0f, 37f, -0.6f, hips * 0.88f, 19.1f, fur)
-    row(5, 0f, 42f, -1.4f, hips * 0.63f, 13.7f, low)
-    row(6, 0f, 45.5f, -2f, 0f, 0f, low)
+    row(3, waist, 31f, 0f, hips * 0.95f, 21.6f + air * 0.5f, fur)
+    row(4, hip, 37f, -0.6f, hips * 0.88f, 19.1f, fur)
+    row(5, hip, 42f, -1.4f, hips * 0.63f, 13.7f, low)
+    row(6, hip, 45.5f, -2f, 0f, 0f, low)
     if (model == TIGER) {
         // 腰纹跟着胸廓和髋宽，避免转身时条纹浮在收窄后的腿外。
         for (s in -1..1 step 2) {
             line(lean + s * rib * 0.8f, y + 22f, mid + (21f + air) * 0.6f,
-                lean * 0.52f + s * hips * 0.93f, y + 30f, 4.6f, 1.8f, 0.68f, pal[8])
-            line(lean * 0.52f + s * hips * 0.81f, y + 31f, 11.4f,
-                s * hips * 0.86f, y + 37f, 3.4f, 1.6f, 0.54f, pal[8])
+                waist + s * hips * 0.93f, y + 30f, 4.6f, 1.8f, 0.68f, pal[8])
+            line(waist + s * hips * 0.81f, y + 31f, 11.4f,
+                hip + s * hips * 0.86f, y + 37f, 3.4f, 1.6f, 0.54f, pal[8])
         }
     }
     if (rabbit) return

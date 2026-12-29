@@ -71,6 +71,8 @@ internal object SculptFigurines {
         val furry = !isRobot
 
         c.limb.prepare(ch, pose, model.ordinal, c.headRig)
+        c.limb.data[33] = pose.wristL
+        c.limb.data[34] = pose.wristR
         NativeRig.solve(12, c.limb.data)
         val by = c.limb.data[0]
         val headY = c.limb.data[1]
@@ -165,7 +167,7 @@ internal object SculptFigurines {
             }
         }
 
-        c.at(0f, c.limb.data[4], 0f, neck, c.limb.data[3]) {
+        c.at(c.limb.data[6] * 0.65f, c.limb.data[4], 0f, neck, c.limb.data[3]) {
             head(c, ch, pose, model, headY, false)
             if (form.maturity > 0f) {
                 val k = form.crest

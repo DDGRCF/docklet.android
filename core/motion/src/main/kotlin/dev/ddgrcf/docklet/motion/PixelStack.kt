@@ -134,6 +134,15 @@ data class StackPose(
     val slipPhase: Float = 0f,
     /** 抓边期间手掌是支撑点，不能被后续招牌片段抬起或放开。 */
     internal val gripping: Boolean = false,
+    /** 关节细节随姿态发布，跨线程绘制不会二次叠加动作。 */
+    internal val articulated: Boolean = false,
+    internal val headLift: Float = 0f,
+    internal val headNod: Float = 0f,
+    internal val tailSwing: Float = 0f,
+    internal val chestDrop: Float = 0f,
+    internal val wristL: Float = 0f,
+    internal val wristR: Float = 0f,
+    val settling: Boolean = false,
 )
 
 /** 只改变栅格尺寸，姿态、相机和归一化锚点保持一致。 */
@@ -1101,6 +1110,11 @@ object PixelStack {
             compress = mixF(from.compress, to.compress),
             earLeft = mixF(from.earLeft, to.earLeft),
             earRight = mixF(from.earRight, to.earRight),
+            motionScale = mixF(from.motionScale, to.motionScale),
+            headLift = mixF(from.headLift, to.headLift),
+            headNod = mixF(from.headNod, to.headNod),
+            tailSwing = mixF(from.tailSwing, to.tailSwing),
+            chestDrop = mixF(from.chestDrop, to.chestDrop),
         )
     }
 

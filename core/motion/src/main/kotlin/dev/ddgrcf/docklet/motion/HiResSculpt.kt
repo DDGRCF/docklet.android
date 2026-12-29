@@ -14,7 +14,7 @@ internal object HiResSculpt {
         val body = character.body
         val shape = body.build
         val f = body.framing
-        val oriented = c.perform(body, body.orient(input))
+        val oriented = body.articulate(body.orient(input), c.sequence)
         val scene = oriented.scene
         val pose = if (scene == null) oriented else oriented.copy(yaw = oriented.yaw + scene.yaw, scene = scene.joints())
         val tumble = pose.mood == "cartwheel"

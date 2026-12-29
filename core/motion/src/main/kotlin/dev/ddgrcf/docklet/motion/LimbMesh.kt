@@ -129,21 +129,22 @@ internal fun Canvas.hindFoot(model: FigurineDynamics, side: Int, leg: RigChain, 
 }
 
 internal fun Canvas.forePaw(
-    model: FigurineDynamics, side: Int, raised: Float, sx: Float, sy: Float,
-    ex: Float, ey: Float, ez: Float, x: Float, y: Float, z: Float,
-    coat: Int, tip: Int, stripe: Int,
+    model: FigurineDynamics, side: Int, arm: RigChain, coat: Int, tip: Int, stripe: Int,
 ) {
+    val sx = arm.rootX; val sy = arm.rootY; val sz = arm.rootZ
+    val ex = arm.midX; val ey = arm.midY; val ez = arm.midZ
+    val x = arm.x; val y = arm.y; val z = arm.z
     val field = limb.mesh
     val wide = when (model) { BUNNY -> 6.2f; FOX -> 6.75f; TIGER, LION, PANDA -> 8.54f; else -> 7.4f }
     val high = mix(coat, tip, 0.46f)
     val dx = x - ex; val dy = y - ey; val dz = z - ez
-    val ax = ex - sx; val ay = ey - sy; val az = ez - 4f
+    val ax = ex - sx; val ay = ey - sy; val az = ez - sz
     field.start()
     field.section(this, sx - side * 9f, sy - 5f, 0f, ax, ay, az, 0f, 0f, coat)
-    field.section(this, sx - side * 4f, sy - 2f, 3f, ax, ay, az, wide * 1.32f, wide * 1.16f, coat)
-    field.section(this, sx + ax * 0.55f, sy + ay * 0.55f, 4f + az * 0.55f, ax, ay, az,
+    field.section(this, sx - side * 4f, sy - 2f, sz - 1f, ax, ay, az, wide * 1.32f, wide * 1.16f, coat)
+    field.section(this, sx + ax * 0.55f, sy + ay * 0.55f, sz + az * 0.55f, ax, ay, az,
         wide * 1.16f, wide, coat, true)
-    field.section(this, ex, ey, ez, x - sx, y - sy, z - 4f, wide * 1.11f, wide, coat)
+    field.section(this, ex, ey, ez, x - sx, y - sy, z - sz, wide * 1.11f, wide, coat)
     field.section(this, ex + dx * 0.49f, ey + dy * 0.49f, ez + dz * 0.49f, dx, dy, dz,
         wide * 0.89f, wide * 0.92f, high, true)
     field.section(this, x, y, z, dx, dy, dz, wide * 0.82f, wide * 0.76f, tip)
@@ -153,21 +154,27 @@ internal fun Canvas.forePaw(
             val u = 0.62f + i * 0.34f
             val px = sx + ax * u
             val py = sy + ay * u
-            val pz = 4f + az * u
+            val pz = sz + az * u
             line(px + side * 8f, py - 3.6f, pz + 1f, px + side * 3f, py + 1f, pz + 7.9f,
                 1.97f, 0.52f, stripe)
         }
     }
+    at(x, y, z, arm.extra(2), 1f, arm.extra(1)) {
+        palm(model, wide, arm.extra(0), tip)
+    }
+}
+
+private fun Canvas.palm(model: FigurineDynamics, wide: Float, raised: Float, tip: Int) {
     val pads = mix(SculptCanvas.PINK_PAD_ARGB, OUTLINE_ARGB, if (model == FOX) 0.38f else 0.08f)
     // 抬手时掌心转向前，静立时收在指腹下方。
     val palm = raised * 1.5f
     val color = mix(tip, WHITE_ARGB, if (model == FOX) 0.05f else 0.25f)
     val sideToe = mix(color, OUTLINE_ARGB, 0.075f)
-    solidOval(x, y + 1.2f, z + 1f, wide * 1.12f, wide * 1.08f, wide * 0.96f, tip)
+    solidOval(0f, 1.2f, 1f, wide * 1.12f, wide * 1.08f, wide * 0.96f, tip)
     for (i in -1..1) {
-        val px = x + i * wide * 0.58f
-        val py = y + wide * (0.75f - palm * 0.83f) - abs(i) * (1.02f - raised * 2f)
-        val pz = z + wide * (0.63f + raised * 0.22f) - abs(i) * 0.94f
+        val px = i * wide * 0.58f
+        val py = wide * (0.75f - palm * 0.83f) - abs(i) * (1.02f - raised * 2f)
+        val pz = wide * (0.63f + raised * 0.22f) - abs(i) * 0.94f
         solidOval(px, py, pz, wide * 0.45f, wide * 0.56f, wide * 0.56f, if (i == 0) color else sideToe)
         if (raised > 0.01f && model != BUNNY) {
             solidOval(px, py + 0.9f, pz + wide * 0.53f, 1.46f * raised, 1.67f * raised,
@@ -175,7 +182,7 @@ internal fun Canvas.forePaw(
         }
     }
     if (raised > 0.01f && model != BUNNY) {
-        solidOval(x, y + 2.1f, z + 1f + wide * 0.94f,
+        solidOval(0f, 2.1f, 1f + wide * 0.94f,
             3.26f * raised, 2.55f * raised, 0.96f * raised, pads)
     }
 }
