@@ -7,6 +7,12 @@ import dev.ddgrcf.docklet.proto.v1.Backend
 import dev.ddgrcf.docklet.proto.v1.Conversation
 import dev.ddgrcf.docklet.proto.v1.Session
 import dev.ddgrcf.docklet.proto.v1.Stream
+import dev.ddgrcf.docklet.vm.HandoffBlocker
+import dev.ddgrcf.docklet.vm.RuntimeRequestKindUi
+import dev.ddgrcf.docklet.vm.RuntimeRequestUi
+import dev.ddgrcf.docklet.vm.SessionConfigUi
+import dev.ddgrcf.docklet.vm.StreamingMessageState
+import dev.ddgrcf.docklet.vm.handoffBlocker
 import dev.ddgrcf.docklet.vm.matchesTerminalView
 import dev.ddgrcf.docklet.vm.SessionViewMode.CHAT
 import dev.ddgrcf.docklet.vm.SessionViewMode.TERMINAL
@@ -18,6 +24,28 @@ import org.junit.Test
 class TerminalViewTest {
     private val chat = listOf(Stream.STREAM_MESSAGES)
     private val terminal = listOf(Stream.STREAM_PTY, Stream.STREAM_MESSAGES)
+
+    @Test fun idleOrMissingStatusAllowsImmediateBridgeCheck() {
+        val idle = StreamingMessageState()
+        assertNull(handoffBlocker(idle, null, emptyList()))
+        assertNull(handoffBlocker(idle.copy(text = "done"), SessionConfigUi(), emptyList()))
+    }
+
+    @Test fun silentTurnStillBlocksHandoff() {
+        val idle = StreamingMessageState()
+        assertEquals(HandoffBlocker.RUNNING, handoffBlocker(idle.copy(active = true), null, emptyList()))
+        assertEquals(HandoffBlocker.RUNNING, handoffBlocker(idle, SessionConfigUi(isRunning = true), emptyList()))
+    }
+
+    @Test fun onlyUnresolvedBlockingRequestsHoldHandoff() {
+        val approval = RuntimeRequestUi("a", RuntimeRequestKindUi.APPROVAL)
+        val question = RuntimeRequestUi("q", RuntimeRequestKindUi.USER_INPUT)
+        val optional = question.copy(requestId = "later", blocking = false)
+        val idle = StreamingMessageState()
+        assertEquals(HandoffBlocker.APPROVAL, handoffBlocker(idle.copy(active = true), null, listOf(approval)))
+        assertEquals(HandoffBlocker.INPUT, handoffBlocker(idle, null, listOf(optional, question)))
+        assertNull(handoffBlocker(idle, null, listOf(optional)))
+    }
 
     @Test fun codexKeepsMessagesWhenEnteringTerminal() {
         assertTrue(supportsLiveTerminal("codex"))

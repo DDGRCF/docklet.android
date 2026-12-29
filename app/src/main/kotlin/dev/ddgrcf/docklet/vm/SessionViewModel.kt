@@ -86,8 +86,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** Idle-event threshold before the watchdog asks the bridge for authoritative state. */
 private const val RUNNING_WATCHDOG_MS = 20_000L
 private const val RUNNING_WATCHDOG_TICK_MS = 5_000L
-/** PTY output this recent means the terminal agent is still working. */
-private const val PTY_BUSY_WINDOW_MS = 3_000L
 
 /** 列表的会话标识、原始消息和分组必须来自同一次缓存读取。 */
 internal data class SessionTranscript(
@@ -710,16 +708,8 @@ class SessionViewModel @Inject constructor(
         }
     }
 
-    // 只有需要交接进程的工具才检查当前轮次和近期终端输出。
-    private fun isTurnInFlight(): Boolean {
-        if (_streamingDraft.value.active) return true
-        if (_sessionConfig.value?.isRunning == true) return true
-        // Terminal mode has no config channel: recent PTY traffic is the only clue.
-        if (_viewMode.value == SessionViewMode.TERMINAL && _lastEventMs.value > 0L) {
-            return System.currentTimeMillis() - _lastEventMs.value < PTY_BUSY_WINDOW_MS
-        }
-        return false
-    }
+    private fun currentHandoffBlocker() =
+        handoffBlocker(_streamingDraft.value, _sessionConfig.value, pendingRuntimeRequests.value)
 
     fun cancelPendingTerminalSwitch() {
         pendingTerminalSwitchJob?.cancel()
@@ -751,7 +741,7 @@ class SessionViewModel @Inject constructor(
         if (_switchingMode.value != null || _nativeTerminal.value.switchingToTerminal) return
         val shared = supportsLiveTerminal(tool)
         val owner = activeJob
-        if (!shared && isTurnInFlight()) {
+        if (!shared && currentHandoffBlocker() != null) {
             if (_pendingTerminalSwitch.value) {
                 cancelPendingTerminalSwitch()
                 return
@@ -760,8 +750,10 @@ class SessionViewModel @Inject constructor(
             _toast.value = tr(R.string.docklet_queued_switching_to_terminal_after_this)
             pendingTerminalSwitchJob?.cancel()
             pendingTerminalSwitchJob = viewModelScope.launch {
-                val idleFlow = combine(_streamingDraft, _sessionConfig, _isRpcSession) { draft, cfg, rpc ->
-                    !rpc || (!draft.active && cfg?.isRunning != true)
+                val idleFlow = combine(
+                    _streamingDraft, _sessionConfig, pendingRuntimeRequests, _isRpcSession,
+                ) { draft, cfg, pending, rpc ->
+                    !rpc || handoffBlocker(draft, cfg, pending) == null
                 }
                 while (true) {
                     idleFlow.first { it }
@@ -771,7 +763,7 @@ class SessionViewModel @Inject constructor(
                         _pendingTerminalSwitch.value = false
                         return@launch
                     }
-                    if (!isTurnInFlight()) break
+                    if (!_isRpcSession.value || currentHandoffBlocker() == null) break
                 }
                 _pendingTerminalSwitch.value = false
                 pendingTerminalSwitchJob = null
@@ -2282,10 +2274,16 @@ class SessionViewModel @Inject constructor(
             }
             return
         }
-        // Pi 由 Bridge 核对真实进程和忙闲。PTY 重绘不代表正在运行。
-        if (tool != "pi" && isTurnInFlight()) {
-            _toast.value = tr(R.string.docklet_session_is_running_wait_for_this)
-            return
+        // Pi 由 Bridge 通过扩展核对真实进程和忙闲。
+        if (tool != "pi") {
+            currentHandoffBlocker()?.let { reason ->
+                _toast.value = tr(when (reason) {
+                    HandoffBlocker.APPROVAL -> R.string.docklet_awaiting_approval
+                    HandoffBlocker.INPUT -> R.string.docklet_waiting_for_your_answer
+                    HandoffBlocker.RUNNING -> R.string.docklet_session_is_running_wait_for_this
+                })
+                return
+            }
         }
         val currentBridgeId = bridgeId
         val owner = activeJob

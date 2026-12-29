@@ -7,6 +7,20 @@ import dev.ddgrcf.docklet.proto.v1.Stream
 /** 共享单聊在原 SID 上添加终端，其他受管工具仍需先交接进程。 */
 internal fun supportsLiveTerminal(tool: String) = tool == "codex"
 
+internal enum class HandoffBlocker { RUNNING, APPROVAL, INPUT }
+
+/** 只看本轮的明确状态。终端首帧、重绘和其他事件均不能证明任务仍在执行。 */
+internal fun handoffBlocker(
+    draft: StreamingMessageState,
+    config: SessionConfigUi?,
+    pending: List<RuntimeRequestUi>,
+): HandoffBlocker? = when {
+    pending.any { it.kind == RuntimeRequestKindUi.APPROVAL } -> HandoffBlocker.APPROVAL
+    pending.any { it.kind == RuntimeRequestKindUi.USER_INPUT && it.blocking } -> HandoffBlocker.INPUT
+    draft.active || config?.isRunning == true -> HandoffBlocker.RUNNING
+    else -> null
+}
+
 internal fun sessionStreams(
     tool: String,
     rpc: Boolean,
