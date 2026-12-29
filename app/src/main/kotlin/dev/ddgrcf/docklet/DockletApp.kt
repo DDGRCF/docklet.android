@@ -57,10 +57,6 @@ class DockletApp : Application() {
 
     private fun updateNotificationChannels() {
         val nm = getSystemService(NotificationManager::class.java) ?: return
-        runCatching {
-            nm.deleteNotificationChannel("agent_turn")
-            nm.deleteNotificationChannel("agent_approval")
-        }
         nm.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_RELAY,

@@ -6,6 +6,8 @@ import dev.ddgrcf.docklet.proto.v1.ErrorCode
 import dev.ddgrcf.docklet.proto.v1.Frame
 import dev.ddgrcf.docklet.proto.v1.Hello
 import dev.ddgrcf.docklet.proto.v1.ProtocolVersion
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
@@ -15,23 +17,32 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProtocolTest {
+    private val bridgeHello = Hello(
+        agent = "test-bridge",
+        capabilities = listOf(
+            "chat_identity_v2", "input_delivery_v1", "native_access_v1", "agent_group_v2", "agent_reference_v1",
+        ),
+    )
+
     @Test
     fun frameRoundTripAndVersionGuard() {
         val frame = Frame(
             version = ProtocolVersion.PROTOCOL_VERSION_3,
             id = 42L,
-            hello = Hello(agent = "docklet-android/0.1.0", capabilities = listOf("terminal")),
+            hello = Hello(agent = "docklet-android/3", capabilities = listOf("terminal")),
         )
         val encoded = FrameCodec.encode(frame)
         val decoded = FrameCodec.decode(encoded)!!
         assertEquals(42L, decoded.id)
-        assertEquals("docklet-android/0.1.0", decoded.hello?.agent)
+        assertEquals("docklet-android/3", decoded.hello?.agent)
 
-        // V3 rejects earlier frame generations.
-        assertNull(FrameCodec.decode(frame.copy(version = ProtocolVersion.PROTOCOL_VERSION_2).encode()))
+        // 字段 1 为版本，字段 2 为请求编号，字段 10 为空 Hello。只替换线上的版本值。
+        fun wireFrame(version: Byte) = byteArrayOf(0x08, version, 0x10, 0x2a, 0x52, 0x00)
+        assertEquals(42L, FrameCodec.decode(wireFrame(3))?.id)
+        assertNull(FrameCodec.decode(wireFrame(1)))
+        assertNull(FrameCodec.decode(wireFrame(2)))
         val badVersion = frame.copy(version = ProtocolVersion.PROTOCOL_VERSION_UNSPECIFIED).encode()
         assertNull(FrameCodec.decode(badVersion))
-        assertNull(FrameCodec.decode(frame.copy(version = ProtocolVersion.PROTOCOL_VERSION_1).encode()))
         assertNull(FrameCodec.decode(byteArrayOf(0xFF.toByte())))
     }
 
@@ -42,14 +53,38 @@ class ProtocolTest {
         client = RpcClient { request ->
             count++
             assertEquals(ProtocolVersion.PROTOCOL_VERSION_3, request.version)
-            assertTrue(request.hello != null)
+            assertEquals("docklet-android/3", request.hello?.agent)
+            assertEquals(
+                setOf("terminal", "history", "chat_identity_v2", "native_pty_v1"),
+                request.hello?.capabilities?.toSet(),
+            )
             launch {
-                client.onFrame(Frame(reply_to = request.id, hello = Hello(capabilities = listOf("chat_identity_v2"))))
+                client.onFrame(Frame(reply_to = request.id, hello = bridgeHello))
             }
         }
-        repeat(4) { launch { client.hello() } }
-        testScheduler.advanceUntilIdle()
+        val replies = List(4) { async { client.hello() } }.awaitAll()
+        assertEquals(List(4) { bridgeHello }, replies)
+        assertEquals(bridgeHello, client.hello())
         assertEquals(1, count)
+    }
+
+    @Test
+    fun helloRejectsIncompleteRepliesWithoutCachingThem() = runTest {
+        var reply: Hello? = null
+        lateinit var client: RpcClient
+        client = RpcClient { request ->
+            val frame = reply?.let { Frame(reply_to = request.id, hello = it) }
+                ?: Frame(reply_to = request.id, ack = Ack())
+            assertTrue(client.onFrame(frame))
+        }
+        assertTrue(runCatching { client.hello() }.exceptionOrNull() is IllegalStateException)
+        for (missing in bridgeHello.capabilities) {
+            reply = bridgeHello.copy(capabilities = bridgeHello.capabilities - missing)
+            val failure = runCatching { client.hello() }.exceptionOrNull()
+            assertTrue("缺少 $missing 时必须拒绝握手", failure is IllegalStateException)
+        }
+        reply = bridgeHello
+        assertEquals(bridgeHello, client.hello())
     }
 
     @Test

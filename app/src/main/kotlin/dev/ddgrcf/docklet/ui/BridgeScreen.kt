@@ -173,17 +173,17 @@ fun BridgeScreen(
 
     val agentIdentities = rememberAgentIdentities(bridgeId)
     val projectState = rememberConversationProjects(bridgeId)
-    val desktopStation by vm.desktopStation.collectAsStateWithLifecycle()
-    val groupStation by vm.groupStation.collectAsStateWithLifecycle()
+    val readyStation by vm.readyStation.collectAsStateWithLifecycle()
+    val station = readyStation?.takeIf { it.bridgeId == bridgeId }
     var groupsOpen by rememberSaveable(bridgeId) { mutableStateOf(false) }
     CompositionLocalProvider(
         LocalAgentIdentities provides agentIdentities,
         LocalAvatarBridgeId provides bridgeId,
     ) {
-    if (online && !groupsOpen && groupStation == bridgeId) {
+    if (online && !groupsOpen && station != null) {
         SyncGroupSessions(bridgeId, vm, projectState, agentIdentities)
     }
-    if (groupsOpen && groupStation == bridgeId) {
+    if (groupsOpen && station != null) {
         WorkstationGroups(bridgeId, { vm.agentGroup(bridgeId, it) }, projects = projectState, attachments = { room ->
             rememberGroupAttachments(bridgeId, room) {
                 WorkstationGroupAttachments(
@@ -193,14 +193,14 @@ fun BridgeScreen(
             }
         }, searchFiles = { cwd, query ->
             vm.listGroupFiles(bridgeId, cwd, query)
-        }, agentReferencesSupported = vm.supportsAgentReferences(bridgeId), openSession = { session ->
+        }, openSession = { session ->
             onOpenSession(session.session_id, session.tool, session.title.ifBlank { session.tool },
                 session.conversation_id, vm.isStructured(session.tool))
         }) { groupsOpen = false }
     }
     BridgeContent(
         projectState = projectState,
-        desktop = if (desktopStation == bridgeId) DesktopActions(
+        desktop = if (station?.desktopSessions == true) DesktopActions(
             request = { action, token -> vm.desktopSessions(bridgeId, action, token) },
             page = { entry, before, tail -> vm.desktopPage(bridgeId, entry, before, tail) },
             open = { session ->
@@ -208,7 +208,7 @@ fun BridgeScreen(
                     session.conversation?.id.orEmpty(), !session.id.isDesktopLink() && vm.isStructured(session.tool))
             },
         ) else null,
-        onOpenGroups = if (groupStation == bridgeId) ({ groupsOpen = true }) else null,
+        onOpenGroups = if (station != null) ({ groupsOpen = true }) else null,
         bridgeName = bridgeName ?: tr(R.string.docklet_workstation),
         bridgeId = bridgeId,
         sessions = sessions,

@@ -128,18 +128,12 @@ sealed interface UiPart {
         val localUri: String? = null,
         val thumbnailB64: String? = null,
         val sha256Hex: String = "",
-        /** Absolute path on the bridge host (empty from older bridges); enables path-exact link matching. */
+        /** 工作站上的文件路径。内嵌图片等没有本地文件的媒体为空。 */
         val path: String = "",
         /** Display only. Saving, sharing and cache keys always use the original file metadata. */
         val caption: String = "",
     ) : UiPart
 }
-
-/** Capability both ends must announce for chat identity fields to be mandatory. */
-const val CHAT_IDENTITY_CAP = "chat_identity_v2"
-
-/** Capability announced by bridge/phone when native live VT100 PTY streaming is supported. */
-const val NATIVE_PTY_CAP = "native_pty_v1"
 
 // A restarted runner can reuse a sequence for a different message, even
 // when its new high-water mark is greater than the phone's cached maximum.
@@ -159,7 +153,6 @@ class SessionRepository @Inject constructor(
     private val hydratedQuotaBridges = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val sessionBackends = java.util.concurrent.ConcurrentHashMap<String, Backend>()
     private val helloCache = java.util.concurrent.ConcurrentHashMap<String, Pair<List<ToolInfo>, List<Workspace>>>()
-    private val bridgeCapsCache = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
     private val _toolQuotasByBridge = MutableStateFlow<Map<String, Map<String, QuotaInfo>>>(emptyMap())
     private val uiPrefs by lazy { context.getSharedPreferences("docklet_ui_prefs", Context.MODE_PRIVATE) }
     private val hiddenHistoryKeys by lazy {
@@ -345,7 +338,7 @@ class SessionRepository @Inject constructor(
         }
     }
 
-    /** 冷启动从本地 Room 恢复最近一次 Hello 快照（工具列表、工作区与能力集合）。 */
+    /** 冷启动从本地 Room 恢复最近一次 Hello 快照，只展示工具与工作区。 */
     suspend fun loadCachedHello(bridgeId: String): Pair<List<ToolInfo>, List<Workspace>>? {
         helloCache[bridgeId]?.let { return it }
         if (bridgeId.isBlank()) return null
@@ -353,7 +346,6 @@ class SessionRepository @Inject constructor(
         val h = runCatching { Hello.ADAPTER.decode(entry.payload) }.getOrNull() ?: return null
         val result = h.tools to h.workspaces
         helloCache.putIfAbsent(bridgeId, result)
-        bridgeCapsCache.putIfAbsent(bridgeId, h.capabilities.toSet())
         return helloCache[bridgeId] ?: result
     }
 
@@ -413,9 +405,8 @@ class SessionRepository @Inject constructor(
     internal suspend fun desktopPreview(
         bridgeId: String, request: dev.ddgrcf.docklet.proto.v1.DesktopPreviewRequest,
     ): dev.ddgrcf.docklet.proto.v1.DesktopPreviewResponse {
-        if (request.action in setOf("start", "interact", "resume", "resume_interact") && bridgeCapsCache[bridgeId]?.contains("desktop_preview_v5") != true) {
-            hello(bridgeId)
-            check(bridgeCapsCache[bridgeId]?.contains("desktop_preview_v5") == true) {
+        if (request.action in setOf("start", "interact", "resume", "resume_interact")) {
+            check("desktop_preview_v5" in socketManager.hello(bridgeId).capabilities) {
                 tr(R.string.docklet_update_bridge_on_your_computer_and)
             }
         }
@@ -424,24 +415,9 @@ class SessionRepository @Inject constructor(
         }.desktop_preview_resp ?: error(tr(R.string.docklet_the_computer_returned_no_preview_status))
     }
 
-    suspend fun hello(bridgeId: String): Pair<List<ToolInfo>, List<Workspace>> {
-        val resp = socketManager.hello(bridgeId)
-        val h = resp.hello
-            ?: throw IllegalStateException(tr(R.string.docklet_bridge_did_not_send_hello_protocol))
-        // No fallback: without chat identity (conversation id, turn id, draft
-        // revision, event seq) a transcript silently mixes conversations, so an
-        // older bridge is refused here instead of being served half-correctly.
-        if (CHAT_IDENTITY_CAP !in h.capabilities) {
-            ChatTrace.e(
-                "hello",
-                "bridge=${bridgeId.take(8)} does not announce $CHAT_IDENTITY_CAP " +
-                    "(agent='${h.agent}' caps=${h.capabilities})",
-            )
-            throw IllegalStateException(tr(R.string.docklet_this_bridge_version_does_not_support, CHAT_IDENTITY_CAP))
-        }
-        val result = (h.tools ?: emptyList()) to (h.workspaces ?: emptyList())
-        helloCache[bridgeId] = result
-        bridgeCapsCache[bridgeId] = h.capabilities.toSet()
+    suspend fun hello(bridgeId: String): Hello {
+        val h = socketManager.hello(bridgeId)
+        helloCache[bridgeId] = h.tools to h.workspaces
         cacheScope.launch {
             runCatching {
                 db.cacheDao().upsert(
@@ -456,13 +432,13 @@ class SessionRepository @Inject constructor(
             }
         }
         val helloQuotas = buildMap<String, QuotaInfo> {
-            result.first.forEach { t ->
+            h.tools.forEach { t ->
                 t.quota?.let { q -> put(t.name, q) }
             }
         }
         mergeToolQuotas(bridgeId, helloQuotas)
         ChatTrace.i("hello", "bridge=${bridgeId.take(8)} agent='${h.agent}' caps=${h.capabilities}")
-        return result
+        return h
     }
 
     /**
@@ -671,12 +647,6 @@ class SessionRepository @Inject constructor(
         return resp.workspace_context
     }
 
-    fun supportsDelivery(bridgeId: String) = bridgeCapsCache[bridgeId]?.contains("input_delivery_v1") == true
-    fun supportsAgentReferences(bridgeId: String) = bridgeCapsCache[bridgeId]?.contains("agent_reference_v1") == true
-
-    internal fun supportsDesktopSessions(id: String) =
-        bridgeCapsCache[id]?.contains("desktop_sessions_v1") == true
-
     internal suspend fun desktopSessions(bridge: String, action: String, token: String) =
         socketManager.request(bridge, timeoutMs = if (action == "claim") 120_000L else 20_000L) { id ->
             Frame(id = id, desktop_sessions = dev.ddgrcf.docklet.proto.v1.DesktopSessionsRequest(action = action, token = token))
@@ -694,10 +664,7 @@ class SessionRepository @Inject constructor(
             ))
         }.messages ?: error(tr(R.string.docklet_missing_message_history_response))
 
-    internal fun supportsGroups(bridgeId: String) = bridgeCapsCache[bridgeId]?.contains("agent_group_v2") == true
-
     internal suspend fun agentGroup(bridgeId: String, request: AgentGroupRequest): AgentGroupResponse {
-        check(supportsGroups(bridgeId))
         return socketManager.request(bridgeId) { id ->
             Frame(id = id, agent_group = request)
         }.agent_group_resp ?: error("missing agent_group_resp")
@@ -757,12 +724,6 @@ class SessionRepository @Inject constructor(
         }
     }
 
-    fun supportsNativeAccess(bridgeId: String): Boolean =
-        bridgeCapsCache[bridgeId]?.contains("native_access_v1") == true
-
-    fun supportsNativePty(bridgeId: String): Boolean =
-        bridgeCapsCache[bridgeId]?.contains(NATIVE_PTY_CAP) == true
-
     private val historyResumer = HistoryResumer()
     private val restores = SessionRestores<Pair<Session, Boolean>>(
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO),
@@ -818,8 +779,7 @@ class SessionRepository @Inject constructor(
             require(!attachExisting && !preferMux)
             val target = requireNotNull(terminalReturn(tool, sourceTerminalId, resumeConvId))
             require(target.conversation == resumeConvId && target.tool == tool)
-            if (bridgeCapsCache[bridgeId]?.contains(target.capability) != true) hello(bridgeId)
-            check(bridgeCapsCache[bridgeId]?.contains(target.capability) == true) {
+            check(target.capability in socketManager.hello(bridgeId).capabilities) {
                 tr(R.string.docklet_update_rust_bridge_first_your_current)
             }
             target
@@ -931,7 +891,7 @@ class SessionRepository @Inject constructor(
         val response = resp.handover_session_resp ?: return null
         val target = response.target_session ?: return null
         updateSession(bridgeId, target)
-        handoverInbox.put(bridgeId, target.id, HandoverReceipt(response.handed_over_prompt, includeContext, handoverNote))
+        handoverInbox.put(bridgeId, target.id, HandoverReceipt(response.handed_over_prompt, response.context_status))
         return target
     }
 

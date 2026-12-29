@@ -102,7 +102,7 @@
     </plurals>
     <string name="docklet_attachments_2">附件 (%1$s)</string>
     <string name="docklet_attachments_must_be_16_mib_or">单个附件不能超过 16 MiB</string>
-    <string name="docklet_attachments_or_session_changed_message_not">附件或会话已变化，未发送消息</string>
+    <string name="docklet_attachments_or_session_changed_message_not">附件、引用或会话已变化，未发送消息</string>
     <string name="docklet_audio">音频</string>
     <string name="docklet_automatic">自动</string>
     <string name="docklet_automatic_approval">自动审批</string>
@@ -133,7 +133,6 @@
     <string name="docklet_background_tasks">后台任务 %1$s 项，</string>
     <string name="docklet_bind_reset">绑定 / 重置</string>
     <string name="docklet_bookmark">书签</string>
-    <string name="docklet_bridge_did_not_send_hello_protocol">桥未返回 Hello，无法确认协议能力</string>
     <string name="docklet_browse">检索</string>
     <string name="docklet_browse_computer_directories_or_create_a">浏览电脑目录或新建项目文件夹</string>
     <string name="docklet_browse_conversation_branch_tree">浏览对话分支树</string>
@@ -664,6 +663,8 @@
     <string name="docklet_handoff_completed_but_no_target_session">移交已完成，未返回目标会话</string>
     <string name="docklet_handoff_content_and_instructions">移交内容与指令</string>
     <string name="docklet_handoff_failed">移交失败: %1$s</string>
+    <string name="docklet_reference_offline">引用的会话已离线，请移除引用或等它重新连接。</string>
+    <string name="docklet_handoff_unconfirmed">已切换会话，无法确认移交内容</string>
     <string name="docklet_hide_hidden_directories">隐藏隐藏目录</string>
     <string name="docklet_hide_keyboard">隐藏键盘</string>
     <string name="docklet_hide_performance_data">隐藏性能数据</string>
@@ -1203,9 +1204,6 @@
     <plurals name="docklet_sent_attachments">
         <item quantity="other">已发送 %1$s 个附件</item>
     </plurals>
-    <string name="docklet_sent_handoff_instructions_without_the_source">已发送移交指令，未附带来源信息</string>
-    <string name="docklet_sent_instructions_only_without_the_source">仅发送了指令，未附带来源和近期上下文</string>
-    <string name="docklet_sent_recent_context_without_the_source">已发送近期上下文，未附带来源信息</string>
     <string name="docklet_sent_the_source_and_instructions_recent">已发送来源和指令，未获取到近期上下文</string>
     <string name="docklet_sent_to_terminal_waiting_for_pty">已向终端输入 /，等待 PTY 补全菜单输出…</string>
     <string name="docklet_server">服务器</string>
@@ -1232,7 +1230,6 @@
     <string name="docklet_session_restored">会话已恢复</string>
     <string name="docklet_session_stopped_reopen_it_from_history">会话已停止，请从历史记录重新打开</string>
     <string name="docklet_session_stopped_unexpectedly">会话执行异常中断</string>
-    <string name="docklet_session_switched_bridge_returned_no_handoff">已切换会话，Bridge 未返回移交内容</string>
     <string name="docklet_session_working_directory_missing">缺少会话工作目录</string>
     <string name="docklet_sessions">会话 (%1$s)</string>
     <string name="docklet_sessions_2">会话</string>
@@ -1407,7 +1404,6 @@
     <string name="docklet_thinking_3">思考中…</string>
     <string name="docklet_thinking_process">思考过程</string>
     <string name="docklet_this_app_subscribes_to_the_topic">本应用自己订阅该主题并渲染通知，请勿在 ntfy 客户端里重复订阅，否则会收到两条。主题名即密码，务必用高熵随机串。</string>
-    <string name="docklet_this_bridge_version_does_not_support">桥版本过旧：不支持 %1$s，请升级 docklet-bridge</string>
     <string name="docklet_this_device">" · 本机"</string>
     <string name="docklet_this_device_is_incompatible_with_the">此设备不兼容该引擎</string>
     <string name="docklet_this_device_is_not_registered">当前设备尚未注册</string>

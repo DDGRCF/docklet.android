@@ -2,32 +2,15 @@ package dev.ddgrcf.docklet.data
 
 import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.i18n.tr
-/** Only the Bridge response can confirm what was sent. Never reconstruct a prompt from the form. */
-internal class HandoverReceipt(
-    val prompt: String,
-    requestedContext: Boolean,
-    note: String,
-) {
-    private val header = prompt.substringBefore("\n\n")
-    private val hasSource = header.startsWith("[Docklet Handover]\nsource_agent: ") &&
-        header.contains("\nsource_session_id: ") && header.contains("\nsource_workspace: ")
-    private val hasContext = if (hasSource) {
-        prompt.substringAfter("\n\n", "").startsWith("[最近上下文，仅供参考]\n")
-    } else {
-        // Older Bridges sent just the trimmed note followed by any available conversation.
-        val trimmed = note.trim()
-        requestedContext && prompt.isNotBlank() &&
-            (trimmed.isEmpty() || prompt.startsWith("$trimmed\n\n"))
-    }
+import dev.ddgrcf.docklet.proto.v1.HandoverContext
 
-    val message = when {
-        prompt.isBlank() -> tr(R.string.docklet_session_switched_bridge_returned_no_handoff)
-        !hasSource && requestedContext && !hasContext -> tr(R.string.docklet_sent_instructions_only_without_the_source)
-        !hasSource && hasContext -> tr(R.string.docklet_sent_recent_context_without_the_source)
-        !hasSource -> tr(R.string.docklet_sent_handoff_instructions_without_the_source)
-        requestedContext && !hasContext -> tr(R.string.docklet_sent_the_source_and_instructions_recent)
-        hasContext -> tr(R.string.docklet_handed_off_with_the_source_and)
-        else -> tr(R.string.docklet_handed_off_with_the_source_and_2)
+/** 由 Bridge 确认实际发送的上下文状态，原文仅供查看详情。 */
+internal class HandoverReceipt(val prompt: String, contextStatus: HandoverContext) {
+    val message = when (contextStatus.takeIf { prompt.isNotBlank() }) {
+        HandoverContext.HANDOVER_CONTEXT_NOT_REQUESTED -> tr(R.string.docklet_handed_off_with_the_source_and_2)
+        HandoverContext.HANDOVER_CONTEXT_EMPTY -> tr(R.string.docklet_sent_the_source_and_instructions_recent)
+        HandoverContext.HANDOVER_CONTEXT_INCLUDED -> tr(R.string.docklet_handed_off_with_the_source_and)
+        HandoverContext.HANDOVER_CONTEXT_UNSPECIFIED, null -> tr(R.string.docklet_handoff_unconfirmed)
     }
 }
 

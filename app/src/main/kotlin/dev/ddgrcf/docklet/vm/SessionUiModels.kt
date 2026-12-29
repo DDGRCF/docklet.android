@@ -210,7 +210,13 @@ internal fun SessionConfig.forDisplay(
         else -> previous?.contextUsageConfirmed == true && !previous.isRunning &&
             previous.sessionId == session_id && previous.model == model && previous.contextUsage == ui.contextUsage
     }
-    return ui.copy(cachedModelOptions = cached, contextUsageConfirmed = confirmed)
+    // 本机快照只用于展示。可切换的权限和插话入口以当前会话的实时配置为准。
+    return ui.copy(
+        cachedModelOptions = cached,
+        contextUsageConfirmed = confirmed,
+        supportedRuntimeModes = if (live == null) emptyList() else ui.supportedRuntimeModes,
+        supportsSteer = live?.supports_steer == true,
+    )
 }
 
 internal fun SessionConfigUi.confirmsSelection(target: String, requestedModel: String, level: String): Boolean =
@@ -838,6 +844,7 @@ internal fun formatUserFacingError(t: Throwable?, fallback: String): String {
     return when {
         raw.isEmpty() -> fallback
         lower == "multiple live owners" -> tr(R.string.docklet_multiple_running_instances_detected_select_one)
+        lower == "referenced session is not online" -> tr(R.string.docklet_reference_offline)
         lower == "no live owner" -> tr(R.string.docklet_session_stopped_reopen_it_from_history)
         lower == "conversation already active or starting" -> tr(R.string.docklet_session_is_starting_or_already_running)
         lower == "conversation does not belong to this workspace" -> tr(R.string.docklet_this_session_does_not_belong_to)

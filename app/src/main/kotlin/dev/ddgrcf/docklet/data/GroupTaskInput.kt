@@ -108,7 +108,7 @@ private fun followUp(preamble: String, payload: JsonObject): GroupTaskInput? {
     return GroupTaskInput(display(self), "", "", emptyList(), true, replies, missing, awaitingDelivery = pending, groupRoles = roles)
 }
 
-/** 兼容已保存的原生群输入。先核对专用开头和完整结构，无法确认时照常展示原文。 */
+/** 识别工作会话中的群任务和补读结果。先核对专用开头和完整结构，无法确认时照常展示原文。 */
 internal fun groupTaskInput(raw: String): GroupTaskInput? {
     val text = raw.trim()
     val update = text.startsWith("接续本轮群聊。")

@@ -9,6 +9,7 @@ import dev.ddgrcf.docklet.core.store.SecretPrefs
 import dev.ddgrcf.docklet.core.store.SecretPrefsSerializer
 import dev.ddgrcf.docklet.core.store.SecretStore
 import dev.ddgrcf.docklet.proto.v1.Frame
+import dev.ddgrcf.docklet.proto.v1.HandoverContext
 import dev.ddgrcf.docklet.proto.v1.Hello
 import dev.ddgrcf.docklet.proto.v1.HandoverSessionRequest
 import dev.ddgrcf.docklet.proto.v1.HandoverSessionResponse
@@ -49,10 +50,17 @@ import java.util.Base64
 import java.util.UUID
 
 class RelaySocketAndApiIntegrationTest {
+    private val bridgeHello = Hello(
+        agent = "test-bridge",
+        capabilities = listOf(
+            "chat_identity_v2", "input_delivery_v1", "native_access_v1", "agent_group_v2", "agent_reference_v1",
+        ),
+    )
+
     private fun helloReply(request: Frame) = Frame(
         version = request.version,
         reply_to = request.id,
-        hello = Hello(agent = "test-bridge", capabilities = listOf("chat_identity_v2")),
+        hello = bridgeHello,
     )
 
     @get:Rule
@@ -210,6 +218,7 @@ class RelaySocketAndApiIntegrationTest {
                                                     live = true,
                                                 ),
                                                 handed_over_prompt = frame.handover_session!!.handover_note,
+                                                context_status = HandoverContext.HANDOVER_CONTEXT_EMPTY,
                                             ),
                                         )
                                         frame.upload_media != null -> Frame(
@@ -218,7 +227,7 @@ class RelaySocketAndApiIntegrationTest {
                                                 upload_id = frame.upload_media!!.upload_id,
                                                 next_offset = frame.upload_media!!.total_size,
                                                 committed = frame.upload_media!!.eof,
-                                                rel_path = ".docklet/attachments/deadbeef1234_${frame.upload_media!!.filename}",
+                                                rel_path = ".docklet/attachments/${frame.upload_media!!.sha256_plain.hex().take(24)}_${frame.upload_media!!.filename}",
                                                 sha256_plain = frame.upload_media!!.sha256_plain,
                                             ),
                                         )
@@ -268,6 +277,7 @@ class RelaySocketAndApiIntegrationTest {
                 }
                 assertEquals("codex-target-1", hoResp.handover_session_resp?.target_session?.id)
                 assertEquals("codex", hoResp.handover_session_resp?.target_session?.tool)
+                assertEquals(HandoverContext.HANDOVER_CONTEXT_EMPTY, hoResp.handover_session_resp?.context_status)
 
                 // Verify bridge public key was pinned cleanly.
                 val pinned = store.getPeerPin(bridgeId)!!
@@ -301,7 +311,7 @@ class RelaySocketAndApiIntegrationTest {
                     )
                 }
                 assertTrue(upResp.upload_media_resp!!.committed)
-                assertEquals(".docklet/attachments/deadbeef1234_memo.m4a", upResp.upload_media_resp!!.rel_path)
+                assertEquals(".docklet/attachments/${sha.hex().take(24)}_memo.m4a", upResp.upload_media_resp!!.rel_path)
             }
         } finally {
             mgr.stop()
@@ -495,6 +505,7 @@ class RelaySocketAndApiIntegrationTest {
         try {
             withTimeout(15_000L) {
                 mgr.connectionState.first { it == ConnectionState.CONNECTED }
+                val hello = async { mgr.hello(bridgeId) }
                 val results = (1..6).map {
                     async {
                         mgr.request(bridgeId) { id ->
@@ -502,6 +513,7 @@ class RelaySocketAndApiIntegrationTest {
                         }
                     }
                 }.awaitAll()
+                assertEquals(bridgeHello, hello.await())
                 assertEquals(6, results.size)
                 assertTrue(results.all { it.sessions?.sessions?.size == 1 })
                 assertEquals(1, kkCount.get())

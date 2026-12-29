@@ -257,25 +257,21 @@ class SessionViewModel @Inject constructor(
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private val _pendingAgentReferenceIds = MutableStateFlow<List<String>>(emptyList())
-    val pendingAgentReferences: StateFlow<List<SessionEntity>> =
-        combine(_pendingAgentReferenceIds, otherSessions) { ids, sessions ->
-            val byId = sessions.associateBy { it.sid }
-            ids.mapNotNull { byId[it] }
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    fun supportsAgentReferences(): Boolean = repo.supportsAgentReferences(bridgeId)
+    // 刷新列表时可能暂时没有可选会话。已选引用由草稿持有，发送时由 Bridge 核验。
+    private val _pendingAgentReferences = MutableStateFlow<List<SessionEntity>>(emptyList())
+    val pendingAgentReferences = _pendingAgentReferences.asStateFlow()
 
     fun addAgentReference(targetSid: String) {
-        val clean = targetSid.trim()
-        if (clean.isEmpty() || clean == sid) return
-        _pendingAgentReferenceIds.update { current ->
-            if (clean in current || current.size >= 3) current else current + clean
+        val target = otherSessions.value.firstOrNull {
+            it.bridgeId == bridgeId && it.sid == targetSid && it.sid != sid && it.sid.isNotBlank()
+        } ?: return
+        _pendingAgentReferences.update { current ->
+            if (current.size >= 3 || current.any { it.sid == target.sid }) current else current + target
         }
     }
 
     fun removeAgentReference(targetSid: String) {
-        _pendingAgentReferenceIds.update { current -> current.filterNot { it == targetSid } }
+        _pendingAgentReferences.update { current -> current.filterNot { it.sid == targetSid } }
     }
 
     private val _handoverBusy = MutableStateFlow(false)
@@ -549,19 +545,6 @@ class SessionViewModel @Inject constructor(
         }
     }
 
-    // 配置推送可能先于 Hello，只暂存权限字段，握手完成后不重复请求整个配置。
-    private var pendingAccess: Pair<RuntimeModeUi, List<RuntimeModeUi>>? = null
-
-    private fun applyPendingAccess(bid: String) {
-        if (bridgeId != bid) return
-        val (mode, modes) = pendingAccess ?: return
-        pendingAccess = null
-        val current = _sessionConfig.value ?: return
-        if (current.sessionId == sid && repo.supportsNativeAccess(bid)) {
-            _sessionConfig.value = current.copy(runtimeMode = mode, supportedRuntimeModes = modes)
-        }
-    }
-
     private suspend fun readCurrentConfig(bridge: String, target: String) =
         configReads.read { repo.getSessionConfig(bridge, target) }
 
@@ -572,32 +555,26 @@ class SessionViewModel @Inject constructor(
         if (merged != lastSnapshot) repo.persistSessionConfig(bridgeId, cid, sid, tool, merged)
         lastSnapshot = merged
         if (!tool.usesModelQuota()) raw.quota?.let { repo.mergeToolQuotas(bridgeId, mapOf(tool to it)) }
-        val received = merged.forDisplay(tool, raw, _sessionConfig.value)
+        val incoming = merged.forDisplay(tool, raw, _sessionConfig.value)
         configReads.invalidate()
         if (metadataOnly && _sessionConfig.value != null) {
             _sessionConfig.update { current ->
                 current?.let {
                     it.copy(
-                        model = received.model,
-                        thinkingLevel = received.thinkingLevel,
-                        availableModels = received.availableModels,
-                        cachedModelOptions = received.cachedModelOptions,
-                        availableThinkingLevels = received.availableThinkingLevels,
-                        supportsSteer = received.supportsSteer,
-                        contextUsage = received.contextUsage,
-                        contextUsageConfirmed = received.contextUsageConfirmed && !received.isRunning,
-                        quota = received.quota,
+                        model = incoming.model,
+                        thinkingLevel = incoming.thinkingLevel,
+                        availableModels = incoming.availableModels,
+                        cachedModelOptions = incoming.cachedModelOptions,
+                        availableThinkingLevels = incoming.availableThinkingLevels,
+                        supportsSteer = incoming.supportsSteer,
+                        contextUsage = incoming.contextUsage,
+                        contextUsageConfirmed = incoming.contextUsageConfirmed && !incoming.isRunning,
+                        quota = incoming.quota,
                     ).resolveQuota(tool, it.quota, latestToolQuota)
                 }
             }
             return
         }
-        val verified = repo.supportsNativeAccess(bridgeId)
-        pendingAccess = if (verified) null else received.runtimeMode to received.supportedRuntimeModes
-        val incoming = if (verified) received else received.copy(
-            runtimeMode = RuntimeModeUi.UNSPECIFIED,
-            supportedRuntimeModes = emptyList(),
-        )
         if (incoming.sessionId == sid && repo.knownIsRpcSession(bridgeId, sid) != false &&
             bridgeId.isNotBlank() &&
             sid.isNotBlank() &&
@@ -894,6 +871,7 @@ class SessionViewModel @Inject constructor(
         _nativeTitle.value = ""
         this.routeSid = sid
         previewingHistory = historyOnly
+            _pendingAgentReferences.value = emptyList()
         _previewOwner.value = null
         _sessionClosed.value = false
         this.tool = tool
@@ -925,7 +903,6 @@ class SessionViewModel @Inject constructor(
         _streamingDraft.value = StreamingMessageState()
         _interactiveDialog.value = null
         latestToolQuota = null
-        pendingAccess = null
         _sessionConfig.value = null
         workspaceJob?.cancel()
         workspaceRequest = null
@@ -1036,11 +1013,7 @@ class SessionViewModel @Inject constructor(
             if (cachedTools == null) {
                 launch {
                     runCatchingNonCancel { repo.hello(bridgeId) }
-                        .onSuccess { (toolsList, _) ->
-                            coordinator.markHelloDone(bridgeId)
-                            applyPendingAccess(bridgeId)
-                            _availableTools.value = toolsList
-                        }
+                        .onSuccess { _availableTools.value = it.tools }
                         .onFailure { e ->
                             ChatTrace.e("vm.attach", "hello failed: ${e.message}")
                             if (!isTransientConnectionError(e)) {
@@ -1196,11 +1169,7 @@ class SessionViewModel @Inject constructor(
                         if (_availableTools.value.isEmpty()) {
                             launch {
                                 runCatchingNonCancel { repo.hello(bridgeId) }
-                                    .onSuccess { (toolsList, _) ->
-                                        coordinator.markHelloDone(bridgeId)
-                                        applyPendingAccess(bridgeId)
-                                        _availableTools.value = toolsList
-                                    }
+                                    .onSuccess { _availableTools.value = it.tools }
                             }
                         }
                         val activeSid = this@SessionViewModel.sid
@@ -1677,15 +1646,13 @@ class SessionViewModel @Inject constructor(
 
     fun decodeParts(partsJson: String): List<UiPart> = repo.decodeParts(partsJson)
 
-    fun canQueueInput() = _isRpcSession.value && repo.supportsDelivery(bridgeId)
-
     fun queueInput(text: String, attachments: Boolean) {
         if (attachments) sendWithAttachments(text, true) else sendInput(text, true, true)
     }
 
     private fun delivery(submit: Boolean, queue: Boolean): String = when {
         queue -> "queue"
-        submit && canQueueInput() && _sessionConfig.value?.supportsSteer == true -> "steer"
+        submit && _isRpcSession.value && _sessionConfig.value?.supportsSteer == true -> "steer"
         else -> ""
     }
 
@@ -1716,12 +1683,11 @@ class SessionViewModel @Inject constructor(
             }
         }
         val delivery = delivery(submit, queue)
-        val referenceIds = if (submit && repo.supportsAgentReferences(bridgeId)) {
-            pendingAgentReferences.value.map { it.sid }
-        } else {
-            emptyList()
-        }
-        if (referenceIds.isNotEmpty()) _pendingAgentReferenceIds.value = emptyList()
+        val owner = routeSid
+        val station = bridgeId
+        val references = if (submit) _pendingAgentReferences.value else emptyList()
+        val referenceIds = references.map { it.sid }
+        if (references.isNotEmpty()) _pendingAgentReferences.value = emptyList()
         val optId = enqueueOptimisticTurnIfSubmitted(normalized, submit, delivery)
         ChatTrace.i(
             "vm.send",
@@ -1729,20 +1695,20 @@ class SessionViewModel @Inject constructor(
                 "chars=${normalized.length} refs=${referenceIds.size} optId=$optId",
         )
         viewModelScope.launch {
-            val targetSid = awaitResumeReady()
-            if (targetSid == null) {
+            fun rollback() {
+                if (bridgeId != station || routeSid != owner) return
                 rollbackOptimisticTurn(optId)
-                if (referenceIds.isNotEmpty() && _pendingAgentReferenceIds.value.isEmpty()) {
-                    _pendingAgentReferenceIds.value = referenceIds
-                }
+                if (references.isNotEmpty()) _pendingAgentReferences.compareAndSet(emptyList(), references)
+            }
+            val targetSid = awaitResumeReady()
+            if (targetSid == null || bridgeId != station || routeSid != owner) {
+                rollback()
                 return@launch
             }
-            runCatchingNonCancel { repo.sendInput(bridgeId, targetSid, normalized, submit, optId, delivery, referenceIds) }
+            runCatchingNonCancel { repo.sendInput(station, targetSid, normalized, submit, optId, delivery, referenceIds) }
                 .onFailure {
-                    rollbackOptimisticTurn(optId)
-                    if (referenceIds.isNotEmpty() && _pendingAgentReferenceIds.value.isEmpty()) {
-                        _pendingAgentReferenceIds.value = referenceIds
-                    }
+                    if (bridgeId != station || routeSid != owner) return@onFailure
+                    rollback()
                     checkMissingSession(targetSid, it)
                     _toast.value = formatUserFacingError(it, tr(R.string.docklet_failed_to_send))
                 }
@@ -1814,6 +1780,7 @@ class SessionViewModel @Inject constructor(
                 atts.map { att ->
                     async {
                         val cached = att.uploadedRelPath
+        val references = _pendingAgentReferences.value
                         if (!cached.isNullOrBlank()) {
                             return@async att to Result.success(cached)
                         }
@@ -1846,7 +1813,7 @@ class SessionViewModel @Inject constructor(
                     }
                 }.awaitAll()
             }
-            if (bridgeId != currentBridgeId || sid != resolvedSid ||
+            if (bridgeId != currentBridgeId || sid != resolvedSid || references != _pendingAgentReferences.value ||
                 atts.any { original -> _pendingAttachments.value.none { it.id == original.id } }) {
                 _toast.value = tr(R.string.docklet_attachments_or_session_changed_message_not)
                 return@launch
@@ -1863,23 +1830,18 @@ class SessionViewModel @Inject constructor(
             val payload = listOf(text.trim(), refs).filter { it.isNotBlank() }.joinToString("\n\n")
             if (payload.isNotBlank()) {
                 val delivery = delivery(submit, queue)
-                val referenceIds = if (repo.supportsAgentReferences(currentBridgeId)) {
-                    pendingAgentReferences.value.map { it.sid }
-                } else {
-                    emptyList()
-                }
-                if (referenceIds.isNotEmpty()) _pendingAgentReferenceIds.value = emptyList()
+                val referenceIds = references.map { it.sid }
+                if (references.isNotEmpty()) _pendingAgentReferences.value = emptyList()
                 val optId = enqueueOptimisticTurnIfSubmitted(payload, submit, delivery)
                 runCatchingNonCancel { repo.sendInput(currentBridgeId, resolvedSid, payload, submit, optId, delivery, referenceIds) }
                     .onFailure { err ->
                         rollbackOptimisticTurn(optId)
-                        if (referenceIds.isNotEmpty() && _pendingAgentReferenceIds.value.isEmpty()) {
-                            _pendingAgentReferenceIds.value = referenceIds
-                        }
+                        if (references.isNotEmpty()) _pendingAgentReferences.compareAndSet(emptyList(), references)
                         _toast.value = tr(R.string.docklet_send_after_upload_error, formatUserFacingError(err, tr(R.string.docklet_failed_to_send)))
                         return@launch
                     }
             }
+                        if (bridgeId != currentBridgeId || sid != resolvedSid) return@launch
             val uploadedIds = atts.mapTo(HashSet()) { it.id }
             _pendingAttachments.update { list -> list.filterNot { it.id in uploadedIds } }
             _sentAttachmentText.value = text
@@ -2437,7 +2399,7 @@ class SessionViewModel @Inject constructor(
         if (bid.isBlank() || target.isBlank() || current.sessionId != target ||
             !_isRpcSession.value || _sessionClosed.value || previewingHistory ||
             _switchingMode.value != null || _changingAccess.value ||
-            !repo.supportsNativeAccess(bid) || mode == current.runtimeMode || mode !in current.accessModes(tool)
+            mode == current.runtimeMode || mode !in current.accessModes(tool)
         ) return
         if (current.isRunning || _streamingDraft.value.active || isCompacting.value ||
             pendingRuntimeRequests.value.isNotEmpty() || optimisticUserMessages.value.isNotEmpty()

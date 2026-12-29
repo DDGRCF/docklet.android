@@ -52,6 +52,17 @@ class GroupTargetsTest {
         assertEquals(listOf("pi"), groupTargets("交给 @pi.", emptySet(), members))
     }
 
+    @Test fun changingAgentReferencesStartsANewSubmission() {
+        val draft = GroupDraft()
+        draft.references.value = listOf("first")
+        val first = draft.requestId(emptyList())
+        assertEquals(first, draft.requestId(emptyList()))
+        draft.references.value = listOf("second")
+        assertTrue(first != draft.requestId(emptyList()))
+        draft.sent()
+        assertTrue(draft.references.value.isEmpty())
+    }
+
     @Test fun extraMentionsRankFilesBeforeExternalOnlineAgents() {
         val files = listOf(
             GroupFileSuggestion("src/ui/ChatComposer.kt", 1200L),

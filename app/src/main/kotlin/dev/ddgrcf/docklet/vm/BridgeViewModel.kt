@@ -44,6 +44,9 @@ internal data class BridgeSessions(
     val previous: List<SessionEntity>,
 )
 
+/** 只有本次连接已完成握手，才显示工作站的入口。 */
+internal data class ReadyStation(val bridgeId: String, val desktopSessions: Boolean)
+
 // 名称可能晚于通知或恢复的路由到达，路由只保存工作站编号。
 internal fun Flow<SecretPrefs>.workstationName(id: String): Flow<String?> =
     map { prefs -> prefs.bridgeNames[id]?.trim()?.takeUnless { it.isEmpty() || it == id } }
@@ -57,8 +60,8 @@ class BridgeViewModel @Inject constructor(
 ) : ViewModel() {
     internal fun bridgeOnline(id: String) = repo.observeBridgeOnline(id)
     internal fun workstationName(id: String) = secretStore.prefs.workstationName(id)
-    private val _desktopStation = MutableStateFlow<String?>(null)
-    internal val desktopStation = _desktopStation.asStateFlow()
+    private val _readyStation = MutableStateFlow<ReadyStation?>(null)
+    internal val readyStation = _readyStation.asStateFlow()
     internal suspend fun desktopSessions(id: String, action: String, token: String) =
         repo.desktopSessions(id, action, token).also {
             if (it.session != null && _bridgeId.value == id) refreshSessionsQuietly(id)
@@ -68,17 +71,12 @@ class BridgeViewModel @Inject constructor(
         before: Long, tail: dev.ddgrcf.docklet.proto.v1.Message?) =
         repo.desktopPage(id, entry, before, tail)
 
-    private val _groupStation = MutableStateFlow<String?>(null)
-    internal val groupStation = _groupStation.asStateFlow()
     internal suspend fun agentGroup(id: String, request: AgentGroupRequest) =
         repo.agentGroup(id, request)
 
     internal suspend fun listGroupFiles(id: String, cwd: String, query: String) =
         repo.listFiles(id, sid = "", query = query.trim(), limit = 30, cwd = cwd)
             .map { dev.ddgrcf.docklet.groups.GroupFileSuggestion(it.rel_path, it.size_bytes) }
-
-    internal fun supportsAgentReferences(id: String): Boolean =
-        repo.supportsAgentReferences(id)
 
     internal suspend fun uploadGroupMedia(
         id: String, room: String, item: PendingAttachment, receipt: GroupUploadReceipt, progress: (Int) -> Unit,
@@ -193,8 +191,7 @@ class BridgeViewModel @Inject constructor(
         _sessionSnapshot.value = null
         _history.value = emptyList()
         _tools.value = emptyList()
-        _desktopStation.value = null
-        _groupStation.value = null
+        _readyStation.value = null
         _workspaces.value = emptyList()
         _bridgeId.value = bridgeId
         browseDirJob?.cancel()
@@ -206,7 +203,7 @@ class BridgeViewModel @Inject constructor(
         observeJob?.cancel()
         observeJob = viewModelScope.launch {
             launch {
-                // 冷启动从 Room 预热工具、工作区与能力集合，避免连接前首页空白。
+                // 冷启动从 Room 预热工具和工作区，避免连接前首页空白。
                 repo.loadCachedHello(bridgeId)?.let { (toolsList, wsList) ->
                     if (_bridgeId.value == bridgeId && _tools.value.isEmpty()) {
                         _tools.value = toolsList
@@ -256,12 +253,11 @@ class BridgeViewModel @Inject constructor(
                     coroutineScope {
                         val helloDeferred = async { repo.hello(bid) }
                         val sessionsDeferred = async { repo.refreshSessions(bid) }
-                        val (toolsList, wsList) = helloDeferred.await()
-                        if (_bridgeId.value == bid) _desktopStation.value = bid.takeIf { repo.supportsDesktopSessions(it) }
-                        if (_bridgeId.value == bid) _groupStation.value = bid.takeIf { repo.supportsGroups(it) }
-                        coordinator.markHelloDone(bid)
-                        _tools.value = toolsList
-                        _workspaces.value = wsList
+                        val hello = helloDeferred.await()
+                        if (_bridgeId.value != bid) return@coroutineScope
+                        _readyStation.value = ReadyStation(bid, "desktop_sessions_v1" in hello.capabilities)
+                        _tools.value = hello.tools
+                        _workspaces.value = hello.workspaces
                         val latest = sessionsDeferred.await()
                         coordinator.setNotifyDemands(
                             bid,

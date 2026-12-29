@@ -140,7 +140,6 @@ internal fun ColumnScope.GroupChat(
     reading: GroupReading,
     snapshot: AgentGroupResponse,
     searchFiles: (suspend (cwd: String, query: String) -> List<GroupFileSuggestion>)? = null,
-    agentReferencesSupported: Boolean = false,
     resolve: suspend (String) -> AgentGroupSession?,
     openSession: (AgentGroupSession) -> Unit,
     configure: (String) -> Unit,
@@ -405,7 +404,6 @@ internal fun ColumnScope.GroupChat(
     GroupComposer(room, busy, avatars, action, rows, media, draft,
         sessions = snapshot.sessions,
         searchFiles = searchFiles,
-        agentReferencesSupported = agentReferencesSupported,
         mentionTarget = mentionTarget,
         onFocus = { progressExpanded = false }, send = send)
     avatars.MemberEditor(room, active, links.mapValues { it.value.state })

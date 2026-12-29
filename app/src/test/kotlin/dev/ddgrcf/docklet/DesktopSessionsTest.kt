@@ -106,7 +106,7 @@ class DesktopSessionsTest {
         assertEquals("codex" to "/b/src", started)
     }
 
-    @Test fun oldBridgeHasNoDesktopDiscovery() {
+    @Test fun stationWithoutDesktopDiscoveryHidesEntry() {
         render("view", supported = false)
         ui.onNodeWithText("桌面会话").assertDoesNotExist()
     }

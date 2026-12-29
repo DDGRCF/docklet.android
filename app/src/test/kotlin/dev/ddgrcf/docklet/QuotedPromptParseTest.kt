@@ -18,13 +18,19 @@ class QuotedPromptParseTest {
     @Test
     fun uploadBlockKeepsProseAndIgnoresInlineExamples() {
         val first = "@.docklet/attachments/0123456789abcdef01234567_截图 1.jpg"
-        val second = "@.docklet/attachments/0123456789ab_report_final.pdf"
+        val second = "@.docklet/attachments/89abcdef0123456789abcdef_report_final.pdf"
         val parsed = splitUploadedPrompt("看看\n\n$first\n$second")
         assertEquals("看看", parsed.body)
         assertEquals(listOf(first.drop(1), second.drop(1)), parsed.paths)
         assertEquals("", splitUploadedPrompt(first).body)
-        for (text in listOf(first.replace(".docklet", ".docklet"), "例子 $first", "$first\n正文", "$first/../x", "```\n$first\n```")) {
-            assertEquals(text, splitUploadedPrompt(text).body)
+        val short = "@.docklet/attachments/0123456789ab_report_final.pdf"
+        for (text in listOf(
+            short, "$first\n$short", first.replace(".docklet", ".other"),
+            "例子 $first", "$first\n正文", "$first/../x", "```\n$first\n```",
+        )) {
+            val plain = splitUploadedPrompt(text)
+            assertEquals(text, plain.body)
+            assertEquals(emptyList<String>(), plain.paths)
         }
     }
 

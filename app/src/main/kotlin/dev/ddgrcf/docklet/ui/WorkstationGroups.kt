@@ -37,7 +37,6 @@ internal fun WorkstationGroups(
     request: suspend (AgentGroupRequest) -> AgentGroupResponse,
     attachments: (@Composable (String) -> GroupAttachments)? = null,
     searchFiles: (suspend (cwd: String, query: String) -> List<GroupFileSuggestion>)? = null,
-    agentReferencesSupported: Boolean = false,
     openSession: (AgentGroupSession) -> Unit = {},
     projects: ConversationProjectsState = rememberConversationProjects(bridge),
     close: () -> Unit,
@@ -65,7 +64,6 @@ internal fun WorkstationGroups(
         },
         attachments = attachments,
         searchFiles = searchFiles,
-        agentReferencesSupported = agentReferencesSupported,
         openSession = openSession,
         close = close,
     )

@@ -103,7 +103,7 @@
     </plurals>
     <string name="docklet_attachments_2">Attachments (%1$s)</string>
     <string name="docklet_attachments_must_be_16_mib_or">Attachments must be 16 MiB or smaller</string>
-    <string name="docklet_attachments_or_session_changed_message_not">Attachments or session changed. Message not sent.</string>
+    <string name="docklet_attachments_or_session_changed_message_not">Attachments, references, or session changed. Message not sent.</string>
     <string name="docklet_audio">Audio</string>
     <string name="docklet_automatic">Automatic</string>
     <string name="docklet_automatic_approval">Automatic approval</string>
@@ -134,7 +134,6 @@
     <string name="docklet_background_tasks">"%1$s background tasks, "</string>
     <string name="docklet_bind_reset">Set up or reset</string>
     <string name="docklet_bookmark">Bookmark</string>
-    <string name="docklet_bridge_did_not_send_hello_protocol">The bridge did not send a Hello message. Protocol capabilities are unknown.</string>
     <string name="docklet_browse">Browse</string>
     <string name="docklet_browse_computer_directories_or_create_a">Browse workstation directories or create a project folder</string>
     <string name="docklet_browse_conversation_branch_tree">Browse conversation branch tree</string>
@@ -679,6 +678,8 @@
     <string name="docklet_handoff_completed_but_no_target_session">Handoff completed, but no target session was returned</string>
     <string name="docklet_handoff_content_and_instructions">Handoff content and instructions</string>
     <string name="docklet_handoff_failed">Handoff failed: %1$s</string>
+    <string name="docklet_reference_offline">A referenced session is offline. Remove it or wait for it to reconnect.</string>
+    <string name="docklet_handoff_unconfirmed">Session switched. Could not confirm what was handed off.</string>
     <string name="docklet_hide_hidden_directories">Hide hidden directories</string>
     <string name="docklet_hide_keyboard">Hide keyboard</string>
     <string name="docklet_hide_performance_data">Hide performance data</string>
@@ -1231,9 +1232,6 @@
         <item quantity="one">Sent %1$s attachment</item>
         <item quantity="other">Sent %1$s attachments</item>
     </plurals>
-    <string name="docklet_sent_handoff_instructions_without_the_source">Sent handoff instructions without the source</string>
-    <string name="docklet_sent_instructions_only_without_the_source">Sent instructions only, without the source or recent context</string>
-    <string name="docklet_sent_recent_context_without_the_source">Sent recent context without the source</string>
     <string name="docklet_sent_the_source_and_instructions_recent">Sent the source and instructions. Recent context was unavailable.</string>
     <string name="docklet_sent_to_terminal_waiting_for_pty">Sent / to terminal, waiting for PTY completion menu…</string>
     <string name="docklet_server">Server</string>
@@ -1260,7 +1258,6 @@
     <string name="docklet_session_restored">Session restored</string>
     <string name="docklet_session_stopped_reopen_it_from_history">Session stopped. Reopen it from history.</string>
     <string name="docklet_session_stopped_unexpectedly">Session stopped unexpectedly</string>
-    <string name="docklet_session_switched_bridge_returned_no_handoff">Session switched, but the bridge returned no handoff details.</string>
     <string name="docklet_session_working_directory_missing">Session working directory missing</string>
     <string name="docklet_sessions">Sessions (%1$s)</string>
     <string name="docklet_sessions_2">Sessions</string>
@@ -1438,7 +1435,6 @@
     <string name="docklet_thinking_3">Thinking…</string>
     <string name="docklet_thinking_process">Thinking process</string>
     <string name="docklet_this_app_subscribes_to_the_topic">Docklet subscribes to this topic and displays notifications directly. Do not subscribe in the ntfy app as well, or you will receive duplicates. Treat the topic name like a password and use a long, random string.</string>
-    <string name="docklet_this_bridge_version_does_not_support">This bridge version does not support %1$s. Update docklet-bridge.</string>
     <string name="docklet_this_device">" · This device"</string>
     <string name="docklet_this_device_is_incompatible_with_the">This device is incompatible with the engine</string>
     <string name="docklet_this_device_is_not_registered">This device is not registered</string>

@@ -88,11 +88,16 @@ internal class GroupDraft {
 
     fun cancelUpload() { uploadJob?.cancel() }
 
-    private data class Submission(val text: String, val speakers: Set<String>, val discuss: Boolean, val files: List<String>)
+    private data class Submission(
+        val text: String, val speakers: Set<String>, val discuss: Boolean,
+        val files: List<String>, val references: List<String>,
+    )
     private var previous: Submission? = null
     private var request = ""
 
-    private fun current(files: List<String>) = Submission(input.value.text, speakers.value, discussion.value, files.toList())
+    private fun current(files: List<String>) = Submission(
+        input.value.text, speakers.value, discussion.value, files.toList(), references.value.toList(),
+    )
 
     fun requestId(files: List<String>): String {
         val submission = current(files)
@@ -128,7 +133,7 @@ internal class GroupDraft {
                 val text = value.text.takeIf { it.length <= 8192 }.orEmpty()
                 listOf(bridge, room, text, value.selection.start, value.selection.end,
                     draft.speakers.value.joinToString(","), draft.discussion.value,
-                    if (unchanged && text == value.text) draft.request else "") +
+                    if (unchanged && text == value.text) draft.request else "", ArrayList(draft.references.value)) +
                     if (unchanged) submitted.files else emptyList()
             },
             restore = { values ->
@@ -139,7 +144,8 @@ internal class GroupDraft {
                     speakers.value = (values[5] as String).split(',').filter { it.isNotEmpty() }.toSet()
                     discussion.value = values[6] as Boolean
                     request = values[7] as String
-                    if (request.isNotEmpty()) previous = current(values.drop(8).filterIsInstance<String>())
+                    references.value = (values[8] as List<*>).filterIsInstance<String>()
+                    if (request.isNotEmpty()) previous = current(values.drop(9).filterIsInstance<String>())
                 }
             },
         )
@@ -164,7 +170,6 @@ internal fun GroupComposer(
     state: GroupDraft,
     sessions: List<AgentGroupSession> = emptyList(),
     searchFiles: (suspend (cwd: String, query: String) -> List<GroupFileSuggestion>)? = null,
-    agentReferencesSupported: Boolean = false,
     mentionTarget: Pair<Long, String>? = null,
     onFocus: () -> Unit = {},
     send: (AgentGroupRequest, () -> Unit) -> Unit,
@@ -199,9 +204,8 @@ internal fun GroupComposer(
         room.profiles.mapNotNull { it.sessionIn(sessions)?.cwd?.takeIf(String::isNotBlank) }.firstOrNull()
             ?: sessions.firstOrNull { it.cwd.isNotBlank() }?.cwd
     }
-    val externalSessions = remember(sessions, linkedSessionIds, agentReferencesSupported) {
-        if (!agentReferencesSupported) emptyList()
-        else sessions.filter { it.session_id.isNotBlank() && it.session_id !in linkedSessionIds }
+    val externalSessions = remember(sessions, linkedSessionIds) {
+        sessions.filter { it.session_id.isNotBlank() && it.session_id !in linkedSessionIds }
     }
     var fileMatches by remember(room.id) { mutableStateOf<List<GroupFileSuggestion>>(emptyList()) }
     LaunchedEffect(extraQuery, groupCwd, searchFiles) {
@@ -229,15 +233,14 @@ internal fun GroupComposer(
             excludedSessionIds = references.toSet(),
         )
     }
-    val activeReferences = remember(references, externalSessions) {
-        val byId = externalSessions.associateBy { it.session_id }
-        references.mapNotNull { byId[it] }
-    }
+    // 列表暂缺的引用仍可移除，等待它恢复或被移除后再允许提交。
+    val available = remember(externalSessions) { externalSessions.associateBy { it.session_id } }
+    val referencesReady = references.all { it in available }
     // 全群可见时，没在通讯录里的口头称呼也原样送达。定向发送或成员已离群时仍防止误发。
     val targets = groupTargets(text, selected, room.members, aliases, allowUnknown = discuss)
     val keys = media?.draftKeys.orEmpty()
     val working = room.run_id.isNotBlank()
-    val expanded = focused || text.isNotEmpty() || keys.isNotEmpty() || selected.isNotEmpty() || activeReferences.isNotEmpty()
+    val expanded = focused || text.isNotEmpty() || keys.isNotEmpty() || selected.isNotEmpty() || references.isNotEmpty()
     val palette = MaterialTheme.colorScheme
     val border by animateColorAsState(
         if (focused) palette.secondary.copy(alpha = .55f) else palette.outlineVariant,
@@ -258,7 +261,7 @@ internal fun GroupComposer(
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
             }
         } else {
-            val canSend = (text.isNotBlank() || keys.isNotEmpty()) && media?.selecting != true && text.trim().toByteArray().size <= 8192 && targets != null
+            val canSend = referencesReady && (text.isNotBlank() || keys.isNotEmpty()) && media?.selecting != true && text.trim().toByteArray().size <= 8192 && targets != null
             action(working, canSend, {
                 if (canSend) {
                     GroupHaptics.click(view)
@@ -269,7 +272,7 @@ internal fun GroupComposer(
                         continue_run_id = room.run_id,
                         display_names = room.displayNames(avatars),
                         mentions = targets.orEmpty(), request_id = requestId, revision = room.revision, brief = !discuss,
-                        reference_session_ids = activeReferences.map { it.session_id })) {
+                        reference_session_ids = references)) {
                         avatars.sent(room, listeners, text)
                         // 回执到达时焦点可能已交给搜索或弹窗。
                         if (focused) focus.clearFocus()
@@ -386,18 +389,20 @@ internal fun GroupComposer(
                 }
             }
         }
-        if (activeReferences.isNotEmpty()) {
+        if (references.isNotEmpty()) {
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                for (sess in activeReferences) key(sess.session_id) {
-                    val label = sess.title.ifBlank { agentName(sess.tool) }
+                for (id in references) key(id) {
+                    val sess = available[id]
+                    val label = if (sess == null) tr(R.string.group_invite_offline)
+                        else sess.title.ifBlank { agentName(sess.tool) }
                     Surface(
                         onClick = {
                             GroupHaptics.tick(view)
-                            references = references.filterNot { it == sess.session_id }
+                            references = references - id
                         },
                         enabled = !busy,
                         shape = RoundedCornerShape(50),
@@ -410,7 +415,7 @@ internal fun GroupComposer(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
-                            avatars.SessionPortrait(sess, 18.dp)
+                            if (sess != null) avatars.SessionPortrait(sess, 18.dp)
                             Text("@$label", Modifier.widthIn(max = 130.dp),
                                 style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Icon(Icons.Rounded.Close, null, Modifier.size(14.dp))

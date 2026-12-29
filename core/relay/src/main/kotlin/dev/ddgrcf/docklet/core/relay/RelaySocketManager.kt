@@ -6,6 +6,7 @@ import dev.ddgrcf.docklet.core.noise.NoiseSession
 import dev.ddgrcf.docklet.core.protocol.RpcClient
 import dev.ddgrcf.docklet.core.store.SecretStore
 import dev.ddgrcf.docklet.proto.v1.Frame
+import dev.ddgrcf.docklet.proto.v1.Hello
 import dev.ddgrcf.docklet.proto.v1.WebPreviewRequest
 import dev.ddgrcf.docklet.proto.v1.WebPreviewResponse
 import kotlinx.coroutines.CompletableDeferred
@@ -597,10 +598,10 @@ class RelaySocketManager(
         }
     }
 
-    private suspend fun readyRpc(bridgeId: String): RpcClient {
+    private suspend fun rpcFor(bridgeId: String): RpcClient {
         ensureSession(bridgeId)
         val session = noiseSessions[bridgeId] ?: error((if (java.util.Locale.getDefault().language == "zh") "Bridge 已断开" else "Bridge disconnected"))
-        val rpc = rpcs.computeIfAbsent(bridgeId) {
+        return rpcs.computeIfAbsent(bridgeId) {
             RpcClient(60_000L) { frame ->
                 sendOrder.withInOrder(bridgeId) {
                     check(noiseSessions[bridgeId] === session) { (if (java.util.Locale.getDefault().language == "zh") "Bridge 连接已替换" else "Bridge connection replaced") }
@@ -608,16 +609,16 @@ class RelaySocketManager(
                 }
             }
         }
-        rpc.hello()
-        return rpc
     }
 
-    suspend fun hello(bridgeId: String): Frame = readyRpc(bridgeId).hello()
+    private suspend fun readyRpc(bridgeId: String): RpcClient = rpcFor(bridgeId).also { it.hello() }
+
+    suspend fun hello(bridgeId: String): Hello = rpcFor(bridgeId).hello()
 
     /** 预览固定在已握手的 RPC 上，重连后不允许旧网页继续发起请求。 */
     suspend fun webPreviewChannel(bridgeId: String): WebPreviewChannel {
-        val rpc = readyRpc(bridgeId)
-        check(rpc.hello().hello?.capabilities?.contains("web_preview_v1") == true)
+        val rpc = rpcFor(bridgeId)
+        check("web_preview_v1" in rpc.hello().capabilities)
         return WebPreviewChannel(rpc) { rpcs[bridgeId] === rpc }
     }
 

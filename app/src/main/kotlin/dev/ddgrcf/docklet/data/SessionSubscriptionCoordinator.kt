@@ -99,8 +99,6 @@ class SessionSubscriptionCoordinator @Inject constructor(
     val established: kotlinx.coroutines.flow.SharedFlow<SubscriptionEstablished> =
         _established.asSharedFlow()
     private val offlineBridges = HashSet<String>()
-    private val helloDone = HashSet<String>()
-    private val helloLocks = ConcurrentHashMap<String, Mutex>()
     private val sessionLocks = ConcurrentHashMap<String, Mutex>()
     private var wasConnected = false
     private val retrying = ConcurrentHashMap.newKeySet<ContentDemand>()
@@ -125,18 +123,6 @@ class SessionSubscriptionCoordinator @Inject constructor(
     }
 
     private fun lockFor(key: String): Mutex = sessionLocks.getOrPut(key) { Mutex() }
-
-    private fun helloLockFor(bridgeId: String): Mutex = helloLocks.getOrPut(bridgeId) { Mutex() }
-
-    /** Records that Hello was already exchanged on the current connection (e.g. via BridgeViewModel). */
-    fun markHelloDone(bridgeId: String) {
-        if (bridgeId.isBlank()) return
-        synchronized(mu) {
-            if (wasConnected || socketManager.connectionState.value == ConnectionState.CONNECTED) {
-                helloDone.add(bridgeId)
-            }
-        }
-    }
 
     fun start() {
         if (!started.compareAndSet(false, true)) return
@@ -174,7 +160,6 @@ class SessionSubscriptionCoordinator @Inject constructor(
             // everything must be re-applied on the next connect.
             applied.clear()
             offlineBridges.clear()
-            helloDone.clear()
             wasConnected = false
             return@synchronized false
         }
@@ -183,36 +168,6 @@ class SessionSubscriptionCoordinator @Inject constructor(
             wasConnected = true
         }
         true
-    }
-
-    /**
-     * Announces this client's capabilities on a bridge connection, once per connection.
-     * Returns false when the bridge does not support chat identity — the caller must then
-     * skip subscribing rather than fall back to an unsequenced stream.
-     */
-    private suspend fun ensureHello(bridgeId: String): Boolean {
-        if (synchronized(mu) { helloDone.contains(bridgeId) }) return true
-        return helloLockFor(bridgeId).withLock {
-            if (synchronized(mu) { helloDone.contains(bridgeId) }) return@withLock true
-            val resp = runCatching {
-                socketManager.hello(bridgeId)
-            }.getOrElse {
-                ChatTrace.w("sub", "hello request failed bridge=${bridgeId.take(8)}: ${it.message}")
-                return@withLock false
-            }
-            val hello = resp.hello
-            if (hello == null || CHAT_IDENTITY_CAP !in hello.capabilities) {
-                ChatTrace.e(
-                    "sub",
-                    "bridge=${bridgeId.take(8)} does not announce $CHAT_IDENTITY_CAP " +
-                        "(agent='${hello?.agent}' caps=${hello?.capabilities}); refusing to subscribe",
-                )
-                return@withLock false
-            }
-            synchronized(mu) { helloDone.add(bridgeId) }
-            ChatTrace.i("sub", "hello ok bridge=${bridgeId.take(8)} agent='${hello.agent}'")
-            true
-        }
     }
 
     /** Force a reconciliation pass even when no demand changed (retry after failures). */
@@ -233,10 +188,6 @@ class SessionSubscriptionCoordinator @Inject constructor(
         synchronized(mu) {
             val prefix = "$bridgeId:"
             applied.keys.filter { it.startsWith(prefix) }.forEach { applied.remove(it) }
-            // The bridge drops its `peerHello` entry together with the peer, so a cached "already
-            // announced" flag here makes every later subscribe get refused until the tunnel itself
-            // drops — and a tunnel drop is exactly what does not happen on a bridge restart.
-            helloDone.remove(bridgeId)
             if (online) {
                 offlineBridges.remove(bridgeId)
             } else {
@@ -311,7 +262,6 @@ class SessionSubscriptionCoordinator @Inject constructor(
         synchronized(mu) {
             applied.keys.filter { it.startsWith(prefix) }.forEach { applied.remove(it) }
             offlineBridges.remove(bridgeId)
-            helloDone.remove(bridgeId)
         }
     }
 
@@ -321,7 +271,6 @@ class SessionSubscriptionCoordinator @Inject constructor(
         synchronized(mu) {
             applied.clear()
             offlineBridges.clear()
-            helloDone.clear()
         }
     }
 
@@ -348,11 +297,12 @@ class SessionSubscriptionCoordinator @Inject constructor(
             if (!shouldApplySubscription(current, desired, convId, generation)) return
             val (bridgeId, sid) = splitKey(key)
             if (bridgeId.isBlank() || sid.isBlank()) return
-            // The bridge forgets a peer's capabilities when the connection drops, and it
-            // refuses to stream to a peer that has not announced chat identity. Re-announce
-            // before every (re)subscribe; if the handshake fails there is no subscription,
-            // by design — a stream without identity fields mixes conversations.
-            if (!ensureHello(bridgeId)) {
+            // 握手缓存只属于当前 RPC。区分握手失败和终端订阅被拒绝，避免断线时退出终端。
+            try {
+                socketManager.hello(bridgeId)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 retryForeground(demand)
                 ChatTrace.w("sub", "hello failed for bridge=${bridgeId.take(8)}; not subscribing sid=$sid")
                 return

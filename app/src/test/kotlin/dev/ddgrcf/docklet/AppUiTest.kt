@@ -12,6 +12,7 @@ import dev.ddgrcf.docklet.ui.SessionNotices
 import dev.ddgrcf.docklet.ui.HandoverFeedback
 import dev.ddgrcf.docklet.data.HandoverInbox
 import dev.ddgrcf.docklet.data.HandoverReceipt
+import dev.ddgrcf.docklet.proto.v1.HandoverContext
 import dev.ddgrcf.docklet.ui.DownloadNotice
 import dev.ddgrcf.docklet.ui.DownloadNotifications
 import dev.ddgrcf.docklet.ui.DownloadRows
@@ -1472,10 +1473,9 @@ class AppUiTest {
 
     @Test
     fun handoverReceiptFollowsTheTargetAndShowsOnlyWhatWasSent() {
-        val prompt = "[Docklet Handover]\nsource_agent: pi\nsource_session_id: source\n" +
-            "source_workspace: /tmp/example\n\n[最近上下文，仅供参考]\n[USER] 上一条\n\n[移交指令]\n继续"
+        val prompt = "Bridge 发出的完整内容\n\n上一条\n继续"
         val inbox = HandoverInbox()
-        inbox.put("bridge", "new", HandoverReceipt(prompt, true, "继续"))
+        inbox.put("bridge", "new", HandoverReceipt(prompt, HandoverContext.HANDOVER_CONTEXT_INCLUDED))
         assertNull(inbox.take("other", "new"))
         assertNull(inbox.take("bridge", "source"))
         composeRule.setContent {
@@ -1494,18 +1494,18 @@ class AppUiTest {
     }
 
     @Test
-    fun handoverReceiptDistinguishesOldBridgeMissingAndExpiredContext() {
-        val note = "继续"
-        val old = HandoverReceipt(note, true, note)
-        assertEquals("仅发送了指令，未附带来源和近期上下文", old.message)
-        assertEquals("已发送近期上下文，未附带来源信息", HandoverReceipt("继续\n\n[USER] 你好", true, note).message)
-        val prompt = "[Docklet Handover]\nsource_agent: pi\nsource_session_id: s\n" +
-            "source_workspace: /tmp/example\n\n[移交指令]\n继续"
-        assertEquals("已发送来源和指令，未获取到近期上下文", HandoverReceipt(prompt, true, note).message)
-        assertEquals("已移交，附带来源和指令", HandoverReceipt(prompt, false, note).message)
-        assertEquals("已切换会话，Bridge 未返回移交内容", HandoverReceipt("", false, note).message)
+    fun handoverReceiptUsesBridgeStatusAndExpires() {
+        val prompt = "继续\n\n[最近上下文，仅供参考]\n这是指令中的示例"
+        fun receipt(status: HandoverContext) = HandoverReceipt(prompt, status)
+        val emptyContext = receipt(HandoverContext.HANDOVER_CONTEXT_EMPTY)
+        assertEquals("已发送来源和指令，未获取到近期上下文", emptyContext.message)
+        assertEquals("已移交，附带来源和指令", receipt(HandoverContext.HANDOVER_CONTEXT_NOT_REQUESTED).message)
+        assertEquals("已移交，附带来源和近期上下文", receipt(HandoverContext.HANDOVER_CONTEXT_INCLUDED).message)
+        val unconfirmed = "已切换会话，无法确认移交内容"
+        assertEquals(unconfirmed, receipt(HandoverContext.HANDOVER_CONTEXT_UNSPECIFIED).message)
+        assertEquals(unconfirmed, HandoverReceipt("  ", HandoverContext.HANDOVER_CONTEXT_INCLUDED).message)
         val inbox = HandoverInbox()
-        inbox.put("bridge", "target", old, now = 0)
+        inbox.put("bridge", "target", emptyContext, now = 0)
         assertNull(inbox.take("bridge", "target", now = 61_000_000_000L))
     }
 
