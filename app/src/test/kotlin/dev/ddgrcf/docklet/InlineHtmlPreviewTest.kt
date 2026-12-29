@@ -19,6 +19,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -169,6 +170,9 @@ class InlineHtmlPreviewTest {
             assertFalse(view.settings.allowContentAccess)
             assertFalse(view.settings.allowFileAccess)
             assertFalse(view.settings.domStorageEnabled)
+            view.webViewClient.onPageFinished(view, "about:blank")
+            assertTrue(checkNotNull(session.active).loaded)
+            assertNull(shadowOf(view).lastEvaluatedJavascript)
         }
         compose.onNodeWithContentDescription("全屏预览").performClick()
         compose.onNodeWithTag("html_preview_dialog").assertIsDisplayed()

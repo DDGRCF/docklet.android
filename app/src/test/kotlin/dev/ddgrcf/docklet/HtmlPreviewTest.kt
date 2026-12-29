@@ -12,12 +12,13 @@ import org.junit.Assert.assertEquals
 
 class HtmlPreviewTest {
     @Test
-    fun gradientUsesBodyLayerWithoutOverridingAuthorStyles() {
-        val css = "<style>body{background:linear-gradient(#123,#456);color:white}</style>"
-        val doc = offlineDocument("<!doctype html><html><head>$css</head><body>ok</body></html>")
-        assertTrue(doc.indexOf("connect-src") < doc.indexOf(":where(html)"))
-        assertTrue(doc.indexOf(":where(html)") in 0 until doc.indexOf(css))
-        assertFalse(offlineDocument("<body>plain</body>").contains(":where(html)"))
+    fun offlinePolicyLeavesPageAndElementGradientsUntouched() {
+        val doctype = "<!doctype html>"
+        for (selector in listOf("body", "button")) {
+            val css = "<style>$selector{background:linear-gradient(#123,#456)}</style>"
+            val page = "<html><head>$css</head><body><button>OK</button></body></html>"
+            assertEquals(offlineDocument(doctype) + page, offlineDocument(doctype + page))
+        }
     }
 
     @Test
