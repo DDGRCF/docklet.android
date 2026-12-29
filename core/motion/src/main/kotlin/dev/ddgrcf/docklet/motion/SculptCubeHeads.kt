@@ -72,7 +72,10 @@ internal object SculptCubeHeads {
         c.casing(0f, 4f + bob, 0f, 44f, 38f, 38f, head, hi, visor, cut = 5f)
         c.relief(Relief.PORT, 0f, 28f + bob, -38f, 13f, 5.4f, 2.4f, visor, eye, 2)
         c.bevel.draw(c, 0f, bob - 26f, 38.2f, 11f, 2.7f, 1.2f, visor, bevel = 1f)
-        for (i in -2..2) c.faceRect(i * 3.7f, bob - 26f, 39.6f, 1.3f, 1.12f, if (i > 0) accent else eye)
+        for (i in -2..2) {
+            val led = mix(if (i > 0) accent else eye, pose.panelLight(i, visor, eye), pose.taskWeight)
+            c.faceRect(i * 3.7f, bob - 26f, 39.6f, 1.3f, 1.12f, led)
+        }
         c.ventCover(4f + bob, -38f, head, eye)
         c.glass(0f, 5f + bob, 38.4f, 35f, 26f, 2.8f, SCREEN_BG_ARGB, bevel = 1.55f)
         for (s in -1..1 step 2) for (v in -1..1 step 2) {
@@ -145,8 +148,8 @@ internal object SculptCubeHeads {
         for (i in -1..1) c.faceRect(35f + i * 5f, -19f + bob, 38.4f, 1.4f, 1.4f, if (i == 1) eye else visor)
         for (s in -1..1 step 2) c.rivet(-41f, 6f + bob + s * 30f, 38f, 2.3f, hi)
         // 扫描线
-        val scanY = -12f + bob + ((t * 32f) % 34f)
-        c.faceRect(-6f, scanY, 41.8f, 28f, 1.5f, mix(SCREEN_BG_ARGB, WHITE_ARGB, 0.24f))
+        val scanY = 5f + bob + (((t * 32f) % 34f) - 17f) * (1f - pose.taskWeight) + 17f * pose.taskScan
+        c.faceRect(-6f, scanY, 41.8f, 28f, 1.5f, mix(SCREEN_BG_ARGB, WHITE_ARGB, 0.24f + 0.22f * pose.taskPulse))
         // 右侧厚实旋钮
         c.tuner(pose, 35f, -5.6f + bob, 38.2f, 6.5f, accent, visor, eye)
         for (i in 0..3) c.faceRect(35f, 21f + bob + i * 3.4f, 39.6f, 7f, 0.92f, OUTLINE_ARGB)
@@ -217,7 +220,9 @@ internal object SculptCubeHeads {
         c.faceRect(0f, 17.6f + bob, muzzle + 1f, 1f, 2f, dark)
         c.anchors.place(c, "mouth", 0f, 20f + bob, muzzle + 1f)
         c.faceRect(0f, 20f + bob, muzzle + 1f, 8.4f, 2.1f, dark)
-        val tongue = pose.resting(4.4f + sin(t * 6f) * 0.8f + pose.excitement * 1.8f + pose.reach * 1.2f, 0f)
+        // 注意力转向任务时先收舌，口鼻前探和耳根动作仍然可见。
+        val tongue = pose.resting(4.4f + sin(t * 6f) * 0.8f + pose.excitement * 1.8f + pose.reach * 1.2f, 0f) *
+            (1f - pose.taskWeight)
         if (tongue > 0.2f) {
             c.bevel.draw(c, 0f, 20f + bob + tongue, muzzle + 1.8f, 5.2f, tongue, 1.6f, TONGUE_ARGB, bevel = 1.36f)
             c.faceRect(0f, 20f + bob + tongue * 0.7f, muzzle + 3.5f, 0.6f, tongue * 0.69f, SculptCanvas.DARK_MOUTH_ARGB)
@@ -369,7 +374,7 @@ internal object SculptCubeHeads {
         for (s in -1..1 step 2) for (i in 0..2) c.box(s * (16f + 4f * i), bob - 35f, 12f,
             1.12f, 2.8f, 0.45f, hi, rotZ = s * 0.45f)
         // 头梁中央小状态指示灯
-        c.glowSph(0f, -35f + bob, 13f, 6.5f, MINT_ARGB, 0.45f)
+        c.glowSph(0f, -35f + bob, 13f, 6.5f, MINT_ARGB, 0.45f + pose.taskPulse * 0.32f)
         c.faceRect(0f, -35f + bob, 13.4f, 6.5f, 2.4f, MINT_ARGB)
         // 镜框在专注时上推，困倦或前探时下滑，镜片与眼睛保持同一中心。
         val frameY = bob - pose.focus * 1.8f + pose.rest * 3.6f + pose.reach * 2.2f
@@ -387,7 +392,10 @@ internal object SculptCubeHeads {
             c.screenMouth(pose, 0f, mouthY, 40.2f, 8.4f, eye)
         } else {
             c.anchors.place(c, "mouth", 0f, mouthY, 40.2f)
-            if ((t * 2.4f).toInt() % 2 == 0) c.faceRect(6f, mouthY + 1f, 40.2f, 6f, 2.1f, MINT_ARGB)
+            val idleCursor = if ((t * 2.4f).toInt() % 2 == 0) 1f else 0f
+            val light = idleCursor * (1f - pose.taskWeight) + pose.taskWeight * (0.36f + 0.64f * pose.taskPulse)
+            if (light > 0f) c.faceRect(6f + 5f * pose.taskWeight + 7f * pose.taskScan, mouthY + 1f,
+                40.2f, 6f - 2.4f * pose.taskWeight, 2.1f, mix(SCREEN_BG_ARGB, MINT_ARGB, light))
             c.faceRect(-9f, mouthY - 3f, 40.2f, 2.6f, 1.8f, eye)
             c.faceRect(-5f, mouthY, 40.2f, 2.6f, 1.8f, eye)
             c.faceRect(-9f, mouthY + 3f, 40.2f, 2.6f, 1.8f, eye)
@@ -510,7 +518,8 @@ internal object SculptCubeHeads {
             c.jewel(crownX + i * 23f, crownY - 16f - high, 13.2f, 3.2f, 4.4f, if (i == 0) gem else eye)
             if (i == 0) {
                 c.box(crownX, crownY - 1f, 28.6f, 5.6f, 5.6f, 1f, YELLOW_ARGB, rotZ = 0.785f)
-                c.facet(c.detail, crownX, crownY - 1f, 29.8f, 6f, 6.6f, 3.15f, gem, mix(gem, WHITE_ARGB, 0.78f))
+                val reflection = mix(gem, WHITE_ARGB, 0.53f * pose.taskPulse)
+                c.facet(c.detail, crownX, crownY - 1f, 29.8f, 6f, 6.6f, 3.15f, reflection, mix(reflection, WHITE_ARGB, 0.78f))
             } else {
                 c.jewel(crownX + i * 22f, crownY, 28.4f, 3.8f, 4.6f, YELLOW_ARGB)
                 c.box(crownX + i * 15f, crownY + 6f, 28.5f, 14.8f, 1f, 0.8f, YELLOW_ARGB)

@@ -142,6 +142,11 @@ data class StackPose(
     internal val chestDrop: Float = 0f,
     internal val wristL: Float = 0f,
     internal val wristR: Float = 0f,
+    /** 只在姿态时间线更新。渲染时不能从当前动作名反推收势权重。 */
+    internal val keyboard: Float = if (laptop) 1f else 0f,
+    internal val taskWeight: Float = 0f,
+    internal val taskPulse: Float = 0f,
+    internal val taskScan: Float = 0f,
     val settling: Boolean = false,
 )
 
@@ -564,6 +569,7 @@ object PixelStack {
         phaseOffsetMs: Long = 0L,
         interaction: StackInteraction = StackInteraction(),
         localElapsedMs: Long = elapsedMs,
+        character: PixelCharacter? = null,
     ): StackPose {
         val action = resolveAction(phase)
         if (reduced || action == "still") {
@@ -593,6 +599,8 @@ object PixelStack {
             else -> action
         }
 
+        val task = if (tap > 0f || send > 0f || interaction.surprised || interaction.clingPaws != 0) null
+            else WorkBeat.sample(effectiveAction, tGlobal, u, env, interaction)
         val blinkWindow = if (energy > 0.35f) 4.8f else 3.7f
         val blink = effectiveAction !in noBlink &&
             !interaction.dizzy && tap == 0f && !interaction.surprised &&
@@ -611,16 +619,10 @@ object PixelStack {
         } else 0f
         val lift = if (antenna) (-0.60f + 1.52f * smooth01((u - 0.10f) / 0.15f) - pulse) * env else 0f
         val fullSpinYaw = effectiveAction in yawTurns
-        var yaw = when (effectiveAction) {
+        var yaw = task?.yaw ?: when (effectiveAction) {
             in observing -> sin(t * 1.15f) * 0.12f
             "idle" -> sin(t * 1.1f) * (0.10f * (1f - energy * 0.7f))
             "wave" -> sin(t * 3.0f) * 0.22f
-            "thinking" -> -0.24f + sin(t * 1.3f) * 0.14f
-            "dispatch" -> sin(u * 2f * PI.toFloat()) * 0.34f
-            "working" -> sin(t * 2.2f) * 0.16f
-            "summarizing" -> sin(t * 1.9f) * 0.22f
-            "approval" -> sin(t * 2.2f) * 0.12f
-            "question" -> 0.20f + sin(t * 1.8f) * 0.10f
             "done" -> sin(u * 2f * PI.toFloat()) * 0.32f
             "failed" -> sin(u * 6f * PI.toFloat()) * 0.18f
             "stopped" -> sin(t * 0.8f) * 0.08f
@@ -652,8 +654,6 @@ object PixelStack {
             "flip" -> easeU * (2f * PI.toFloat())
             "party" -> sin(u * 4f * PI.toFloat()) * 0.52f
             "coffee" -> sin(t * 1.5f) * 0.12f
-            "read" -> sin(t * 1.6f) * 0.12f
-            "search" -> sin(u * 2f * PI.toFloat()) * 0.48f
             "celebrate" -> sin(u * 4f * PI.toFloat()) * 0.30f
             "roar" -> sin(u * 6f * PI.toFloat()) * 0.14f
             "fire_breath" -> -0.26f + sin(u * 3f * PI.toFloat()) * 0.16f
@@ -793,7 +793,7 @@ object PixelStack {
 
         when (effectiveAction) {
             "working" -> {
-                val stroke = sin(t * 14f) * (0.92f + 0.28f * sin(t * 2.2f))
+                val stroke = task?.stroke ?: 0f
                 pawL = 1.3f + stroke
                 pawR = 1.3f - stroke
             }
@@ -892,24 +892,20 @@ object PixelStack {
 
         val autonomous = 1f - interaction.gazePriority.coerceIn(0f, 1f)
         val gazeX = when (effectiveAction) {
-            "monitoring", "connecting" -> sin(t * 2.1f) * 0.85f
+            "connecting" -> sin(t * 2.1f) * 0.85f
             "interrupting" -> -0.48f
             "disconnected" -> sin(t * 0.94f) * 0.42f
-            "thinking" -> -0.9f
             "peek" -> -1.4f
             "peek_right" -> 1.4f
-            "search" -> sin(t * 3.8f) * 1.6f
             "laser_scan" -> sin(u * 2f * PI.toFloat() + 0.42f) * 1.45f * env
-            "dispatch" -> sin(t * 4.2f) * 1.3f
-            "working", "summarizing" -> sin(t * 6.5f) * 0.7f
             else -> 0f
         } * autonomous + interaction.lookX.coerceIn(-1f, 1f) * 1.65f
 
         var gazeZ = when (effectiveAction) {
             "disconnected" -> -0.33f
             "interrupting", "connecting" -> 0.26f
-            "thinking", "proud" -> 0.6f
-            "working", "bow", "eat", "read", "cry" -> -0.4f
+            "proud" -> 0.6f
+            "bow", "eat", "cry" -> -0.4f
             "bamboo" -> -0.36f * env
             "yuzu" -> 0.2f * soak
             else -> 0f
@@ -996,8 +992,6 @@ object PixelStack {
             "wave" -> sin(t * 3.0f) * 0.07f
             "love" -> sin(t * 3.0f) * 0.10f
             "proud" -> -0.07f
-            "question" -> 0.11f
-            "thinking" -> -0.08f
             "sleep_yawn" -> sin(t * 1.1f) * 0.08f
             "cry" -> sin(t * 5.0f) * 0.06f
             "tail_wag" -> sin(t * 14.0f) * 0.16f
@@ -1035,7 +1029,7 @@ object PixelStack {
         }
         val finalSquash = (squash * interaction.physicsSquash).coerceIn(0.74f, 1.24f)
 
-        return StackPose(
+        val result = StackPose(
             yaw = yaw,
             pitch = finalPitch.coerceIn(0.14f, 0.52f),
             roll = finalRoll,
@@ -1047,7 +1041,7 @@ object PixelStack {
             feeding = if (effectiveAction == "eat") sin(u * PI.toFloat()).coerceAtLeast(0f) else 0f,
             pawL = pawL,
             pawR = pawR,
-            laptop = effectiveAction == "working" || effectiveAction == "summarizing",
+            laptop = task != null && (effectiveAction == "working" || effectiveAction == "summarizing"),
             badge = activeBadge,
             balanceX = balanceX,
             balanceY = balanceY,
@@ -1073,7 +1067,8 @@ object PixelStack {
             elapsedSec = t,
             animSec = tGlobal,
             travelPhase = if (Locomotion.travels(effectiveAction)) u else -1f,
-        ).withMotionGoals(effectiveAction, u, env, interaction.clingPaws == 0).reactToMotion(interaction, balancing)
+        ).withMotionGoals(effectiveAction, u, env, interaction.clingPaws == 0)
+        return (task?.pose(character?.body, result) ?: result).reactToMotion(interaction, balancing)
     }
 
     /** 平滑混合两个姿态（角度走最短圆弧，绝不倒转多圈）。 */
@@ -1115,6 +1110,10 @@ object PixelStack {
             headNod = mixF(from.headNod, to.headNod),
             tailSwing = mixF(from.tailSwing, to.tailSwing),
             chestDrop = mixF(from.chestDrop, to.chestDrop),
+            keyboard = mixF(from.keyboard, to.keyboard),
+            taskWeight = mixF(from.taskWeight, to.taskWeight),
+            taskPulse = mixF(from.taskPulse, to.taskPulse),
+            taskScan = mixF(from.taskScan, to.taskScan),
         )
     }
 

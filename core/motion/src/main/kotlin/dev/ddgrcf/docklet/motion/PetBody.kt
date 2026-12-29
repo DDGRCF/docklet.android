@@ -53,6 +53,7 @@ internal object PetBody {
         data[46] = scene?.turnLag ?: 0f
         data[49] = pose.headLift; data[50] = pose.headNod
         data[51] = pose.tailSwing; data[52] = pose.chestDrop
+        data[54] = pose.taskWeight
         NativeRig.solve(13, data)
         val y = data[0]
         val length = data[6]

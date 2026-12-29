@@ -36,7 +36,7 @@ internal class MotionContinuity(private val body: CompanionBody) {
         if (reset || goal.gripping || goal.slipPhase != 0f) {
             origin = null
             tangent = null
-        } else if (old.clip != goal.clip || old.scene?.state != goal.scene?.state ||
+        } else if (old.clip != goal.clip || old.laptop != goal.laptop || old.scene?.state != goal.scene?.state ||
             old.gripping || old.slipPhase != 0f) {
             origin = old
             tangent = if (dt <= 140L) previous else null
@@ -79,10 +79,18 @@ internal class MotionContinuity(private val body: CompanionBody) {
             val current = speed + (value - speed) * exp(-dt / 78f)
             return if (abs(current) < 0.0001f) 0f else current
         }
-        val result = if (body.build == BodyShape.FIGURINE && body.footwork == Footwork.PIVOT && old != null)
-            pose.copy(articulated = true, wristL = wrist(old.wristL, old.pawL, pose.pawL),
-                wristR = wrist(old.wristR, old.pawR, pose.pawR))
-        else if (pose.articulated) pose else pose.copy(articulated = true)
+        val result = when {
+            body.build == BodyShape.FIGURINE && body.footwork == Footwork.PIVOT && old != null ->
+                pose.copy(articulated = true, wristL = wrist(old.wristL, old.pawL, pose.pawL),
+                    wristR = wrist(old.wristR, old.pawR, pose.pawR))
+            (body.footwork == Footwork.PAWS || body.slot == 16) && pose.taskWeight > 0f && !pose.gripping -> {
+                // 左右爪的独立弹簧可能同时留有余速。只保留高度差，让支撑爪先落稳。
+                val lift = minOf(pose.pawL, pose.pawR) * pose.taskWeight
+                pose.copy(articulated = true, pawL = pose.pawL - lift, pawR = pose.pawR - lift)
+            }
+            pose.articulated -> pose
+            else -> pose.copy(articulated = true)
+        }
         if (dt > 0L || reset) {
             previous = if (reset) null else old
             spacing = if (reset) 0L else dt

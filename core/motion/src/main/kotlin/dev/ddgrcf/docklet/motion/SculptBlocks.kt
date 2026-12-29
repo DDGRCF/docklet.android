@@ -27,6 +27,7 @@ internal object SculptBlocks {
         d[34] = pose.orbitSec
         d[35] = if (pose.surprisedMouth) 1f else 0f
         d[36] = if (pose.scene?.action == SceneAction.FORAGE) pose.scene.intensity else -1f
+        d[37] = if (pose.gripping || pose.slipPhase != 0f) 0f else pose.taskWeight
         NativeRig.solve(14, d)
         when (model) {
             BlockDynamics.BOT -> drawCubeBot(c, ch, pose, t)
@@ -57,7 +58,7 @@ internal object SculptBlocks {
         // 厚重装甲躯干 + 胸口发光能量核
         c.casing(0f, 29f + bob, 0f, 29f, 23f, 24f, body, hi, visor)
         c.relief(Relief.BADGE, 0f, 29f + bob, -24f, 16f, 15f, 2.8f, hi, accent, 2)
-        val pulse = 0.20f + 0.16f * sin(t * 5f)
+        val pulse = 0.20f + 0.16f * sin(t * 5f) * (1f - pose.taskWeight) + 0.68f * pose.taskPulse
         // 散热鳍片夹持中央线圈，能量核的亮度和手部状态灯分别驱动。
         c.relief(Relief.COIL, 0f, 29f + bob, 24f, 14f, 14f, 4.8f, hi, mix(eye, WHITE_ARGB, pulse))
         for (s in -1..1 step 2) {
@@ -78,7 +79,8 @@ internal object SculptBlocks {
             c.box(sd * 35f, 16f + bob, 12.5f, 6f, 2f, 1f, visor)
             c.faceRect(sd * 35f, 16f + bob, 13.8f, 4f, 1f, if (sd < 0) eye else accent)
             c.blockArm(sd, 7.5f, body, hi) { x, y, z ->
-                c.gripper(sd, x, y, z, hi, visor, if (sd < 0) eye else accent)
+                val press = pose.taskWeight * ((pose.handLift(sd) - 1.2f) / 2.2f).coerceIn(0f, 1f)
+                c.gripper(sd, x, y, z, hi, visor, mix(if (sd < 0) eye else accent, WHITE_ARGB, press))
             }
         }
 
@@ -133,7 +135,10 @@ internal object SculptBlocks {
                 c.box(i * 5.2f, 40f + bob - height, -22.9f, 1.7f, height, 0.5f, signal, sideCol = signal)
             }
         }
-        for (i in -2..2) c.faceRect(i * 5f, 43f + bob, 21.4f, 1.9f, 1.4f, if (i == 2) YELLOW_ARGB else visor)
+        for (i in -2..2) {
+            val led = mix(if (i == 2) YELLOW_ARGB else visor, pose.panelLight(i, visor, eye), pose.taskWeight)
+            c.faceRect(i * 5f, 43f + bob, 21.4f, 1.9f, 1.4f, led)
+        }
         // 跳舞时摆臂向两侧打开，收手时肘关节藏在机箱下面。
         for (sd in -1..1 step 2) {
             c.blockArm(sd, 5.9f, visor, body) { x, y, z ->
@@ -151,8 +156,8 @@ internal object SculptBlocks {
             c.glass(-5f, hy, 32.4f, 28f, 21f, 2.4f, SCREEN_BG_ARGB, bevel = 1.25f)
             for (i in -2..2) c.faceRect(i * 5f - 6f, hy + 26f, 32.4f, 1.5f, 0.9f, visor)
             // 复古扫描线光泽
-            val scanY = hy - 14f + ((t * 28f) % 28f)
-            c.faceRect(-5f, scanY, 35.4f, 24f, 1.2f, mix(SCREEN_BG_ARGB, WHITE_ARGB, 0.22f))
+            val scanY = hy + (((t * 28f) % 28f) - 14f) * (1f - pose.taskWeight) + 14f * pose.taskScan
+            c.faceRect(-5f, scanY, 35.4f, 24f, 1.2f, mix(SCREEN_BG_ARGB, WHITE_ARGB, 0.22f + 0.24f * pose.taskPulse))
             // 右侧复古旋钮 + 扬声器槽
             c.tuner(pose, 32f, hy - 9f, 32.2f, 5.5f, accent, visor, eye)
             for (i in 0..2) c.faceRect(32f, hy + 14f + i * 3.3f, 32.4f, 5.2f, 0.92f, visor)
@@ -232,7 +237,8 @@ internal object SculptBlocks {
                 c.bevel.draw(c, x, y, z + 11.5f, 10.5f, 14f, 1.5f, gold, bevel = 1.1f)
                 c.bevel.draw(c, x, y, z + 12.8f, 8.5f, 12f, 1.2f, visor, bevel = 0.92f)
                 c.box(x, y, z + 14.3f, 6f, 6f, 0.9f, gold, rotZ = 0.785f)
-                c.facet(c.detail, x, y, z + 15.45f, 5.8f, 7.6f, 2.4f, eye, mix(eye, WHITE_ARGB, 0.74f))
+                val light = mix(eye, WHITE_ARGB, 0.68f * pose.taskPulse)
+                c.facet(c.detail, x, y, z + 15.45f, 5.8f, 7.6f, 2.4f, light, mix(light, WHITE_ARGB, 0.74f))
             }
         }
 
@@ -366,7 +372,8 @@ internal object SculptBlocks {
             c.box(sd * 31f, 19f + bob, 3f, 9f, 8f, 10f, suit, topCol = trim)
             c.faceRect(sd * 32f, 20f + bob, 13.5f, 4.4f, 2.2f, if (sd < 0) trim else eye)
             c.blockArm(sd, 7f, suit, suit) { x, y, z ->
-                c.gripper(sd, x, y, z, suit, pack, trim)
+                val press = pose.taskWeight * ((pose.handLift(sd) - 1.2f) / 1.95f).coerceIn(0f, 1f)
+                c.gripper(sd, x, y, z, suit, pack, mix(trim, MINT_ARGB, press))
             }
         }
         // 宽厚方块头盔 + 深邃金琥珀玻璃面罩
@@ -441,11 +448,12 @@ internal object SculptBlocks {
             }
             val marqueePulse = ((t * 4f).toInt() % 3)
             for (i in -2..2) {
-                val mc = when ((i + marqueePulse + 3) % 3) {
+                val idleColor = when ((i + marqueePulse + 3) % 3) {
                     0 -> accent
                     1 -> eye
                     else -> YELLOW_ARGB
                 }
+                val mc = mix(idleColor, pose.panelLight(i, visor, eye), pose.taskWeight)
                 c.bevel.draw(c, i * 10f, -33f + bob, 32.2f, 4.4f, 4.2f, 0.8f, SCREEN_BG_ARGB, bevel = 0.65f)
                 if (i == 0) {
                     c.facet(c.detail, 0f, -33f + bob, 33.2f, 3.7f, 3.55f, 0.98f, mc, WHITE_ARGB)
@@ -624,7 +632,7 @@ internal object SculptBlocks {
                 if (i == 0) c.facet(c.detail, spine, crestY - 2f, depth + 2.35f, 3.1f, 1.48f, 0.92f,
                     YELLOW_ARGB, WHITE_ARGB)
             }
-            val gap = 3.4f + open * 8f + pose.resting(0.8f * sin(t * 2f), 0f)
+            val gap = 3.4f + open * 8f + pose.resting(0.8f * sin(t * 2f), 0f) + 1.6f * pose.taskPulse
             val jaw = atan2(gap, 36f)
             val mouthY = hy + 10f + gap * 0.5f
             val gx = 3f + (pose.gazeX * 2f).coerceIn(-4f, 4f)

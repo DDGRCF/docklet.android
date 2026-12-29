@@ -73,6 +73,7 @@ internal object SculptFigurines {
         c.limb.prepare(ch, pose, model.ordinal, c.headRig)
         c.limb.data[33] = pose.wristL
         c.limb.data[34] = pose.wristR
+        c.limb.keyboard(model, pose.keyboard)
         NativeRig.solve(12, c.limb.data)
         val by = c.limb.data[0]
         val headY = c.limb.data[1]
@@ -167,7 +168,7 @@ internal object SculptFigurines {
             }
         }
 
-        c.at(c.limb.data[6] * 0.65f, c.limb.data[4], 0f, neck, c.limb.data[3]) {
+        c.at(c.limb.data[6] * 0.65f, c.limb.data[4], 0f, neck, c.limb.data[3], pose.headNod) {
             head(c, ch, pose, model, headY, false)
             if (form.maturity > 0f) {
                 val k = form.crest
@@ -203,7 +204,7 @@ internal object SculptFigurines {
             }
             c.dollArm(ch, model, sd, sleeve)
         }
-        if (pose.laptop) c.notebook(by, headBack)
+        if (pose.keyboard > 0f) c.notebook(by, headBack, pose.keyboard)
     }
 
     fun head(c: Canvas, ch: PixelCharacter, pose: StackPose, model: FigurineDynamics, headY: Float, pet: Boolean) {

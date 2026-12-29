@@ -128,6 +128,9 @@ internal fun Canvas.hindFoot(model: FigurineDynamics, side: Int, leg: RigChain, 
     }
 }
 
+internal val FigurineDynamics.palmWidth: Float
+    get() = when (this) { BUNNY -> 6.2f; FOX -> 6.75f; TIGER, LION, PANDA -> 8.54f; else -> 7.4f }
+
 internal fun Canvas.forePaw(
     model: FigurineDynamics, side: Int, arm: RigChain, coat: Int, tip: Int, stripe: Int,
 ) {
@@ -135,7 +138,7 @@ internal fun Canvas.forePaw(
     val ex = arm.midX; val ey = arm.midY; val ez = arm.midZ
     val x = arm.x; val y = arm.y; val z = arm.z
     val field = limb.mesh
-    val wide = when (model) { BUNNY -> 6.2f; FOX -> 6.75f; TIGER, LION, PANDA -> 8.54f; else -> 7.4f }
+    val wide = model.palmWidth
     val high = mix(coat, tip, 0.46f)
     val dx = x - ex; val dy = y - ey; val dz = z - ez
     val ax = ex - sx; val ay = ey - sy; val az = ez - sz

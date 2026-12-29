@@ -5,8 +5,21 @@ import dev.ddgrcf.docklet.motion.SculptCanvas.OUTLINE_ARGB
 import dev.ddgrcf.docklet.motion.SculptCanvas.WHITE_ARGB
 import dev.ddgrcf.docklet.motion.SculptCanvas.mix
 import dev.ddgrcf.docklet.motion.SculptCanvas.shade
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
+
+/** 五段状态灯。处理时从中央向两边亮起，查阅时沿行扫过，等待批准时两端常亮。 */
+internal fun StackPose.panelLight(column: Int, dark: Int, bright: Int): Int {
+    val level = when (clip) {
+        "working" -> 1f + taskPulse * 2f - abs(column)
+        "summarizing" -> 1f - abs(abs(column) - 2f * (1f - taskPulse))
+        "approval" -> if (abs(column) == 2) 1f else 0f
+        "question" -> if (column == 1) 0.42f + 0.58f * taskPulse else 0f
+        else -> 1f - abs(column - 2f * taskScan)
+    }
+    return mix(dark, bright, level.coerceIn(0f, 1f))
+}
 
 /** 前盖压住深色止口，背壳在接缝内退一阶。尺寸均为半宽，Z 取外壳中心。 */
 internal fun Canvas.casing(
@@ -48,7 +61,7 @@ internal fun Canvas.tuner(
     p: StackPose, x: Float, y: Float, z: Float, r: Float, trim: Int, ink: Int, eye: Int,
 ) {
     val lip = mix(ink, WHITE_ARGB, 0.30f)
-    val a = (p.gazeX * 0.64f + p.neck * 1.5f - 0.4f).coerceIn(-1.65f, 1.65f)
+    val a = (p.gazeX * 0.64f + p.neck * 1.5f - 0.4f + p.taskScan * 0.38f).coerceIn(-1.65f, 1.65f)
     polished {
         bevel.draw(this, x, y + 1.2f * r, z, r * 1.28f, 2.48f * r, 1.1f, ink, bevel = 0.94f)
         bevel.draw(this, x, y, z + 1.8f, r * 0.89f, r * 0.89f, 1.4f, lip, bevel = 1.1f, rotZ = a)

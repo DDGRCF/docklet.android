@@ -17,6 +17,7 @@ class MotionTrack(variationSeed: Int = Random.nextInt()) {
     private var pace = 1f
     private var targetPace = 1f
     private var orbitRate = 1f
+    private var orbitTarget = 1f
     private val spring = PixelStack.StackPoseSpring()
 
     fun sample(
@@ -29,7 +30,8 @@ class MotionTrack(variationSeed: Int = Random.nextInt()) {
         val next = body.action(request)
         if (reduced) return PixelStack.pose(next, 0, reduced = true)
         val now = maxOf(nowMs, lastMs)
-        val resumed = lastMs >= 0 && now - lastMs > 600L
+        val first = lastMs < 0L
+        val resumed = !first && now - lastMs > 600L
         val dt = if (lastMs < 0) 0f else (now - lastMs) * 0.001f
         val traits = actor.temperament
         val style = actor.style
@@ -63,16 +65,32 @@ class MotionTrack(variationSeed: Int = Random.nextInt()) {
         }
         // 对指数变速曲线积分，低帧率打盹也按真实秒数推进，长时间离开后不补播中间帧。
         // 先走完上一状态的时间。刚醒时不能按工作速度走完整段打盹间隔。
-        val change = (targetPace - pace) * (1f - exp(-dt * 5f))
-        val elapsed = (targetPace * dt - change / 5f) * 1000.0 * (0.84f + traits.energy * 0.32f)
+        val paceDelta = targetPace - pace
+        val change = paceDelta * (1f - exp(-dt * 5f))
+        val tempo = 1000.0 * (0.84f + traits.energy * 0.32f)
+        val elapsed = (targetPace * dt - change / 5f) * tempo
         pace += change
         phaseMs += elapsed
-        orbitMs += elapsed * orbitRate
+        // 盘旋轨道独立于脊柱行波。积分上一段速度，锁定目标时减速，释放后从当前位置恢复。
+        val coils = body.slot in 9..12
+        if (coils && dt > 0f && orbitRate != orbitTarget) {
+            // 对两条指数速度曲线的乘积积分。交叉项的衰减率是 5 + 8，避免低帧率时漂移。
+            val rateDelta = orbitRate - orbitTarget
+            val decay = 1f - exp(-dt * 8f)
+            val extra = targetPace * decay / 8f - paceDelta * (1f - exp(-dt * 13f)) / 13f
+            orbitMs += elapsed * orbitTarget + rateDelta * extra * tempo
+            orbitRate -= rateDelta * decay
+        } else orbitMs += elapsed * orbitRate
         targetPace = target * energy
         val raw = PixelStack.pose(action, phaseMs.toLong(), interaction = style.respond(interaction),
-            localElapsedMs = variation.timing(localMs ?: (now - startMs), traits)).headGesture(actor.id, action)
-        orbitRate = if (context == MotionContext.CHAT || context == MotionContext.LIST)
-            raw.sessionAmplitude else 1f
+            localElapsedMs = variation.timing(localMs ?: (now - startMs), traits), character = actor,
+        ).headGesture(actor.id, action)
+        orbitTarget = when {
+            coils && raw.taskWeight > 0f -> 0.065f
+            context == MotionContext.CHAT || context == MotionContext.LIST -> raw.sessionAmplitude
+            else -> 1f
+        }
+        if (!coils || first || resumed) orbitRate = orbitTarget
         val base = if (action == "idle" || action == "thinking" || action == "working" || action == "read") {
             // 眼睛先看向目标，头部稍后跟随。慢呼吸和短暂探头不同步。
             val t = raw.animSec
@@ -88,7 +106,7 @@ class MotionTrack(variationSeed: Int = Random.nextInt()) {
             val breathing = if (floaty) 0.82f else 0f
             val head = body.build == BodyShape.HEAD
             raw.copy(
-                gazeX = raw.gazeX + sin(t * 1.71f) * 0.18f * attention,
+                gazeX = raw.gazeX + sin(t * 1.71f) * 0.18f * attention * (1f - interaction.gazePriority),
                 pitch = raw.pitch + 0.13f * low - 0.07f * curiosity,
                 rest = maxOf(raw.rest, low * 0.38f),
                 focus = maxOf(raw.focus, 0.75f * curiosity),
@@ -103,7 +121,7 @@ class MotionTrack(variationSeed: Int = Random.nextInt()) {
             interaction.sleepy || interaction.dizzy || interaction.physicsScared ||
                 interaction.tapProgress > 0f || interaction.sendProgress > 0f -> 0f
             action == "idle" -> if (attitude == Feeling.TIRED) 0.28f else 1f
-            action == "working" || action == "thinking" || action == "read" -> 0.32f
+            action == "thinking" -> 0.16f
             else -> 0f
         }
         // 正在跟手或找平衡时，减弱自主探头，避免随机动作抵消输入。

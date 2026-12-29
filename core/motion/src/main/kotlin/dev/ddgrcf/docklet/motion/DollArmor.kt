@@ -114,26 +114,51 @@ internal fun Canvas.droidTorso(ch: PixelCharacter, y: Float) {
 private val torsoX = FloatArray(32) { sin(it * PI / 16.0).toFloat() }
 private val torsoZ = FloatArray(32) { cos(it * PI / 16.0).toFloat() }
 
-/** 合页靠近机身后沿，键盘朝上，窄副屏朝外。各面共用伙伴深度缓冲。 */
-internal fun Canvas.notebook(y: Float, trim: Int) {
+private const val KEY_STEP = 4.8f
+private const val KEY_HEIGHT = 42.5f
+private const val KEY_RADIUS = 0.57f
+private const val KEY_ROW = 28f
+private const val KEY_TRAVEL = 0.32f
+
+/** 向双臂解算器传入第一排键帽对应的腕心坐标，掌垫半径与实际绘制一致。 */
+internal fun Limb.keyboard(model: FigurineDynamics, weight: Float) {
+    val robot = model == FigurineDynamics.ROBOT
+    val wide = model.palmWidth
+    data[35] = weight
+    data[36] = 3f * KEY_STEP
+    data[37] = KEY_HEIGHT - KEY_RADIUS - if (robot) 7.64f else wide * (0.75f + 0.56f)
+    data[38] = KEY_ROW - if (robot) 0f else wide * 0.63f
+    data[39] = KEY_TRAVEL
+}
+
+/** 机身从腹前展开。合页靠近后沿，键盘朝上，窄副屏朝外。 */
+internal fun Canvas.notebook(y: Float, trim: Int, weight: Float) {
     val shell = mix(trim, SCREEN_BG_ARGB, 0.62f)
     val silver = mix(shell, WHITE_ARGB, 0.57f)
-    polished {
-        bevel.draw(this, 0f, y + 45f, 29f, 26.5f, 1.76f, 11f, shell, bevel = 1.46f)
-        bevel.draw(this, 0f, y + 43.4f, 29f, 25.6f, 0.54f, 10.2f, silver, bevel = 0.4f)
-        for (s in -1..1 step 2) {
-            line(s * 13f, y + 43.1f, 38f, s * 22.8f, y + 43.1f, 38f, 1.45f, 1.45f, silver)
-        }
-        bevel.draw(this, 0f, y + 33.6f, 38f, 24.4f, 10.3f, 1.45f, shell, bevel = 1.2f)
-        bevel.draw(this, 0f, y + 33f, 39.4f, 19.6f, 6.4f, 0.4f, SCREEN_BG_ARGB, bevel = 0.3f)
-        for (i in 0..1) {
-            val row = y + 31.2f + i * 3.7f
-            line(-14.5f, row, 39.9f, 12f - 6.2f * i, row, 39.9f, 0.68f, 0.68f,
-                if (i == 0) MINT_ARGB else GOLD_ARGB, flat = true)
-        }
-        for (i in -4..4) for (j in 0..1) {
-            bevel.draw(this, i * 4.8f, y + 42.5f, 28f + 4.1f * j,
-                1.9f, 0.57f, 1.5f, SCREEN_BG_ARGB, bevel = 0.41f)
+    val open = weight.coerceIn(0f, 1f)
+    val base = 45f
+    val back = 18f
+    at(0f, y + base, back, 0f, min(1f, open * 1.4f)) {
+        polished {
+            bevel.draw(this, 0f, 0f, 11f, 26.5f, 1.76f, 11f, shell, bevel = 1.46f)
+            bevel.draw(this, 0f, -1.6f, 11f, 25.6f, 0.54f, 10.2f, silver, bevel = 0.4f)
+            for (s in -1..1 step 2) {
+                line(s * 13f, -1.9f, 20f, s * 22.8f, -1.9f, 20f, 1.45f, 1.45f, silver)
+            }
+            at(0f, -1.9f, 20f, 0f, 1f, (1f - open) * 1.38f - 0.12f * open) {
+                bevel.draw(this, 0f, -6.6f, 0f, 24.4f, 6.6f, 1.45f, shell, bevel = 1.2f)
+                bevel.draw(this, 0f, -6.8f, 1.4f, 19.6f, 4.65f, 0.4f, SCREEN_BG_ARGB, bevel = 0.3f)
+                for (i in 0..1) {
+                    val row = -8.5f + i * 3.4f
+                    line(-14.5f, row, 1.9f, 8.5f - 5f * i + 6f * limb.data[7 + i], row, 1.9f, 0.68f, 0.68f,
+                        if (i == 0) MINT_ARGB else GOLD_ARGB, flat = true)
+                }
+            }
+            for (i in -4..4) for (j in 0..1) {
+                val press = if (j == 0 && abs(i) == 3) limb.data[if (i < 0) 7 else 8] else 0f
+                bevel.draw(this, i * KEY_STEP, KEY_HEIGHT - base + KEY_TRAVEL * press, KEY_ROW - back + 4.1f * j,
+                    1.9f, KEY_RADIUS, 1.5f, SCREEN_BG_ARGB, bevel = 0.41f)
+            }
         }
     }
 }
