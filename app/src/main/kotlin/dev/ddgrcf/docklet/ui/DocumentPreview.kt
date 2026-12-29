@@ -9,10 +9,13 @@ import android.view.View
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -25,6 +28,7 @@ import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import dev.ddgrcf.docklet.ui.theme.DockletThemeExtras
@@ -248,8 +252,17 @@ internal fun DocumentAttachment(
     openFile: () -> Unit,
 ) {
     val notifyUser = rememberSessionNotice()
+    val view = LocalView.current
+    val extras = DockletThemeExtras.colors
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     var expanded by remember(media.mediaId) { mutableStateOf(false) }
+    var copied by remember(media.mediaId) { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1500)
+            copied = false
+        }
+    }
     val session = LocalDownloads.current
     val downloadKey = remember(session, media) { session?.request(media)?.key }
     val rows = session?.store?.rows?.collectAsState()
@@ -309,26 +322,53 @@ internal fun DocumentAttachment(
     }
     Surface(Modifier.fillMaxWidth().onVisibilityChanged(minDurationMs = 160L, minFractionVisible = 0.05f) { visible = it },
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(0.5.dp, extras.hairline)) {
         Column {
             if (text != null) DocumentThumbnail(lang, text, open)
             else Box(Modifier.fillMaxWidth().height(104.dp).clickable(onClick = open),
                 contentAlignment = Alignment.Center) {
-                Text(when {
-                    openWhenReady -> tr(R.string.docklet_opens_automatically_when_ready)
-                    saving -> tr(R.string.docklet_preview_available_after_download)
-                    loading -> tr(R.string.docklet_preparing_preview)
-                    error != null -> tr(R.string.docklet_failed_to_load_tap_to_retry)
-                    else -> tr(R.string.docklet_tap_to_view)
-                }, style = MaterialTheme.typography.bodyMedium)
+                val busyState = openWhenReady || saving || loading
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                ) {
+                    if (busyState) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 1.75.dp,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    Text(when {
+                        openWhenReady -> tr(R.string.docklet_opens_automatically_when_ready)
+                        saving -> tr(R.string.docklet_preview_available_after_download)
+                        loading -> tr(R.string.docklet_preparing_preview)
+                        error != null -> tr(R.string.docklet_failed_to_load_tap_to_retry)
+                        else -> tr(R.string.docklet_tap_to_view)
+                    }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
-            Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            HairlineDivider()
+            Row(Modifier.fillMaxWidth().heightIn(min = 42.dp).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(lang.uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(8.dp))
                 Text(media.caption.ifBlank { media.name }, Modifier.weight(1f), maxLines = 1,
                     overflow = if (media.caption.isBlank()) TextOverflow.MiddleEllipsis else TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.labelMedium)
-                if (text != null) TextButton({ copy() }) { Text(tr(R.string.docklet_copy_source)) }
+                if (text != null) IconButton(onClick = {
+                    DockletHaptics.tick(view)
+                    copy()
+                    copied = true
+                }) {
+                    Icon(
+                        imageVector = if (copied) Icons.Rounded.Check else ActionIcons.Copy,
+                        contentDescription = tr(R.string.docklet_copy_source),
+                        tint = if (copied) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
                 DownloadAction(media)
             }
         }

@@ -9,6 +9,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -34,6 +35,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -215,6 +217,7 @@ internal fun MermaidFullscreenDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         val extras = DockletThemeExtras.colors
+        val view = LocalView.current
         val palette = rememberMermaidPalette(fullscreen = true)
         val measurer = rememberTextMeasurer()
         val density = LocalDensity.current
@@ -230,23 +233,34 @@ internal fun MermaidFullscreenDialog(
                     windowInsets = WindowInsets(0),
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                     navigationIcon = {
-                        IconButton(onClick = onDismiss) {
-                            Icon(Icons.Rounded.Close, tr(R.string.docklet_close_preview))
+                        IconButton(onClick = {
+                            DockletHaptics.tick(view)
+                            onDismiss()
+                        }) {
+                            Icon(
+                                Icons.Rounded.Close,
+                                tr(R.string.docklet_close_preview),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     },
                     title = {
                         Text(
-                            text = "mermaid",
-                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
+                            text = "Mermaid",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     },
                     actions = {
-                        TextButton(onClick = { showSource = !showSource }) {
+                        TextButton(onClick = {
+                            DockletHaptics.tick(view)
+                            showSource = !showSource
+                        }) {
                             Text(tr(if (showSource) R.string.docklet_preview else R.string.docklet_source))
                         }
                         IconButton(onClick = {
+                            DockletHaptics.tick(view)
                             onCopy()
                             copied = true
                         }) {
@@ -261,18 +275,20 @@ internal fun MermaidFullscreenDialog(
                 )
                 HorizontalDivider(thickness = 0.5.dp, color = extras.hairline)
                 if (showSource) {
-                    Text(
-                        text = source,
-                        color = extras.codeText,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 13.5.sp,
-                        lineHeight = 20.sp,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .horizontalScroll(rememberScrollState())
-                            .padding(16.dp),
-                    )
+                    SelectionContainer {
+                        Text(
+                            text = source,
+                            color = extras.codeText,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.5.sp,
+                            lineHeight = 20.sp,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .horizontalScroll(rememberScrollState())
+                                .padding(16.dp),
+                        )
+                    }
                 } else {
                     var scale by remember { mutableFloatStateOf(1f) }
                     var offset by remember { mutableStateOf(Offset.Zero) }
@@ -282,6 +298,7 @@ internal fun MermaidFullscreenDialog(
                             .clipToBounds()
                             .pointerInput(Unit) {
                                 detectTapGestures(onDoubleTap = {
+                                    DockletHaptics.tick(view)
                                     scale = 1f
                                     offset = Offset.Zero
                                 })
@@ -311,6 +328,29 @@ internal fun MermaidFullscreenDialog(
                                 },
                         ) {
                             drawMermaidLayout(layout, palette, scale = baseScale)
+                        }
+                        if (abs(scale - 1f) > 0.04f || offset != Offset.Zero) {
+                            Surface(
+                                onClick = {
+                                    DockletHaptics.tick(view)
+                                    scale = 1f
+                                    offset = Offset.Zero
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                                border = BorderStroke(0.5.dp, extras.hairline),
+                                shadowElevation = 2.dp,
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(14.dp),
+                            ) {
+                                Text(
+                                    text = "${(scale * 100).roundToInt()}%",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                )
+                            }
                         }
                     }
                 }

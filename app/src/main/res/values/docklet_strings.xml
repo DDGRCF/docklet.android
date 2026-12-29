@@ -1666,4 +1666,6 @@
     <string name="docklet_device_id">Device ID</string>
     <string name="docklet_device_kind_computer">Computer</string>
     <string name="docklet_device_kind_phone">Phone</string>
+    <string name="docklet_preview_no_tables">No ordinary tables to display</string>
+    <string name="docklet_preview_zip_limit">Showing the first 2,000 entries</string>
 </resources>

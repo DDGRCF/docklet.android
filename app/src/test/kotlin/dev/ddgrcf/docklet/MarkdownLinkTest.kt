@@ -67,6 +67,23 @@ class MarkdownLinkTest {
     }
 
     @Test
+    fun officeUsesReadOnlyChooserWithDocumentMimeAndOneUri() {
+        val uri = Uri.parse("content://workstation/report.docx")
+        val document = dev.ddgrcf.docklet.ui.AttachmentSource(uri, "report.docx", "application/zip")
+        assertNull(document.external(context))
+        val chooser = requireNotNull(nextStartedActivity())
+        assertEquals(Intent.ACTION_CHOOSER, chooser.action)
+        val view = chooser.extras?.get(Intent.EXTRA_INTENT) as Intent
+        assertEquals(Intent.ACTION_VIEW, view.action)
+        assertEquals("application/vnd.openxmlformats-officedocument.wordprocessingml.document", view.type)
+        assertEquals(uri, view.data)
+        assertEquals(1, view.clipData?.itemCount)
+        assertEquals(uri, view.clipData?.getItemAt(0)?.uri)
+        assertTrue(view.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+        assertEquals(0, view.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+    }
+
+    @Test
     fun missingFileViewerOffersReadOnlyChooser() {
         val uri = Uri.parse("content://workstation/report.pdf")
         assertNull(openWithFallback(fallbackContext, uri, "application/pdf"))

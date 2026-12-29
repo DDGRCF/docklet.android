@@ -8,9 +8,7 @@ import androidx.core.content.FileProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.ddgrcf.docklet.data.SessionRepository
 import dev.ddgrcf.docklet.data.UiPart
-import dev.ddgrcf.docklet.vm.DOWNLOAD_FILE_LIMIT
 import dev.ddgrcf.docklet.vm.FileDownloadUi
-import dev.ddgrcf.docklet.vm.MAX_DOWNLOAD_BYTES
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
@@ -73,44 +71,6 @@ internal fun DownloadRequest.matchesLink(other: DownloadRequest): Boolean {
     if (bridge != other.bridge || path.isBlank() || other.path.isBlank()) return false
     val target = workspaceTarget()
     return if (target != null) target == other.workspaceTarget() else key == other.key
-}
-
-// 队列只在主线程启动。检查副本会挂起，返回后要重新核对任务，避免两个点击依次启动下载。
-internal suspend fun <T : Any> DownloadRequest.openWorkspaceCopy(
-    rows: () -> List<DownloadRow>,
-    jobs: Map<String, Job>,
-    enqueue: (DownloadRequest) -> Unit,
-    onTransfer: (row: DownloadRow, alreadyDownloading: Boolean) -> Unit = { _, _ -> },
-    local: suspend (DownloadRecord) -> T?,
-): T? {
-    fun matches() = rows().filter { it.request.matchesLink(this) }
-    val apk = isApkMedia(mime, name)
-    val candidates = matches()
-    var pending = candidates.firstOrNull { it.progress.active }
-    if (pending == null) {
-        for (candidate in candidates) {
-            val record = candidate.record
-            if (record.cache.isEmpty() && record.uri.isEmpty()) continue
-            val copy = local(record)
-            val current = matches()
-            pending = current.firstOrNull { it.progress.active }
-            if (pending != null) break
-            // 用户可能在校验期间删除记录或退出账号，不要重新创建任务。
-            if (current.firstOrNull() !== candidates.first() || current.none { it === candidate }) return null
-            if (copy != null) return copy
-        }
-    }
-    if (pending == null) enqueue(this)
-    val taskKey = pending?.key ?: key
-    val task = jobs[taskKey] ?: return null
-    val active = pending ?: rows().firstOrNull { it.key == taskKey && it.progress.active }
-    if (active != null) onTransfer(active, pending != null)
-    // 安装包也要提示下载，但安装需要用户主动确认。离开页面只取消等待。
-    if (apk) return null
-    task.join()
-    if (task.isCancelled) return null
-    val saved = matches().firstOrNull { it.key == taskKey && !it.progress.active } ?: return null
-    return local(saved.record)?.takeIf { matches().any { it === saved } }
 }
 
 // 只读本地元数据，既不重传文件也不在每次点击时重新计算大文件哈希。
@@ -247,13 +207,21 @@ class Downloads @Inject constructor(
         replace(row.key) { it.copy(status = tr(R.string.docklet_paused), phase = DownloadPhase.OTHER, progress = it.progress.copy(active = false)) }
     }
 
-    // 只给聊天链接复用已下载的副本。显式下载、重试仍走 start。
-    internal suspend fun openWorkspaceLink(req: DownloadRequest, fromLink: Boolean): Uri? {
-        restored.await()
-        return req.openWorkspaceCopy({ state.value }, jobs, ::start, onTransfer = { row, repeated ->
-            // 恢复会话后可能复用另一会话的下载，提示发给点击链接的会话。
-            if (fromLink) notices.tryEmit(DownloadNotice(row, session = req.session, alreadyDownloading = repeated))
-        }, local = ::localUri)
+    /** 只检查磁盘，关闭自动加载原图时也能播放此前已获取的动图。 */
+    internal suspend fun cachedMediaPath(bridge: String, media: UiPart.Media) = withContext(Dispatchers.IO) {
+        repo.getCachedMediaPath(bridge, media.mediaId, media.mimeType, media.name, media.sizeBytes)
+    }
+
+    internal val workspaceCopies = WorkspaceCopies(File(context.cacheDir, "docklet_media/workspace")) { req, offset, limit, revision ->
+        repo.readFile(req.bridge, req.remoteSid.ifBlank { req.session }, req.path, offset, limit, req.cwd, revision)
+    }
+
+    // 点击安装包链接只发起下载。必须由用户在下载中心主动打开安装器。
+    internal fun downloadInstaller(req: DownloadRequest) {
+        val pending = state.value.firstOrNull { it.progress.active && it.request.matchesLink(req) }
+        if (pending == null) start(req)
+        val row = pending ?: state.value.firstOrNull { it.key == req.key } ?: return
+        notices.tryEmit(DownloadNotice(row, session = req.session, alreadyDownloading = pending != null))
     }
 
     internal suspend fun localUri(record: DownloadRecord): Uri? =
@@ -311,7 +279,7 @@ class Downloads @Inject constructor(
                             try {
                                 return withContext(Dispatchers.IO) {
                                     if (req.path.isEmpty()) repo.fetchMedia(req.bridge, req.mediaId, req.mime, req.name, req.size, progress)
-                                    else workspace(req, progress)
+                                    else workspaceCopies.download(req, progress)
                                 }
                             } catch (e: Exception) {
                                 if (isWorkspaceDenial(e.message.orEmpty())) throw e
@@ -385,42 +353,6 @@ class Downloads @Inject constructor(
         job.start()
     }
 
-    private suspend fun workspace(req: DownloadRequest, progress: (Long, Long) -> Unit): File {
-        val dir = File(context.cacheDir, "docklet_media/${req.key}").apply { mkdirs() }
-        val target = File(dir, safeDisplayName(req.name))
-        val tmp = File.createTempFile("pull", ".part", dir)
-        try {
-            tmp.outputStream().use { output ->
-                var size: Long? = null
-                var offset = 0L
-                do {
-                    currentCoroutineContext().ensureActive()
-                    val part = repo.readFile(req.bridge, req.remoteSid.ifBlank { req.session }, req.path, offset, DOWNLOAD_FILE_LIMIT, req.cwd)
-                    val bytes = part.data_.toByteArray()
-                    check(part.total_size <= MAX_DOWNLOAD_BYTES && offset + bytes.size <= MAX_DOWNLOAD_BYTES) { tr(R.string.docklet_file_exceeds_512_mib) }
-                    check(!part.truncated) { tr(R.string.docklet_host_does_not_support_this_size) }
-                    if (size == null) {
-                        size = part.total_size
-                        check(dir.usableSpace > part.total_size * 2) { tr(R.string.docklet_not_enough_storage) }
-                    }
-                    check(size == part.total_size) { tr(R.string.docklet_file_changed_download_it_again) }
-                    check(bytes.isNotEmpty()) { tr(R.string.docklet_file_is_empty_or_transfer_was) }
-                    output.write(bytes)
-                    offset += bytes.size
-                    progress(offset, part.total_size)
-                    if (part.eof) {
-                        check(part.total_size <= 0 || offset == part.total_size) { tr(R.string.docklet_incomplete_file) }
-                        break
-                    }
-                    check(part.next_offset == offset && !part.truncated) { tr(R.string.docklet_incomplete_file_chunks) }
-                } while (true)
-            }
-            check(tmp.renameTo(target)) { tr(R.string.docklet_could_not_write_to_cache) }
-            return target
-        } finally {
-            tmp.delete()
-        }
-    }
 }
 
 class SessionDownloads(val store: Downloads, val bridge: String, val session: String) {

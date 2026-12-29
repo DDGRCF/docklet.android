@@ -20,9 +20,11 @@ internal fun Context.downloadOptions() = getSharedPreferences("transfer_options"
 internal fun oldMediaCache(context: Context, protected: Set<String>): List<File> {
     val root = File(context.cacheDir, "docklet_media")
     val cutoff = System.currentTimeMillis() - 24 * 3600000L
-    return root.listFiles().orEmpty().flatMap {
-        if (it.isDirectory) it.listFiles().orEmpty().toList() else listOf(it)
-    }.filter { it.path !in protected && it.isFile && it.lastModified() < cutoff && !it.name.endsWith(".part") && !it.name.endsWith(".offsets") }
+    // 仅遍历应用私有缓存，最深到 workspace / 路径标识 / 版本 / 文件。
+    return root.walkTopDown().maxDepth(4).filter {
+        it.isFile && it.path !in protected && it.lastModified() < cutoff &&
+            !it.name.endsWith(".part") && !it.name.endsWith(".offsets")
+    }.toList()
 }
 
 @Composable

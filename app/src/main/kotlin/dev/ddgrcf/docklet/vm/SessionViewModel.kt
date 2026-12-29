@@ -334,7 +334,7 @@ class SessionViewModel @Inject constructor(
     private val _workspaceContext = MutableStateFlow<WorkspaceContextUi?>(null)
     val workspaceContext: StateFlow<WorkspaceContextUi?> = _workspaceContext.asStateFlow()
 
-    private val browser = WorkspaceBrowser(viewModelScope, repo, ::route, ::fileBrowseCwd)
+    private val browser = WorkspaceBrowser(viewModelScope, repo, downloads.workspaceCopies, ::route, ::fileBrowseCwd)
     val fileBrowser = browser.fileBrowser
     val fileViewer = browser.fileViewer
 
@@ -2806,7 +2806,12 @@ class SessionViewModel @Inject constructor(
     fun toggleDir(relPath: String) = browser.toggleDir(relPath)
     fun retryDir(relPath: String) = browser.retryDir(relPath)
     fun collapseLastExpanded(): Boolean = browser.collapseLastExpanded()
-    fun openFile(relPath: String, openedFromLink: Boolean = false) = browser.openFile(relPath, openedFromLink)
+    fun openFile(relPath: String, fromLink: Boolean = false) {
+        val request = workspaceDownload(relPath) ?: return
+        if (fromLink && dev.ddgrcf.docklet.ui.isApkMedia(request.mime, request.name)) {
+            downloads.downloadInstaller(request)
+        } else browser.openFile(request)
+    }
     fun loadMoreFile() = browser.loadMoreFile()
     fun closeFileViewer() = browser.closeFileViewer()
 

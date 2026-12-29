@@ -172,24 +172,43 @@ internal fun StructuredPreview(lang: String, code: String) {
                 }
             }
         }
-        is DocumentBody.Table -> {
-            val width = remember(content) { content.rows.maxOf { it.size } * 148 }
-            Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState())) {
-                LazyColumn(Modifier.width(width.dp).fillMaxHeight()) {
-                    items(content.rows.size) { index ->
-                        val bg = when {
-                            index == 0 -> MaterialTheme.colorScheme.surfaceContainerHigh
-                            index % 2 == 0 -> MaterialTheme.colorScheme.surfaceContainerLow
-                            else -> MaterialTheme.colorScheme.surface
-                        }
-                        Row(Modifier.fillMaxWidth().background(bg)) {
-                            content.rows[index].forEach { cell ->
-                                Text(cell, Modifier.width(148.dp).padding(10.dp), maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = if (index == 0) FontWeight.Bold else FontWeight.Normal)
+        is DocumentBody.Table -> PreviewTable(content.rows)
+    }
+}
+
+@Composable
+internal fun PreviewTable(rows: List<List<String>>) {
+    val colCount = remember(rows) { rows.maxOfOrNull { it.size } ?: 0 }
+    val width = colCount * 148
+    Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState())) {
+        LazyColumn(Modifier.width(width.dp).fillMaxHeight()) {
+            items(rows.size) { index ->
+                val bg = when {
+                    index == 0 -> MaterialTheme.colorScheme.surfaceContainerHigh
+                    index % 2 == 0 -> MaterialTheme.colorScheme.surfaceContainerLow
+                    else -> MaterialTheme.colorScheme.surface
+                }
+                Column(Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).background(bg)) {
+                        for (c in 0 until colCount) {
+                            val cell = rows[index].getOrElse(c) { "" }
+                            Text(
+                                text = cell,
+                                modifier = Modifier.width(148.dp).padding(horizontal = 10.dp, vertical = 9.dp),
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = if (index == 0) FontWeight.SemiBold else FontWeight.Normal,
+                            )
+                            if (c < colCount - 1) {
+                                VerticalDivider(
+                                    thickness = 0.5.dp,
+                                    color = dev.ddgrcf.docklet.ui.theme.DockletThemeExtras.colors.hairline,
+                                )
                             }
                         }
                     }
+                    HairlineDivider()
                 }
             }
         }

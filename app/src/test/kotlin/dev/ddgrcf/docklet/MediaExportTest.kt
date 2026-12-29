@@ -6,13 +6,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import dev.ddgrcf.docklet.ui.DownloadRequest
 import dev.ddgrcf.docklet.ui.DownloadRecord
-import dev.ddgrcf.docklet.ui.DownloadRow
-import dev.ddgrcf.docklet.ui.openWorkspaceCopy
-import dev.ddgrcf.docklet.vm.FileDownloadUi
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.runBlocking
 import dev.ddgrcf.docklet.ui.safeDisplayName
 import dev.ddgrcf.docklet.ui.localCopy
 import dev.ddgrcf.docklet.ui.matchesLink
@@ -24,109 +17,6 @@ import kotlinx.serialization.encodeToString
 import org.junit.Assert.assertNotEquals
 
 class MediaExportTest {
-    private val report = DownloadRequest("bridge", "session", "report.pdf", path = "out/report.pdf", cwd = "/repo")
-
-    @Test
-    fun equivalentLinksShareOnePendingTransferThenOpenTheSavedCopy() = runBlocking {
-        var rows = emptyList<DownloadRow>()
-        var starts = 0
-        val transfers = mutableListOf<Pair<String, Boolean>>()
-        val task = Job()
-        val jobs = mutableMapOf<String, Job>()
-        suspend fun open(req: DownloadRequest) = req.openWorkspaceCopy({ rows }, jobs, { requested ->
-            starts++
-            jobs[requested.key] = task
-            rows = listOf(DownloadRow(DownloadRecord(requested), FileDownloadUi(active = true), ""))
-        }, onTransfer = { row, repeated -> transfers += row.key to repeated }) { it.uri.ifBlank { null } }
-        val first = async(start = CoroutineStart.UNDISPATCHED) { open(report) }
-        val alias = report.copy(session = "resumed", path = "/repo/out//./report.pdf")
-        val second = async(start = CoroutineStart.UNDISPATCHED) { open(alias) }
-        rows = listOf(DownloadRow(DownloadRecord(report, uri = "saved"), FileDownloadUi(), ""))
-        task.complete()
-        assertEquals("saved", first.await())
-        assertEquals("saved", second.await())
-        assertEquals("saved", open(alias))
-        assertEquals(1, starts)
-        assertEquals(listOf(report.key to false, report.key to true), transfers)
-        assertFalse(report.matchesLink(alias.copy(path = "/repo/symlink/../out/report.pdf")))
-    }
-
-    @Test
-    fun apkLinkReportsTheTransferWithoutWaitingForInstallation() = runBlocking {
-        val apk = report.copy(name = "update.apk", path = "update.apk")
-        var rows = emptyList<DownloadRow>()
-        val jobs = mutableMapOf<String, Job>()
-        val transfers = mutableListOf<Boolean>()
-        suspend fun click() = apk.openWorkspaceCopy<String>({ rows }, jobs, {
-            check(jobs.isEmpty())
-            jobs[it.key] = Job()
-            rows = listOf(DownloadRow(DownloadRecord(it), FileDownloadUi(active = true), ""))
-        }, onTransfer = { _, repeated -> transfers += repeated }) { error("不应自动打开安装器") }
-        assertNull(click())
-        assertNull(click())
-        assertEquals(listOf(false, true), transfers)
-        jobs.getValue(apk.key).cancel()
-    }
-
-    @Test
-    fun unusableHistoryDoesNotHideOlderCompleteCopyOrAnActiveJob() = runBlocking {
-        val failed = DownloadRow(DownloadRecord(report), FileDownloadUi(error = "failed"), "")
-        val expired = DownloadRow(DownloadRecord(report.copy(session = "expired"), uri = "gone"), FileDownloadUi(), "")
-        val valid = DownloadRow(DownloadRecord(report.copy(session = "older"), uri = "saved"), FileDownloadUi(), "")
-        val job = Job()
-        var rows = listOf(failed, expired, valid)
-        suspend fun open() = report.openWorkspaceCopy({ rows }, mapOf(valid.key to job), {
-            error("已有副本或下载任务")
-        }) { it.uri.takeIf { uri -> uri == "saved" } }
-        assertEquals("saved", open())
-        rows = listOf(failed, valid.copy(progress = FileDownloadUi(active = true)))
-        val pending = async(start = CoroutineStart.UNDISPATCHED) { open() }
-        assertFalse(pending.isCompleted)
-        job.cancel()
-        assertNull(pending.await())
-    }
-
-    @Test
-    fun localValidationDoesNotRecreateRemovedTaskAndRedownloadsOnlyWhenMissing() = runBlocking {
-        val row = DownloadRow(DownloadRecord(report, cache = "cache"), FileDownloadUi(error = "save failed"), "")
-        var rows = listOf(row)
-        var starts = 0
-        suspend fun open(local: (DownloadRecord) -> String?) =
-            report.openWorkspaceCopy({ rows }, emptyMap(), { starts++ }) { local(it) }
-        assertEquals("cache", open { it.cache })
-        assertNull(open { rows = emptyList(); null })
-        assertEquals(0, starts)
-        rows = listOf(row)
-        assertNull(open { null })
-        assertEquals(1, starts)
-    }
-
-    @Test
-    fun aSecondClickDuringCacheLookupJoinsTheNewTransfer() = runBlocking {
-        val stale = DownloadRow(DownloadRecord(report, uri = "gone"), FileDownloadUi(), "")
-        var rows = listOf(stale)
-        val task = Job()
-        var starts = 0
-        val transfers = mutableListOf<Boolean>()
-        suspend fun click(duringLookup: () -> Unit = {}) = report.openWorkspaceCopy({ rows }, mapOf(report.key to task), {
-            starts++
-            rows = listOf(DownloadRow(DownloadRecord(report), FileDownloadUi(active = true), ""))
-        }, onTransfer = { _, repeated -> transfers += repeated }) {
-            if (it.uri == "gone") duringLookup()
-            it.uri.takeIf { uri -> uri == "saved" }
-        }
-        lateinit var second: kotlinx.coroutines.Deferred<String?>
-        val first = async(start = CoroutineStart.UNDISPATCHED) {
-            click { second = async(start = CoroutineStart.UNDISPATCHED) { click() } }
-        }
-        rows = listOf(DownloadRow(DownloadRecord(report, uri = "saved"), FileDownloadUi(), ""))
-        task.complete()
-        assertEquals("saved", first.await())
-        assertEquals("saved", second.await())
-        assertEquals(1, starts)
-        assertEquals(listOf(false, true), transfers)
-    }
-
     @Test
     fun apkPrefersCompletePrivateCopyAndFallsBackToReadableDownload() {
         val file = java.io.File.createTempFile("install", ".apk")

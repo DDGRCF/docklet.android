@@ -356,20 +356,15 @@ fun SessionScreen(
         attachment = localAttachment(context, file, name, mime)
         if (attachment == null) vm.showToast(tr(R.string.docklet_file_unavailable_download_it_again))
     }
-    fun openWorkspaceAttachment(path: String, fromLink: Boolean = false) {
-        val req = vm.workspaceDownload(path) ?: return
-        val generation = ++openGeneration
-        previewScope.launch {
-            val local = vm.downloads.openWorkspaceLink(req, fromLink) ?: return@launch
-            if (generation == openGeneration && sessionOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                attachment = AttachmentSource(local, req.name, req.mime)
-            }
-        }
+    fun openWorkspaceFile(path: String, fromLink: Boolean = false) {
+        openGeneration++
+        attachment = null
+        vm.openFile(path, fromLink)
     }
     val markdownLinkHandler = remember(workspaceContext?.cwd, fileBrowser.rootCwd, resumeCwd, notices, sessionOwner, context, sid) {
         MarkdownLinkHandler(
             workspaceCwd = workspaceContext?.cwd.orEmpty().ifBlank { fileBrowser.rootCwd }.ifBlank { resumeCwd },
-            onOpenWorkspaceFile = { openWorkspaceAttachment(it, fromLink = true) },
+            onOpenWorkspaceFile = { openWorkspaceFile(it, fromLink = true) },
             onNotice = notices.show,
         )
     }
@@ -522,12 +517,7 @@ fun SessionScreen(
             onRetryDir = vm::retryDir,
             onReloadFileBrowser = vm::reloadFileBrowser,
             onCollapseLastDir = vm::collapseLastExpanded,
-            onOpenWorkspaceFile = { path ->
-                when (previewKind(path, "")) {
-                    PreviewKind.PDF, PreviewKind.VIDEO, PreviewKind.AUDIO -> openWorkspaceAttachment(path)
-                    else -> vm.openFile(path)
-                }
-            },
+            onOpenWorkspaceFile = { openWorkspaceFile(it) },
             onDownloadWorkspaceFile = vm::downloadWorkspaceFile,
             fileDownloads = fileDownloads,
             downloadNotices = sessionDownloads.events,
@@ -1650,7 +1640,7 @@ fun SessionContent(
 
     lightboxMedia?.let { media ->
         val gallery = remember(sessionAttachments) {
-            sessionAttachments.map { it.media }.filter { it.kind.equals("image", true) }.distinctBy { it.mediaId }
+            sessionAttachments.map { it.media }.filter { it.cardKind == "image" }.distinctBy { it.mediaId }
         }
         androidx.compose.runtime.key(media.mediaId) {
         MediaLightboxDialog(
@@ -1852,7 +1842,7 @@ fun SessionContent(
             },
             onOpenMedia = { media ->
                 showAttachmentsSheet = false
-                if (documentType(media.name, media.mimeType) != null) onOpenFile(media) else when (media.kind.lowercase()) {
+                if (documentType(media.name, media.mimeType) != null) onOpenFile(media) else when (media.cardKind) {
                     "image" -> {
                         onRequestMedia(media)
                         lightboxMedia = media

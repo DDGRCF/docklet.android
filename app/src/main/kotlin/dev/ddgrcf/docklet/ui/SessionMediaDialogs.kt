@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -176,7 +177,7 @@ internal fun MediaPartCard(
         return
     }
     val labelOverflow = if (media.caption.isBlank()) TextOverflow.MiddleEllipsis else TextOverflow.Ellipsis
-    when (media.kind.lowercase()) {
+    when (media.cardKind) {
         "image" -> {
             val imageLabel = media.caption.ifBlank { media.name.ifBlank { tr(R.string.docklet_image) } }
             val mediaContext = LocalContext.current
@@ -194,15 +195,17 @@ internal fun MediaPartCard(
             val key = remember(resolvedPath, media.localUri, media.thumbnailB64, previewSize) {
                 mediaBitmapCacheKey(resolvedPath, media.localUri, media.thumbnailB64, previewSize)
             }
-            var previewBmp by remember(media.mediaId, key) {
+            var previewBmp by remember(media.mediaId, key, media.localUri) {
                 mutableStateOf(key?.let(RenderCaches::getBitmap)
                     ?: peekMediaBitmapCache(resolvedPath, media.localUri, media.thumbnailB64, 1080))
             }
             val embedded = resolvedPath == null && media.localUri == null && media.thumbnailB64.orEmpty().length in 1..65536
-            LaunchedEffect(visible || embedded, key) {
-                if ((visible || embedded) && previewBmp == null && key != null) {
+            val contentUri = media.localUri?.takeIf { resolvedPath == null && it.startsWith("content://") }
+            LaunchedEffect(visible || embedded, key, contentUri) {
+                if ((visible || embedded) && previewBmp == null && (key != null || contentUri != null)) {
                     previewBmp = withContext(imagePreviewDispatcher) {
-                        decodeMediaBitmap(resolvedPath, media.localUri, media.thumbnailB64, previewSize)
+                        contentUri?.let { decodeUriImage(mediaContext, Uri.parse(it), previewSize) }
+                            ?: decodeMediaBitmap(resolvedPath, media.localUri, media.thumbnailB64, previewSize)
                     }
                 }
             }
@@ -248,12 +251,14 @@ internal fun MediaPartCard(
                                     onLongClick = { showImageMenu = true },
                                 ),
                         ) {
-                            Image(
-                                bitmap = previewBmp!!,
-                                contentDescription = imageLabel,
-                                contentScale = if (media.width > 0 && media.height > 0) ContentScale.FillWidth else ContentScale.Fit,
-                                modifier = Modifier.fillMaxSize(),
-                            )
+                            InlineAnimation(media, resolvedPath, previewSize, imageLabel, visible) {
+                                Image(
+                                    bitmap = previewBmp!!,
+                                    contentDescription = imageLabel,
+                                    contentScale = if (media.width > 0 && media.height > 0) ContentScale.FillWidth else ContentScale.Fit,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
                             val detail = when {
                                 media.caption.isNotBlank() -> null
                                 resolvedPath == null && media.localUri == null && !media.thumbnailB64.isNullOrBlank() -> tr(R.string.docklet_thumbnail)
@@ -649,15 +654,10 @@ internal fun SessionAttachmentsSheet(
         }
     }
     val filtered = remember(reversed, filterKind) {
-        when (filterKind) {
-            "all" -> reversed
-            "image" -> reversed.filter { it.media.kind.equals("image", ignoreCase = true) }
-            "video" -> reversed.filter { it.media.kind.equals("video", ignoreCase = true) }
-            "audio" -> reversed.filter { it.media.kind.equals("audio", ignoreCase = true) }
-            else -> reversed.filter {
-                val k = it.media.kind.lowercase()
-                k != "image" && k != "video" && k != "audio"
-            }
+        if (filterKind == "all") reversed else reversed.filter { entry ->
+            val kind = entry.media.cardKind
+            if (filterKind == "file") kind != "image" && kind != "video" && kind != "audio"
+            else kind == filterKind
         }
     }
 
@@ -779,9 +779,10 @@ internal fun SessionAttachmentsSheet(
                                 key = { idx, e -> "${e.turnKey}-${e.media.mediaId}-$idx" },
                             ) { _, entry ->
                                 val media = entry.media
-                                val isImage = media.kind.equals("image", ignoreCase = true)
-                                val isVideo = media.kind.equals("video", ignoreCase = true)
-                                val isAudio = media.kind.equals("audio", ignoreCase = true)
+                                val kind = media.cardKind
+                                val isImage = kind == "image"
+                                val isVideo = kind == "video"
+                                val isAudio = kind == "audio"
                                 val icon = when {
                                     isImage -> AttachmentIcons.Image
                                     isVideo -> AttachmentIcons.Video
@@ -954,6 +955,7 @@ internal fun VideoPlayerDialog(
     fileActions: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     val localPath = resolvedPath?.takeIf { it.isNotBlank() } ?: media.localUri?.takeIf { it.startsWith("/") }
     val source = remember(localPath, media.localUri) {
         localPath?.let { Uri.fromFile(File(it)) }
@@ -1083,9 +1085,13 @@ internal fun VideoPlayerDialog(
                                     color = Color.White,
                                 )
                                 if (status.retry) {
-                                    Button(onClick = {
-                                        if (source == null) onRetryDownload() else attempt++
-                                    }) { Text(tr(R.string.docklet_retry)) }
+                                    Button(
+                                        onClick = {
+                                            DockletHaptics.click(view)
+                                            if (source == null) onRetryDownload() else attempt++
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                    ) { Text(tr(R.string.docklet_retry)) }
                                 }
                             }
                         }
@@ -1096,43 +1102,58 @@ internal fun VideoPlayerDialog(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .background(Color.Black.copy(alpha = 0.65f))
+                        .background(Color.Black.copy(alpha = 0.68f))
+                        .navigationBarsPadding()
                         .padding(horizontal = 20.dp, vertical = 14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    activePlayer?.let { PlaybackSpeed(it, Color.White) }
                     Text(
                         text = media.caption.ifBlank { media.name.ifBlank { tr(R.string.docklet_video_playback) } },
                         style = MaterialTheme.typography.titleMedium,
                         color = Color.White,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
-                        text = listOfNotNull(
-                            media.name.takeIf { media.caption.isNotBlank() && it.isNotBlank() },
-                            media.mimeType.ifBlank { null },
-                            if (media.durationMs > 0) formatDuration(media.durationMs) else null,
-                            if (media.sizeBytes > 0) formatByteSize(media.sizeBytes) else null,
-                        ).joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.8f),
-                    )
+                    val meta = listOfNotNull(
+                        media.name.takeIf { media.caption.isNotBlank() && it.isNotBlank() },
+                        media.mimeType.ifBlank { null },
+                        if (media.durationMs > 0) formatDuration(media.durationMs) else null,
+                        if (media.sizeBytes > 0) formatByteSize(media.sizeBytes) else null,
+                    ).joinToString(" · ")
+                    if (meta.isNotBlank()) {
+                        Text(
+                            text = meta,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.78f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
 
-                if (!isLoading) {
-                    Box(Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 64.dp)) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    activePlayer?.let { PlaybackSpeed(it, Color.White) }
+                    if (!isLoading) {
                         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides Color.White) {
                             if (fileActions != null) fileActions() else MediaFileMenu(media, resolvedPath)
                         }
                     }
-                }
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(16.dp),
-                ) {
-                    Icon(Icons.Rounded.Close, contentDescription = tr(R.string.docklet_close_video), tint = Color.White)
+                    IconButton(
+                        onClick = {
+                            DockletHaptics.tick(view)
+                            onDismiss()
+                        },
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = tr(R.string.docklet_close_video), tint = Color.White)
+                    }
                 }
             }
         }
@@ -1495,6 +1516,8 @@ internal fun MediaLightboxDialog(
     fileActions: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
+    var paused by rememberSaveable(media.mediaId, media.localUri) { mutableStateOf(false) }
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     val transformState = rememberTransformableState { zoomChange, panChange, _ ->
@@ -1519,6 +1542,7 @@ internal fun MediaLightboxDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        val animation = rememberMediaAnimation(media, resolvedPath, 2048, inline = false)
         SessionNoticeLayer {
             Box(
                 modifier = Modifier
@@ -1557,7 +1581,10 @@ internal fun MediaLightboxDialog(
                         .transformable(state = transformState, canPan = { scale > 1f }),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (fullBmp != null) {
+                    if (animation != null) {
+                        AnimationView(animation, media.name, playing = !paused,
+                            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)))
+                    } else if (fullBmp != null) {
                         Image(
                             bitmap = fullBmp!!,
                             contentDescription = media.name,
@@ -1580,7 +1607,8 @@ internal fun MediaLightboxDialog(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .background(Color.Black.copy(alpha = 0.65f))
+                        .background(Color.Black.copy(alpha = 0.68f))
+                        .navigationBarsPadding()
                         .padding(horizontal = 20.dp, vertical = 14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -1589,6 +1617,8 @@ internal fun MediaLightboxDialog(
                         text = media.caption.ifBlank { media.name.ifBlank { tr(R.string.docklet_image_preview) } },
                         style = MaterialTheme.typography.titleMedium,
                         color = Color.White,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = listOfNotNull(
@@ -1600,34 +1630,56 @@ internal fun MediaLightboxDialog(
                         ).joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFFCBD5E1),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 
-                if (isLoading) {
-                    CircularProgressIndicator(
-                        strokeWidth = 2.5.dp,
-                        color = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(20.dp)
-                            .size(22.dp),
-                    )
-                }
-
-                if (!isLoading) {
-                    Box(Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 64.dp)) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (isLoading && animation == null) {
+                        CircularProgressIndicator(
+                            strokeWidth = 2.5.dp,
+                            color = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp)
+                                .size(20.dp),
+                        )
+                    } else if (animation != null) {
+                        IconButton(
+                            onClick = {
+                                DockletHaptics.tick(view)
+                                paused = !paused
+                            },
+                            modifier = Modifier.testTag("animation_playback"),
+                        ) {
+                            Icon(
+                                if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                                tr(if (paused) R.string.docklet_resume else R.string.docklet_pause),
+                                tint = Color.White,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (!isLoading) {
                         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides Color.White) {
                             if (fileActions != null) fileActions() else MediaFileMenu(media, resolvedPath)
                         }
                     }
-                }
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(16.dp),
-                ) {
-                    Icon(Icons.Rounded.Close, contentDescription = tr(R.string.docklet_close_preview), tint = Color.White)
+                    IconButton(
+                        onClick = {
+                            DockletHaptics.tick(view)
+                            onDismiss()
+                        },
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = tr(R.string.docklet_close_preview), tint = Color.White)
+                    }
                 }
             }
         }
@@ -1638,7 +1690,9 @@ internal fun MediaLightboxDialog(
 private fun PlaybackSpeed(player: MediaPlayer, color: Color) {
     var rate by remember(player) { mutableStateOf(1f) }
     val notifyUser = rememberSessionNotice()
+    val view = LocalView.current
     TextButton(onClick = {
+        DockletHaptics.tick(view)
         val next = when (rate) { 1f -> 1.25f; 1.25f -> 1.5f; 1.5f -> 2f; else -> 1f }
         runCatching {
             val playing = player.isPlaying
@@ -1646,5 +1700,5 @@ private fun PlaybackSpeed(player: MediaPlayer, color: Color) {
             if (!playing) player.pause()
             rate = next
         }.onFailure { notifyUser(tr(R.string.docklet_playback_speed_is_not_supported_on)) }
-    }) { Text("${rate}×", color = color) }
+    }) { Text("${rate}×", color = color, style = MaterialTheme.typography.labelLarge) }
 }

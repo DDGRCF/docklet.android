@@ -1024,6 +1024,7 @@ class SessionRepository @Inject constructor(
         offset: Long = 0L,
         limit: Int = 0,
         cwd: String = "",
+        revision: String = "",
     ): ReadFileResponse {
         val resp = socketManager.request(bridgeId) { id ->
             Frame(
@@ -1034,6 +1035,7 @@ class SessionRepository @Inject constructor(
                     rel_path = relPath,
                     offset = offset,
                     limit = limit,
+                    if_revision = revision,
                 ),
             )
         }

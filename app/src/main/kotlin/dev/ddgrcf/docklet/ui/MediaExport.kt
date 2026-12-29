@@ -34,43 +34,6 @@ internal fun uniqueMediaFilename(desired: String, exists: (String) -> Boolean): 
     }
 }
 
-internal fun inferMediaMime(name: String, fallback: String): String {
-    if (fallback.isNotBlank() && fallback != "application/octet-stream") return fallback
-    return when (name.substringAfterLast('.', "").lowercase()) {
-        "jpg", "jpeg" -> "image/jpeg"
-        "png" -> "image/png"
-        "webp" -> "image/webp"
-        "gif" -> "image/gif"
-        "bmp" -> "image/bmp"
-        "heic" -> "image/heic"
-        "heif" -> "image/heif"
-        "html", "htm" -> "text/html"
-        "xhtml" -> "application/xhtml+xml"
-        "md", "markdown" -> "text/markdown"
-        "csv" -> "text/csv"
-        "tsv" -> "text/tab-separated-values"
-        "json" -> "application/json"
-        "txt", "log" -> "text/plain"
-        "avif" -> "image/avif"
-        "mov" -> "video/quicktime"
-        "aac" -> "audio/aac"
-        "flac" -> "audio/flac"
-        "opus" -> "audio/opus"
-        "svg" -> "image/svg+xml"
-        "pdf" -> "application/pdf"
-        "apk" -> "application/vnd.android.package-archive"
-        "zip" -> "application/zip"
-        "mkv" -> "video/x-matroska"
-        "webm" -> "video/webm"
-        "wav" -> "audio/wav"
-        "m4a" -> "audio/mp4"
-        "ogg" -> "audio/ogg"
-        "mp4" -> "video/mp4"
-        "mp3" -> "audio/mpeg"
-        else -> "application/octet-stream"
-    }
-}
-
 internal suspend fun saveMediaToPublicStorage(
     context: Context,
     src: File,

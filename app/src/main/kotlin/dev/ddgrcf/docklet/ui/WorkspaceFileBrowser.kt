@@ -8,11 +8,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 
-import android.graphics.BitmapFactory
 import java.io.File
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -72,10 +70,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
@@ -93,7 +88,6 @@ import dev.ddgrcf.docklet.vm.WorkspaceFileBrowserUi
 import dev.ddgrcf.docklet.vm.WorkspaceFileViewerUi
 import dev.ddgrcf.docklet.vm.ChangedFileUi
 import dev.ddgrcf.docklet.vm.WorkspaceTreeNode
-import dev.ddgrcf.docklet.vm.isImageRelPath
 import dev.snipme.highlights.Highlights
 import dev.snipme.highlights.model.BoldHighlight
 import dev.snipme.highlights.model.CodeHighlight
@@ -107,8 +101,6 @@ import kotlinx.coroutines.withContext
 
 /** Text longer than this is rendered as plain monospace: highlighting it would stall the UI. */
 private const val HIGHLIGHT_MAX_CHARS = 200 * 1024
-
-private const val MAX_IMAGE_DIM = 2048
 
 private val videoExtensions = setOf("mp4", "mov", "mkv", "webm", "avi", "m4v")
 private val audioExtensions = setOf("mp3", "wav", "m4a", "flac", "ogg", "aac", "opus")
@@ -165,7 +157,7 @@ internal fun iconForFilename(name: String): ImageVector {
         ext in setOf("doc", "docx", "xls", "xlsx", "ppt", "pptx", "md", "txt", "csv") -> Icons.Rounded.Article
         ext in videoExtensions -> AttachmentIcons.Video
         ext in audioExtensions -> AttachmentIcons.Audio
-        isImageRelPath(name) -> AttachmentIcons.Image
+        previewKind(name, "") == PreviewKind.IMAGE -> AttachmentIcons.Image
         syntaxLanguageFor(name) != null -> Icons.Rounded.Code
         else -> DocumentIcon
     }
@@ -247,20 +239,6 @@ internal fun codeSearchHits(lines: List<AnnotatedString>, query: String): List<I
     val start = lines.size.toString().length + 2
     return lines.indices.filter { lines[it].text.indexOf(query, startIndex = start, ignoreCase = true) >= 0 }
 }
-
-private fun decodePreviewBitmap(data: ByteArray): ImageBitmap? = runCatching {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
-    var sample = 1
-    while (bounds.outWidth / sample > MAX_IMAGE_DIM || bounds.outHeight / sample > MAX_IMAGE_DIM) {
-        sample *= 2
-    }
-    BitmapFactory.decodeByteArray(data, 0, data.size, BitmapFactory.Options().apply { inSampleSize = sample })
-        ?.asImageBitmap()
-}.getOrNull()
-
-/** Wraps a decode result so "still decoding" and "failed to decode" stay distinguishable. */
-private data class DecodedPreview(val bitmap: ImageBitmap?)
 
 /** Horizontal indent per tree level, in dp. */
 private const val TREE_INDENT_DP = 16
@@ -651,7 +629,32 @@ fun WorkspaceFileViewerDialog(
     fileActions: (@Composable () -> Unit)? = null,
 ) {
     if (!state.visible) return
-    val notifyUser = rememberSessionNotice()
+    if (state.loading) {
+        var waiting by remember(state.relPath) { mutableStateOf(false) }
+        LaunchedEffect(state.relPath) {
+            delay(160)
+            waiting = true
+        }
+        if (!waiting) {
+            BackHandler(onBack = onClose)
+            return
+        }
+    }
+    if (state.localPath.isNotBlank()) {
+        val context = LocalContext.current
+        val source = remember(context, state.localPath) {
+            localAttachment(context, File(state.localPath), state.relPath.substringAfterLast('/'), "")
+        }
+        if (source != null) AttachmentPreview(source, onClose)
+        else {
+            val notify = rememberSessionNotice()
+            LaunchedEffect(state.localPath) {
+                notify(tr(R.string.docklet_file_unavailable_download_it_again))
+                onClose()
+            }
+        }
+        return
+    }
     val clipboard = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) {
@@ -660,28 +663,8 @@ fun WorkspaceFileViewerDialog(
             copied = false
         }
     }
-    val isImage = isImageRelPath(state.relPath)
-    val showText = !isImage && !state.isBinary
-    val fileName = remember(state.relPath) { state.relPath.substringAfterLast('/').ifBlank { "file" } }
-    val previewType = remember(state.relPath) { documentType(state.relPath) }
-    val canPreviewHtmlFile = showText && state.data.isNotEmpty() && previewType != null &&
-        state.eof && !state.truncated
-    if (canPreviewHtmlFile) {
-        val htmlSource = remember(state.data) { decodeUtf8(state.data) }
-        HtmlPreviewDialog(
-            lang = previewType,
-            downloadAction = {
-                if (fileActions != null) fileActions() else FileTransferButton(downloadState, { onDownloadFull(state.relPath) }, onOpenDownloaded)
-            },
-            code = htmlSource,
-            onCopy = {
-                clipboard.setText(AnnotatedString(htmlSource))
-                notifyUser(tr(R.string.docklet_source_copied))
-            },
-            onDismiss = onClose,
-        )
-        return
-    }
+    val showText = !state.isBinary
+    val fileName = state.relPath.substringAfterLast('/')
     var find by remember(state.relPath) { mutableStateOf(false) }
 
     Dialog(
@@ -721,7 +704,7 @@ fun WorkspaceFileViewerDialog(
                         if (showText && state.data.isNotEmpty()) {
                             IconButton({ find = !find }) { Icon(if (find) Icons.Rounded.Close else ActionIcons.Search, if (find) tr(R.string.docklet_close_search_2) else tr(R.string.docklet_find_code)) }
                         }
-                        if ((showText || isImage) && state.data.isNotEmpty() && !state.loading) {
+                        if (showText && state.data.isNotEmpty() && !state.loading) {
                             if (!downloadState.active && downloadState.error == null) {
                                 if (fileActions != null) fileActions() else FileTransferButton(downloadState, { onDownloadFull(state.relPath) }, onOpenDownloaded)
                             }
@@ -746,7 +729,7 @@ fun WorkspaceFileViewerDialog(
                         }
                     }
 
-                    if ((showText || isImage) && (downloadState.active || downloadState.error != null)) {
+                    if (showText && (downloadState.active || downloadState.error != null)) {
                         TransferProgressRow(downloadState.bytes, downloadState.total,
                             error = downloadState.error, onRetry = { onDownloadFull(state.relPath) },
                             onCancel = onCancelFileDownload, onDismiss = onDismissDownloadError,
@@ -756,6 +739,7 @@ fun WorkspaceFileViewerDialog(
                         when {
                             state.loading -> WorkspaceBrowserStatus(
                                 title = tr(R.string.docklet_reading_file),
+                                subtitle = if (state.totalSize > 0) "${humanSize(state.received)} / ${humanSize(state.totalSize)}" else null,
                                 showProgress = true,
                                 modifier = Modifier.align(Alignment.Center),
                             )
@@ -766,11 +750,6 @@ fun WorkspaceFileViewerDialog(
                                 actionLabel = tr(R.string.docklet_retry),
                                 onAction = onRetry,
                                 modifier = Modifier.align(Alignment.Center),
-                            )
-
-                            isImage -> WorkspaceImageContent(
-                                data = state.data,
-                                modifier = Modifier.fillMaxSize(),
                             )
 
                             state.isBinary -> WorkspaceBinaryNotice(
@@ -924,33 +903,6 @@ internal fun WorkspaceCodeContent(find: Boolean, data: ByteArray, relPath: Strin
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun WorkspaceImageContent(data: ByteArray, modifier: Modifier = Modifier) {
-    val preview by produceState<DecodedPreview?>(initialValue = null, data) {
-        value = withContext(Dispatchers.Default) { DecodedPreview(decodePreviewBitmap(data)) }
-    }
-    Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        val bitmap = preview?.bitmap
-        when {
-            preview == null -> CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
-            bitmap == null -> Text(
-                text = tr(R.string.docklet_cannot_decode_this_image),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            else -> Image(
-                bitmap = bitmap,
-                contentDescription = tr(R.string.docklet_image_preview),
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-            )
         }
     }
 }

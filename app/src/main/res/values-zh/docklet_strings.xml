@@ -1633,4 +1633,6 @@
     <string name="docklet_device_id">设备编号</string>
     <string name="docklet_device_kind_computer">电脑</string>
     <string name="docklet_device_kind_phone">手机</string>
+    <string name="docklet_preview_no_tables">没有可显示的普通表</string>
+    <string name="docklet_preview_zip_limit">仅显示前 2,000 个条目</string>
 </resources>

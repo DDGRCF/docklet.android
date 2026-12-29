@@ -5,25 +5,36 @@ import dev.ddgrcf.docklet.i18n.tr
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.content.Context
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import dev.ddgrcf.docklet.ui.theme.DockletThemeExtras
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -49,6 +60,7 @@ private fun renderPage(context: Context, source: AttachmentSource, index: Int, e
 @Composable
 internal fun PdfPreview(source: AttachmentSource, dismiss: () -> Unit) {
     val context = LocalContext.current
+    val view = LocalView.current
     val notifyUser = rememberSessionNotice()
     var page by remember(source) { mutableIntStateOf(0) }
     var count by remember(source) { mutableIntStateOf(0) }
@@ -67,19 +79,56 @@ internal fun PdfPreview(source: AttachmentSource, dismiss: () -> Unit) {
     }
     Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         SessionNoticeLayer {
-            Surface(Modifier.fillMaxSize()) {
+            val colors = MaterialTheme.colorScheme
+            val extras = DockletThemeExtras.colors
+            Surface(Modifier.fillMaxSize(), color = colors.background) {
                 Column(Modifier.systemBarsPadding()) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(dismiss) { Icon(Icons.Rounded.Close, tr(R.string.docklet_close_preview)) }
-                        Text(source.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton({
+                            DockletHaptics.tick(view)
+                            dismiss()
+                        }) {
+                            Icon(
+                                Icons.Rounded.Close,
+                                tr(R.string.docklet_close_preview),
+                                tint = colors.onSurfaceVariant,
+                            )
+                        }
+                        Text(
+                            text = source.name,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
                         AttachmentMenu(source)
                     }
-                    Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    HairlineDivider()
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .background(colors.surfaceContainerLow)
+                            .clipToBounds(),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         val rendered = image
                         when {
-                            failed -> TextButton({
-                                source.external(context)?.let { notifyUser(it) }
-                            }) { Text(tr(R.string.docklet_cannot_preview_open_in_another_app)) }
+                            failed -> EmptyStateView(
+                                icon = DocumentIcon,
+                                title = source.name,
+                                subtitle = tr(R.string.docklet_cannot_preview_open_in_another_app),
+                                actionLabel = tr(R.string.docklet_open_with),
+                                onAction = {
+                                    DockletHaptics.click(view)
+                                    source.external(context)?.let { notifyUser(it) }
+                                },
+                            )
                             rendered == null -> CircularProgressIndicator()
                             else -> {
                                 var scale by remember(page) { mutableFloatStateOf(1f) }
@@ -88,19 +137,86 @@ internal fun PdfPreview(source: AttachmentSource, dismiss: () -> Unit) {
                                     scale = (scale * zoom).coerceIn(1f, 5f)
                                     offset = if (scale > 1f) offset + pan else Offset.Zero
                                 }
-                                Image(rendered, tr(R.string.docklet_page, page + 1), Modifier.fillMaxSize().graphicsLayer {
-                                    scaleX = scale
-                                    scaleY = scale
-                                    translationX = offset.x
-                                    translationY = offset.y
-                                }.transformable(transform))
+                                Image(
+                                    bitmap = rendered,
+                                    contentDescription = tr(R.string.docklet_page, page + 1),
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(12.dp)
+                                        .pointerInput(page) {
+                                            detectTapGestures(onDoubleTap = {
+                                                DockletHaptics.tick(view)
+                                                if (scale > 1.05f) {
+                                                    scale = 1f
+                                                    offset = Offset.Zero
+                                                } else {
+                                                    scale = 2.25f
+                                                }
+                                            })
+                                        }
+                                        .graphicsLayer {
+                                            scaleX = scale
+                                            scaleY = scale
+                                            translationX = offset.x
+                                            translationY = offset.y
+                                        }
+                                        .transformable(transform),
+                                )
+                                if (scale > 1.05f || offset != Offset.Zero) {
+                                    Surface(
+                                        onClick = {
+                                            DockletHaptics.tick(view)
+                                            scale = 1f
+                                            offset = Offset.Zero
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = colors.surface.copy(alpha = 0.92f),
+                                        border = BorderStroke(0.5.dp, extras.hairline),
+                                        shadowElevation = 2.dp,
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(14.dp),
+                                    ) {
+                                        Text(
+                                            text = "${(scale * 100).roundToInt()}%",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+                                            color = colors.onSurface,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
-                    if (count > 1) Row(Modifier.fillMaxWidth().padding(8.dp), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
-                        TextButton({ page-- }, enabled = page > 0) { Text(tr(R.string.docklet_previous_page)) }
-                        Text("${page + 1} / $count")
-                        TextButton({ page++ }, enabled = page + 1 < count) { Text(tr(R.string.docklet_next_page)) }
+                    if (count > 1) {
+                        HairlineDivider()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TextButton(
+                                onClick = {
+                                    DockletHaptics.tick(view)
+                                    page--
+                                },
+                                enabled = page > 0,
+                            ) { Text(tr(R.string.docklet_previous_page)) }
+                            Text(
+                                text = "${page + 1} / $count",
+                                style = MaterialTheme.typography.labelLarge.copy(fontFamily = FontFamily.Monospace),
+                                color = colors.onSurfaceVariant,
+                            )
+                            TextButton(
+                                onClick = {
+                                    DockletHaptics.tick(view)
+                                    page++
+                                },
+                                enabled = page + 1 < count,
+                            ) { Text(tr(R.string.docklet_next_page)) }
+                        }
                     }
                 }
             }

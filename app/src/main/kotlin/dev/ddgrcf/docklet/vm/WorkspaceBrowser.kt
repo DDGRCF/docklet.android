@@ -3,10 +3,14 @@ package dev.ddgrcf.docklet.vm
 import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.i18n.tr
 import dev.ddgrcf.docklet.data.SessionRepository
-import dev.ddgrcf.docklet.proto.v1.ReadFileResponse
+import dev.ddgrcf.docklet.ui.DownloadRequest
+import dev.ddgrcf.docklet.ui.isApkMedia
+import dev.ddgrcf.docklet.ui.WorkspaceContent
+import dev.ddgrcf.docklet.ui.WorkspaceCopies
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,6 +22,7 @@ import kotlinx.coroutines.launch
 internal class WorkspaceBrowser(
     private val scope: CoroutineScope,
     private val repo: SessionRepository,
+    private val copies: WorkspaceCopies,
     private val route: () -> SessionRoute,
     private val fileBrowseCwd: () -> String,
 ) {
@@ -180,62 +185,36 @@ internal class WorkspaceBrowser(
         job.invokeOnCompletion { if (dirLoadJobs[relPath] === job) dirLoadJobs.remove(relPath) }
     }
 
-    fun openFile(relPath: String, openedFromLink: Boolean = false) {
-        val bid = bridgeId
-        val s = sid
-        if (bid.isBlank() || relPath.isBlank()) return
-        val cwd = fileBrowseCwd()
-        val pullWholeFile = isImageRelPath(relPath) || dev.ddgrcf.docklet.ui.documentType(relPath) != null
+    fun openFile(request: DownloadRequest) {
+        val current = _fileViewer.value
+        if (current.loading && current.relPath == request.path) return
         fileViewerJob?.cancel()
-        _fileViewer.value = WorkspaceFileViewerUi(
-            visible = true,
-            relPath = relPath,
-            loading = true,
-            openedFromLink = openedFromLink,
-        )
+        val initial = WorkspaceFileViewerUi(visible = true, relPath = request.path)
+        if (isApkMedia(request.mime, request.name)) {
+            _fileViewer.value = initial.copy(isBinary = true)
+            return
+        }
+        _fileViewer.value = initial.copy(loading = true)
         fileViewerJob = scope.launch {
             try {
-                var offset = 0L
-                var chunks = ByteArray(0)
-                var last: ReadFileResponse? = null
-                while (true) {
-                    val resp = repo.readFile(
-                        bridgeId = bid,
-                        sid = s,
-                        relPath = relPath,
-                        offset = offset,
-                        limit = if (pullWholeFile) IMAGE_PREVIEW_CHUNK_BYTES else 0,
-                        cwd = cwd,
-                    )
-                    last = resp
-                    val chunk = resp.data_.toByteArray()
-                    chunks = if (chunks.isEmpty()) chunk else chunks + chunk
-                    val done = !pullWholeFile ||
-                        resp.eof ||
-                        resp.next_offset <= offset ||
-                        chunks.size >= MAX_PREVIEW_BYTES
-                    if (done) break
-                    offset = resp.next_offset
+                val result = copies.preview(request) { bytes, total ->
+                    _fileViewer.update { state ->
+                        if (state.loading && state.relPath == request.path) state.copy(received = bytes, totalSize = total)
+                        else state
+                    }
                 }
-                val resp = last
-                _fileViewer.value = WorkspaceFileViewerUi(
-                    visible = true,
-                    relPath = resp.rel_path.ifBlank { relPath },
-                    totalSize = resp.total_size,
-                    data = chunks,
-                    nextOffset = resp.next_offset,
-                    eof = resp.eof,
-                    isBinary = resp.is_binary,
-                    truncated = resp.truncated,
-                    loading = false,
-                    openedFromLink = openedFromLink,
-                )
-            } catch (c: kotlinx.coroutines.CancellationException) {
+                _fileViewer.value = when (result) {
+                    is WorkspaceContent.Local -> initial.copy(localPath = result.file.path)
+                    is WorkspaceContent.Page -> with(result.first) {
+                        initial.copy(data = data_.toByteArray(), revision = revision, totalSize = total_size,
+                            nextOffset = next_offset, eof = eof, truncated = truncated)
+                    }
+                }
+            } catch (c: CancellationException) {
                 throw c
-            } catch (t: Throwable) {
-                _fileViewer.update {
-                    it.copy(loading = false, loadingMore = false, error = t.message ?: tr(R.string.docklet_failed_to_read_file))
-                }
+            } catch (e: Exception) {
+                ensureActive()
+                _fileViewer.value = initial.copy(error = e.message ?: tr(R.string.docklet_failed_to_read_file))
             }
         }
     }
@@ -248,8 +227,13 @@ internal class WorkspaceBrowser(
         _fileViewer.update { it.copy(loadingMore = true, error = null) }
         fileViewerJob = scope.launch {
             try {
-                val resp = repo.readFile(bid, s, cur.relPath, cur.nextOffset, 0, fileBrowseCwd())
+                val resp = repo.readFile(bid, s, cur.relPath, cur.nextOffset, 0, fileBrowseCwd(), cur.revision)
+                check(resp.revision == cur.revision && !resp.not_modified) { tr(R.string.docklet_file_changed_download_it_again) }
                 val chunk = resp.data_.toByteArray()
+                check(chunk.isNotEmpty() && resp.next_offset == cur.nextOffset + chunk.size &&
+                    resp.next_offset <= MAX_PREVIEW_BYTES && resp.total_size == cur.totalSize) {
+                    tr(R.string.docklet_incomplete_file_chunks)
+                }
                 _fileViewer.update {
                     it.copy(
                         data = if (it.data.isEmpty()) chunk else it.data + chunk,

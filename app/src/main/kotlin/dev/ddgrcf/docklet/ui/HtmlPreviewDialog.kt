@@ -2,12 +2,18 @@ package dev.ddgrcf.docklet.ui
 
 import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.i18n.tr
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -120,11 +127,19 @@ internal fun HtmlPreviewDialog(
     liveContent: (@Composable () -> Unit)? = null,
 ) {
     val extras = DockletThemeExtras.colors
+    val view = LocalView.current
     val svgMode = remember(lang, code) { isSvgBlock(lang, code) }
     val dark = extras.isDark
     val structured = lang in setOf("md", "json", "csv", "tsv")
     var source by remember { mutableStateOf(initialSource) }
     var reloadGen by remember { mutableIntStateOf(0) }
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1500)
+            copied = false
+        }
+    }
     val document by produceState("", code, svgMode, dark, structured) {
         if (!structured && liveContent == null) value = withContext(Dispatchers.Default) {
             offlineDocument(buildSandboxedHtmlDocument(code, svgMode, dark))
@@ -164,10 +179,15 @@ internal fun HtmlPreviewDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        IconButton(onClick = onDismiss) {
+                        val iconTint = MaterialTheme.colorScheme.onSurfaceVariant
+                        IconButton(onClick = {
+                            DockletHaptics.tick(view)
+                            onDismiss()
+                        }) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = tr(R.string.docklet_close_preview),
+                                tint = iconTint,
                             )
                         }
                         Text(
@@ -176,22 +196,34 @@ internal fun HtmlPreviewDialog(
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                             modifier = Modifier.weight(1f),
                         )
-                        TextButton(onClick = { source = !source }) {
+                        TextButton(onClick = {
+                            DockletHaptics.tick(view)
+                            source = !source
+                        }) {
                             Text(if (source) tr(R.string.docklet_preview) else tr(R.string.docklet_source))
                         }
-                        IconButton(onClick = onCopy) {
+                        IconButton(onClick = {
+                            DockletHaptics.tick(view)
+                            onCopy()
+                            copied = true
+                        }) {
                             Icon(
-                                imageVector = ActionIcons.Copy,
+                                imageVector = if (copied) Icons.Rounded.Check else ActionIcons.Copy,
                                 contentDescription = tr(R.string.docklet_copy_source),
-                                modifier = Modifier.size(20.dp),
+                                tint = if (copied) MaterialTheme.colorScheme.primary else iconTint,
+                                modifier = Modifier.size(19.dp),
                             )
                         }
                         if (downloadAction != null) {
                             downloadAction()
-                        } else if (!source && !structured) IconButton(onClick = { reloadGen++ }) {
+                        } else if (!source && !structured) IconButton(onClick = {
+                            DockletHaptics.tick(view)
+                            reloadGen++
+                        }) {
                             Icon(
                                 imageVector = ActionIcons.Refresh,
                                 contentDescription = tr(R.string.docklet_refresh_preview),
+                                tint = iconTint,
                                 modifier = Modifier.size(20.dp),
                             )
                         }
@@ -243,11 +275,22 @@ internal fun DocumentSource(code: String) {
             }
         }
     }
+    val hScroll = rememberScrollState()
     SelectionContainer {
-        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp).testTag("document_source")) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .horizontalScroll(hScroll)
+                .testTag("document_source"),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        ) {
             items(lines.size) { index ->
-                Text(lines[index], fontFamily = FontFamily.Monospace,
-                    style = MaterialTheme.typography.bodySmall, color = extras.codeText)
+                Text(
+                    text = lines[index],
+                    fontFamily = FontFamily.Monospace,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = extras.codeText,
+                )
             }
         }
     }

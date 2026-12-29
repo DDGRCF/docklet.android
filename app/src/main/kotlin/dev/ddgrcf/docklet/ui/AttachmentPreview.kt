@@ -8,16 +8,24 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import dev.ddgrcf.docklet.data.UiPart
@@ -27,30 +35,6 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import kotlinx.coroutines.*
-
-internal enum class PreviewKind { DOCUMENT, TEXT, PDF, IMAGE, VIDEO, AUDIO, INSTALL, EXTERNAL }
-
-private val textExtensions = setOf(
-    "txt", "log", "xml", "yaml", "yml", "toml", "ini", "conf", "properties", "env", "jsonl",
-    "kt", "kts", "java", "go", "py", "ts", "tsx", "js", "jsx", "mjs", "cjs", "lua",
-    "rs", "sh", "zsh", "bash", "c", "h", "cpp", "hpp", "cc", "css", "scss", "sql",
-    "vue", "svelte", "proto", "gradle", "swift", "rb", "php", "diff", "patch", "dart",
-)
-
-internal fun previewKind(name: String, mime: String): PreviewKind {
-    val type = inferMediaMime(name, mime.substringBefore(';').trim().lowercase())
-    val ext = name.substringAfterLast('.', "").lowercase()
-    return when {
-        isApkMedia(type, name) -> PreviewKind.INSTALL
-        documentType(name, type) != null -> PreviewKind.DOCUMENT
-        ext == "pdf" || type == "application/pdf" -> PreviewKind.PDF
-        ext in textExtensions || type.startsWith("text/") || type == "application/xml" -> PreviewKind.TEXT
-        type.startsWith("image/") -> PreviewKind.IMAGE
-        type.startsWith("video/") -> PreviewKind.VIDEO
-        type.startsWith("audio/") -> PreviewKind.AUDIO
-        else -> PreviewKind.EXTERNAL
-    }
-}
 
 // Content providers may not know the length. Never rely on available() or allocate from metadata.
 internal fun readPreviewBytes(input: InputStream, limit: Int = MAX_PREVIEW_BYTES): ByteArray? {
@@ -65,8 +49,8 @@ internal fun readPreviewBytes(input: InputStream, limit: Int = MAX_PREVIEW_BYTES
     return bytes.toByteArray().takeIf { it.isNotEmpty() && 0.toByte() !in it }
 }
 
-internal data class AttachmentSource(val uri: Uri, val name: String, val mime: String) {
-    val type = inferMediaMime(name, mime.substringBefore(';').trim().lowercase())
+internal data class AttachmentSource(val uri: Uri, val name: String, val mime: String, val localFile: File? = null) {
+    val type = inferMediaMime(name, mime)
     val kind = previewKind(name, type)
     val language = documentType(name, type)
 
@@ -89,7 +73,7 @@ internal data class AttachmentSource(val uri: Uri, val name: String, val mime: S
 internal fun localAttachment(context: Context, file: File, name: String, mime: String): AttachmentSource? =
     runCatching {
         val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
-        AttachmentSource(uri, name.ifBlank { file.name }, mime)
+        AttachmentSource(uri, name.ifBlank { file.name }, mime, file)
     }.getOrNull()
 
 @Composable
@@ -102,8 +86,7 @@ internal fun MediaFileMenu(media: UiPart.Media, path: String?) {
 }
 
 @Composable
-internal fun AttachmentMenu(source: AttachmentSource) {
-    var show by remember(source) { mutableStateOf(false) }
+private fun rememberSaveAs(source: AttachmentSource): () -> Unit {
     val context = LocalContext.current
     val notify = rememberSessionNotice()
     val scope = rememberCoroutineScope()
@@ -116,7 +99,8 @@ internal fun AttachmentMenu(source: AttachmentSource) {
                 runCatching {
                     checkNotNull(context.contentResolver.openInputStream(source.uri)).use { input ->
                         checkNotNull(context.contentResolver.openOutputStream(dest)).use { output ->
-                            input.copyTo(output) > 0
+                            input.copyTo(output)
+                            true
                         }
                     }
                 }.getOrDefault(false)
@@ -124,6 +108,18 @@ internal fun AttachmentMenu(source: AttachmentSource) {
             notify(if (success) tr(R.string.docklet_saved) else tr(R.string.docklet_could_not_save_check_the_file))
         }
     }
+    return {
+        runCatching { create.launch(safeDisplayName(source.name)) }
+            .onFailure { notify(tr(R.string.docklet_could_not_select_a_save_location)) }
+    }
+}
+
+@Composable
+internal fun AttachmentMenu(source: AttachmentSource) {
+    var show by remember(source) { mutableStateOf(false) }
+    val context = LocalContext.current
+    val notify = rememberSessionNotice()
+    val save = rememberSaveAs(source)
     Box {
         IconButton({ show = true }) { Icon(Icons.Rounded.MoreVert, tr(R.string.docklet_more_file_actions)) }
         DropdownMenu(
@@ -132,12 +128,80 @@ internal fun AttachmentMenu(source: AttachmentSource) {
         ) {
             DropdownMenuItem(text = { Text(tr(R.string.docklet_save_as)) }, onClick = {
                 show = false
-                runCatching { create.launch(safeDisplayName(source.name)) }.onFailure { notify(tr(R.string.docklet_could_not_select_a_save_location)) }
+                save()
             })
             DropdownMenuItem(text = { Text(tr(R.string.docklet_share)) }, onClick = { show = false; source.share(context)?.let(notify) })
             DropdownMenuItem(text = { Text(tr(R.string.docklet_open_with)) }, onClick = { show = false; source.external(context)?.let(notify) })
         }
     }
+}
+
+/** 系统选择器没有可靠的“无处理程序”回调。用户取消或没有适用应用时仍能另存或分享。 */
+@Composable
+internal fun FileHandoff(source: AttachmentSource, dismiss: () -> Unit, launchChooser: Boolean = false) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val notify = rememberSessionNotice()
+    val save = rememberSaveAs(source)
+    var offered by androidx.compose.runtime.saveable.rememberSaveable(source.uri) { mutableStateOf(false) }
+    val open = { source.external(context)?.let(notify) }
+    if (launchChooser && !offered) LaunchedEffect(source) {
+        offered = true
+        open()
+    }
+    AlertDialog(
+        containerColor = MaterialTheme.colorScheme.surface,
+        onDismissRequest = dismiss,
+        title = {
+            Text(
+                text = source.name,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                val actions = listOf(
+                    Triple(Icons.AutoMirrored.Rounded.OpenInNew, tr(R.string.docklet_open_with)) { open() },
+                    Triple(Icons.Rounded.Download, tr(R.string.docklet_save_as)) { save() },
+                    Triple(Icons.Rounded.Share, tr(R.string.docklet_share)) { source.share(context)?.let(notify); Unit },
+                )
+                actions.forEach { (icon, label, action) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                DockletHaptics.tick(view)
+                                action()
+                            }
+                            .defaultMinSize(minHeight = 44.dp)
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                DockletHaptics.tick(view)
+                dismiss()
+            }) { Text(tr(R.string.docklet_close)) }
+        },
+    )
 }
 
 @Composable
@@ -149,7 +213,9 @@ internal fun AttachmentPreview(source: AttachmentSource, dismiss: () -> Unit) = 
     }
     val actions: @Composable () -> Unit = { AttachmentMenu(source) }
     when (source.kind) {
-        PreviewKind.INSTALL, PreviewKind.EXTERNAL -> LaunchedEffect(source) {
+        PreviewKind.EXTERNAL -> FileHandoff(source, dismiss, launchChooser = true)
+        PreviewKind.ZIP, PreviewKind.SQLITE -> DataFilePreview(source, dismiss)
+        PreviewKind.INSTALL -> LaunchedEffect(source) {
             source.external(context)?.let(notify)
             dismiss()
         }
@@ -165,6 +231,7 @@ internal fun AttachmentPreview(source: AttachmentSource, dismiss: () -> Unit) = 
         )
         PreviewKind.TEXT, PreviewKind.DOCUMENT -> {
             val clipboard = LocalClipboardManager.current
+            var unavailable by remember { mutableStateOf(false) }
             var bytes by remember { mutableStateOf<ByteArray?>(null) }
             var text by remember { mutableStateOf<String?>(null) }
             LaunchedEffect(source) {
@@ -173,8 +240,7 @@ internal fun AttachmentPreview(source: AttachmentSource, dismiss: () -> Unit) = 
                 }
                 if (data == null) {
                     notify(tr(R.string.docklet_empty_binary_or_larger_than_2))
-                    source.external(context)?.let(notify)
-                    dismiss()
+                    unavailable = true
                 } else if (source.kind == PreviewKind.DOCUMENT) {
                     text = withContext(Dispatchers.Default) { data.decodeToString() }
                 } else bytes = data
@@ -182,6 +248,7 @@ internal fun AttachmentPreview(source: AttachmentSource, dismiss: () -> Unit) = 
             val code = text
             val data = bytes
             when {
+                unavailable -> FileHandoff(source, dismiss)
                 code != null && source.language != null -> HtmlPreviewDialog(
                     lang = source.language, code = code,
                     onCopy = { clipboard.setText(AnnotatedString(code)); notify(tr(R.string.docklet_source_copied)) },

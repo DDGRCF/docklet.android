@@ -1180,6 +1180,9 @@ message ReadFileRequest {
   uint64 offset = 4;
   // Bytes to read. 0 means the bridge default chunk.
   uint32 limit = 5;
+  // At offset 0, reuse a complete copy of this revision. At later offsets,
+  // require the same revision as the first chunk.
+  string if_revision = 6;
 }
 
 message ReadFileResponse {
@@ -1194,6 +1197,10 @@ message ReadFileResponse {
   // True when the file is larger than the bridge's read cap; data then stops
   // at the cap and eof stays false.
   bool truncated = 7;
+  // Opaque file metadata version, not a content digest.
+  string revision = 8;
+  // Only for a matching first request. No file data is sent.
+  bool not_modified = 9;
 }
 
 // --- Out-of-band /btw side questions & session compaction -----------------

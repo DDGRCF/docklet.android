@@ -585,21 +585,15 @@ data class WorkspaceFileViewerUi(
     val loading: Boolean = false,
     val loadingMore: Boolean = false,
     val error: String? = null,
-    /** True when the viewer was opened by tapping a `file://` link in chat prose. */
-    val openedFromLink: Boolean = false,
+    val localPath: String = "",
+    val revision: String = "",
+    val received: Long = 0,
 )
 
-internal const val IMAGE_PREVIEW_CHUNK_BYTES = 1024 * 1024
 internal const val MAX_PREVIEW_BYTES = 2 * 1024 * 1024
 /** Sentinel `limit` that asks the bridge for a full-file download instead of a preview. */
 internal const val DOWNLOAD_FILE_LIMIT = 1 shl 30
 internal const val MAX_DOWNLOAD_BYTES = 512L * 1024 * 1024
-
-private val imagePreviewExtensions = setOf("png", "jpg", "jpeg", "webp", "gif")
-
-/** Images are decoded from the whole file, so they are pulled in full instead of paged. */
-fun isImageRelPath(relPath: String): Boolean =
-    relPath.substringAfterLast('.', "").lowercase() in imagePreviewExtensions
 
 enum class SlashCommandSourceUi(private val tagId: Int) {
     BUILTIN(R.string.docklet_built_in),

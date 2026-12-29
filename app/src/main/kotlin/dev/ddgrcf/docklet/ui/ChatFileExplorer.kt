@@ -100,6 +100,7 @@ private val VIDEO_EXTS = setOf("mp4", "mov", "webm", "mkv", "avi", "3gp")
 private val AUDIO_EXTS = setOf("mp3", "m4a", "wav", "ogg", "opus", "aac", "flac")
 
 fun inferMediaKind(mimeType: String, filename: String): MediaKind {
+    if (requiresExternalViewer(filename, mimeType)) return MediaKind.FILE
     val m = mimeType.lowercase(Locale.ROOT)
     val ext = filename.substringAfterLast('.', "").lowercase(Locale.ROOT)
     return when {
@@ -107,45 +108,6 @@ fun inferMediaKind(mimeType: String, filename: String): MediaKind {
         m.startsWith("video/") || ext in VIDEO_EXTS -> MediaKind.VIDEO
         m.startsWith("audio/") || ext in AUDIO_EXTS -> MediaKind.AUDIO
         else -> MediaKind.FILE
-    }
-}
-
-fun inferMimeTypeFromName(filename: String, fallback: String = "application/octet-stream"): String {
-    return when (filename.substringAfterLast('.', "").lowercase(Locale.ROOT)) {
-        "png" -> "image/png"
-        "jpg", "jpeg" -> "image/jpeg"
-        "webp" -> "image/webp"
-        "gif" -> "image/gif"
-        "mp4" -> "video/mp4"
-        "mov" -> "video/quicktime"
-        "webm" -> "video/webm"
-        "mkv" -> "video/x-matroska"
-        "mp3" -> "audio/mpeg"
-        "m4a" -> "audio/mp4"
-        "wav" -> "audio/wav"
-        "ogg" -> "audio/ogg"
-        "opus" -> "audio/opus"
-        "aac" -> "audio/aac"
-        "flac" -> "audio/flac"
-        "pdf" -> "application/pdf"
-        "txt", "log", "py", "go", "kt", "ts", "js", "lua", "sh", "rs", "c", "cpp", "java" -> "text/plain"
-        "md" -> "text/markdown"
-        "json" -> "application/json"
-        "yaml", "yml" -> "text/yaml"
-        "csv" -> "text/csv"
-        "xml" -> "application/xml"
-        "html", "htm" -> "text/html"
-        "zip" -> "application/zip"
-        "tar" -> "application/x-tar"
-        "gz" -> "application/gzip"
-        "7z" -> "application/x-7z-compressed"
-        "doc" -> "application/msword"
-        "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-        "xls" -> "application/vnd.ms-excel"
-        "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        "ppt" -> "application/vnd.ms-powerpoint"
-        "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-        else -> fallback
     }
 }
 

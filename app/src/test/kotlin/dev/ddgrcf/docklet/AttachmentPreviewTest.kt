@@ -24,6 +24,34 @@ class AttachmentPreviewTest {
         assertEquals(PreviewKind.INSTALL, previewKind("build.apk", "text/html"))
     }
 
+    @Test fun desktopDocumentsUseExactExternalTypesAndLocalFormatsStayInApp() {
+        for ((file, type) in mapOf(
+            "report.docx" to "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "cost.xlsx" to "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "deck.pptx" to "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            "old.doc" to "application/msword", "old.xls" to "application/vnd.ms-excel",
+            "old.ppt" to "application/vnd.ms-powerpoint",
+        )) {
+            assertEquals(type, inferMediaMime(file, "application/octet-stream"))
+            assertEquals(PreviewKind.EXTERNAL, previewKind(file, type))
+            assertEquals(PreviewKind.EXTERNAL, previewKind(file, "application/zip"))
+        }
+        assertEquals(PreviewKind.ZIP, previewKind("file.ZIP", ""))
+        assertEquals(PreviewKind.SQLITE, previewKind("data.db", ""))
+        assertEquals(PreviewKind.SQLITE, previewKind("data", "application/vnd.sqlite3"))
+        assertEquals(PreviewKind.TEXT, previewKind("Makefile", ""))
+        assertEquals(PreviewKind.EXTERNAL, previewKind("unknown.bin", ""))
+        assertEquals(PreviewKind.EXTERNAL, previewKind("drawing.psd", "image/vnd.adobe.photoshop"))
+    }
+
+    @Test fun professionalImageMimeDoesNotBypassTheFileChooser() {
+        val media = dev.ddgrcf.docklet.data.UiPart.Media("file", "image", "image/vnd.adobe.photoshop", "sample.psd")
+        assertEquals("file", media.cardKind)
+        assertEquals("FILE", inferMediaKind(media.mimeType, media.name).name)
+        assertEquals(PreviewKind.EXTERNAL, previewKind("drawing", "image/vnd.dwg"))
+        assertEquals("image", media.copy(name = "photo.jpg", mimeType = "image/jpeg").cardKind)
+    }
+
     @Test fun boundedInputRejectsBinaryAndOversizedFiles() {
         assertArrayEquals("abc".toByteArray(), readPreviewBytes("abc".byteInputStream(), 3))
         assertNull(readPreviewBytes("abcd".byteInputStream(), 3))

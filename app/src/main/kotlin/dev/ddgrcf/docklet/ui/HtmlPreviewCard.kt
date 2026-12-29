@@ -7,10 +7,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Fullscreen
@@ -20,12 +22,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -36,6 +41,7 @@ import dev.ddgrcf.docklet.i18n.tr
 import dev.ddgrcf.docklet.ui.theme.DockletThemeExtras
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -97,10 +103,20 @@ internal fun HtmlPreviewCard(session: HtmlSession, block: MdBlock.Code, copy: ()
     val start = { session.open(id, code) }
     val limit = htmlViewportLimit(LocalConfiguration.current.screenHeightDp.dp)
     val density = LocalDensity.current
+    val view = LocalView.current
+    val extras = DockletThemeExtras.colors
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1500)
+            copied = false
+        }
+    }
     Surface(
         modifier = Modifier.fillMaxWidth().testTag("html_card"),
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(0.5.dp, extras.hairline),
     ) {
         Column {
             BoxWithConstraints(
@@ -134,22 +150,54 @@ internal fun HtmlPreviewCard(session: HtmlSession, block: MdBlock.Code, copy: ()
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().height(HtmlToolbarHeight), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(HtmlToolbarHeight)
+                    .drawBehind {
+                        val stroke = 0.5.dp.toPx()
+                        drawLine(extras.hairline, Offset(0f, stroke / 2f), Offset(size.width, stroke / 2f), stroke)
+                    }
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val iconTint = MaterialTheme.colorScheme.onSurfaceVariant
                 TextButton(
-                    onClick = { if (page == null) start() else session.close() },
+                    onClick = {
+                        DockletHaptics.tick(view)
+                        if (page == null) start() else session.close()
+                    },
                     enabled = ready, modifier = Modifier.testTag("html_interact"),
                 ) {
                     Text(tr(if (page == null) R.string.chat_html_interact else R.string.chat_html_stop), maxLines = 1)
                 }
                 Spacer(Modifier.weight(1f))
-                IconButton({ source = true; dialog = true }, enabled = ready) {
-                    Icon(Icons.Rounded.Code, tr(R.string.docklet_source))
+                IconButton({
+                    DockletHaptics.tick(view)
+                    source = true
+                    dialog = true
+                }, enabled = ready) {
+                    Icon(Icons.Rounded.Code, tr(R.string.docklet_source), tint = iconTint)
                 }
-                IconButton(copy, enabled = code.isNotBlank()) {
-                    Icon(ActionIcons.Copy, tr(R.string.docklet_copy_source), Modifier.size(20.dp))
+                IconButton({
+                    DockletHaptics.tick(view)
+                    copy()
+                    copied = true
+                }, enabled = code.isNotBlank()) {
+                    Icon(
+                        imageVector = if (copied) Icons.Rounded.Check else ActionIcons.Copy,
+                        contentDescription = tr(R.string.docklet_copy_source),
+                        tint = if (copied) MaterialTheme.colorScheme.primary else iconTint,
+                        modifier = Modifier.size(19.dp),
+                    )
                 }
-                IconButton({ start(); source = false; dialog = true }, enabled = ready) {
-                    Icon(Icons.Rounded.Fullscreen, tr(R.string.docklet_full_screen_preview))
+                IconButton({
+                    DockletHaptics.tick(view)
+                    start()
+                    source = false
+                    dialog = true
+                }, enabled = ready) {
+                    Icon(Icons.Rounded.Fullscreen, tr(R.string.docklet_full_screen_preview), tint = iconTint)
                 }
             }
         }

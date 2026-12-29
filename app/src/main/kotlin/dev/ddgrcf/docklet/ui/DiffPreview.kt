@@ -27,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material3.Icon
@@ -36,11 +37,17 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.delay
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -417,8 +424,16 @@ fun FullscreenDiffDialog(
     onDismiss: () -> Unit,
 ) {
     val extras = DockletThemeExtras.colors
+    val view = LocalView.current
     val hasLineNums = remember(lines) { lines.any { it.oldLine != null || it.newLine != null } }
     val sharedHScroll = rememberScrollState()
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1500)
+            copied = false
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -443,14 +458,18 @@ fun FullscreenDiffDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    val iconTint = extras.codeText.copy(alpha = 0.78f)
                     IconButton(
-                        onClick = onDismiss,
+                        onClick = {
+                            DockletHaptics.tick(view)
+                            onDismiss()
+                        },
                         modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = tr(R.string.docklet_close_full_screen_diff),
-                            tint = extras.codeText,
+                            tint = iconTint,
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
@@ -472,13 +491,18 @@ fun FullscreenDiffDialog(
                         }
                     }
                     IconButton(
-                        onClick = onCopyDiff,
+                        onClick = {
+                            DockletHaptics.tick(view)
+                            onCopyDiff()
+                            copied = true
+                        },
                         modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                     ) {
                         Icon(
-                            imageVector = ActionIcons.Copy,
+                            imageVector = if (copied) Icons.Rounded.Check else ActionIcons.Copy,
                             contentDescription = tr(R.string.docklet_copy_diff),
-                            tint = extras.codeText,
+                            tint = if (copied) MaterialTheme.colorScheme.primary else iconTint,
+                            modifier = Modifier.size(19.dp),
                         )
                     }
                 }
