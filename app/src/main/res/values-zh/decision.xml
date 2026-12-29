@@ -8,7 +8,7 @@
     <string name="decision_switch">根据对话做动作</string>
     <string name="decision_privacy">在本机根据单聊和群聊选择动作，不上传或另存对话。</string>
     <string name="decision_model">模型管理</string>
-    <string name="decision_name">Docklet D1 Social</string>
+    <string name="decision_name">Docklet D3 Lite Social</string>
     <string name="decision_details">LiteRT-LM · 24 种反应 · 最多 8 条消息\n首次加载需要额外缓存空间</string>
     <string name="decision_source">LiteRT-LM · %1$s</string>
     <string name="decision_download">后台下载</string>
@@ -31,10 +31,10 @@
     <string name="decision_delete_title">删除本地模型文件？</string>
     <string name="decision_delete_note">会停用伙伴模型并清除已下载的文件，聊天记录不受影响。</string>
     <string name="decision_manage">管理详情</string>
-    <string name="decision_install">下载 Docklet D1 Social</string>
+    <string name="decision_install">下载 Docklet D3 Lite Social</string>
     <string name="decision_official">官方源</string>
     <string name="decision_address">模型下载地址</string>
-    <string name="decision_url_note">仅支持 HTTPS 直链。请为引擎缓存预留额外空间，校验通过后会清理旧模型。</string>
+    <string name="decision_url_note">仅支持 D3 Lite Social 模型的 HTTPS 直链。请为引擎缓存预留额外空间。</string>
     <string name="decision_start">开始下载</string>
     <string name="decision_general">通用</string>
     <string name="decision_runtime">运行状态</string>

@@ -1,13 +1,13 @@
 # 伙伴本地模型
 
-[Docklet D1 Social](https://huggingface.co/DDGRCF/Docklet-D1-Social-LiteRT-LM) 在手机上为单聊和群聊伙伴选择动作。模型文件为混合精度 INT4 的 `social.litertlm`，约 1.41 GB，需手动下载并启用。关闭模型后仍可通过手势和工作事件触发动作。头像绘制由独立的 [Rust 引擎](../../avatar/README.md) 负责。
+[Docklet D3 Lite Social](https://huggingface.co/DDGRCF/Docklet-D3-Lite-Social-LiteRT-LM) 在手机上为单聊和群聊伙伴选择动作。模型文件为第 4,261 步合并的混合精度 INT4 单文件 `d3.litertlm`，约 656 MiB，需手动下载并启用。关闭模型后仍可通过手势和工作事件触发动作。头像绘制由独立的 [Rust 引擎](../../avatar/README.md) 负责。
 
 ## 安装与测速
 
 在「设置 → 外观 → 伙伴本地模型」操作。
 
 1. 正式包需下载或导入与主包同版本、同签名的 `docklet-engine.apk`，按系统提示安装并重开应用。调试包已内置引擎。引擎缺失时仍可安装模型。
-2. 「后台下载」支持 Hugging Face、HF-Mirror 和自定义 HTTPS 直链，WorkManager 支持取消与续传。已有文件可选「本地导入」。应用按 [DecisionRelease.kt](../app/src/main/kotlin/dev/ddgrcf/docklet/decision/DecisionRelease.kt) 核对文件大小和 SHA-256，校验通过后原子安装。首次加载还需额外的缓存空间。
+2. 「后台下载」支持 Hugging Face、HF-Mirror 和自定义 HTTPS 直链，WorkManager 支持取消与续传。已有文件可选「本地导入」。应用按 [DecisionRelease.kt](../app/src/main/kotlin/dev/ddgrcf/docklet/decision/DecisionRelease.kt) 核对文件大小和 SHA-256，校验通过后原子安装。首次初始化模型管理时会移除应用内旧版本权重、启用标记、旧断点和引擎缓存。需要重新下载并启用。首次加载还需额外的缓存空间。
 3. 「本机测速」使用合成消息，统计题面生成和推理耗时，初始化单独计时。打开「根据对话做动作」，为会话设置像素伙伴。「管理详情」可释放内存或删除模型。
 
 ## 输入范围
@@ -19,16 +19,16 @@
 
 ## 从输入到动作
 
-`DecisionModel.evaluate` 接收单个成员的 `DecisionInput`。题面 JSON 包含 `scene`、`self`、`peers` 和 `turns`。每题预算 1,024 token，按转义后的 UTF-8 字节数预留空间。超长时先移除旧消息，最后一条仍超长时按 Unicode 码点保留尾部。
+`DecisionModel.evaluate` 接收单个成员的 `DecisionInput`。按 D3 训练格式将场景、自身、同伴和可见消息编码为紧凑文本。两题共用 448 token 的窗口，按单文件内的 BPE 合并表计算可用上下文，给成员和消息共留 79 token。超长时先移除旧消息，最后一条仍超长时按 Unicode 码点保留尾部。
 
 第一题从 24 个意图中选择，选中 `quiet` 即结束。其余意图各对应一个动作。第二题选无目标，或从 `user`、`self`、`peer1`、`peer2` 中选目标并指定 0.35、0.60 或 1.00 的幅度。按本次 `peers` 顺序定位成员，无效目标取消播放。幅度控制视线偏移和循环片段时长，各形象按身体结构适配动作。
 
 ## 资源与复验
 
-所有伙伴共用 LiteRT-LM 引擎。后台串行加载、推理和卸载，每题新建独立 Session。推理后端选「自动」时先用 GPU，失败后释放并用 CPU 重试同一请求，后续沿用 CPU。重新选择「自动」可再试 GPU。手选后端仅使用指定设备。此设置与头像渲染后端独立。
+所有伙伴共用 LiteRT-LM 0.21.0 引擎，显式使用 FLOAT32 激活，CPU 使用 6 个线程。后台串行加载、推理和卸载，每题新建独立 Session。推理后端选「自动」时先用 GPU，失败后释放并用 CPU 重试同一请求，后续沿用 CPU。重新选择「自动」可再试 GPU。手选后端仅使用指定设备。此设置与头像渲染后端独立。
 
 空闲默认 2 分钟释放，可选立即、1、2 或 5 分钟。立即释放时跳过预热。默认在系统省电模式或未充电且电量低于 20% 时暂停预热与自动推理，保留手动测速。转入后台或收到内存压力通知时撤销排队任务，等正在执行的原生调用返回后释放引擎。
 
-V2419A 使用 LiteRT-LM 0.21.0 回放 18 道合成题，单题中位数为 GPU 5.73 秒、CPU 5.03 秒。6 组非静默双题合计耗时中位数分别为 12.34 和 10.00 秒，均不含加载。设备、缓存和负载会影响结果。
+最终量化文件在桌面 GPU 复测合成题，日常意图命中 101/105，困难场景命中 65/72，多伙伴意图命中 178/212，两题全对 146/212。第 300 步同结构样包在 V2419A 的 GPU 和 CPU 上分别用时 4.25 秒和 8.70 秒，为预热后 12 组强制双题的中位数。最终权重尚未在该设备复测。
 
-更新模型时同步固定文件版本、大小和摘要，按 [训练说明](../../training/README.md) 回放合成留出集。用 `DecisionPromptTest` 核对题面摘要和标签顺序，用 `DecisionSettingsTest` 核对下载来源、地址和取消行为。
+更新模型时同步固定文件版本、大小、摘要和单文件内分词器的位置及长度，按 [训练说明](../../training/README.md) 回放合成留出集。用 `DecisionPromptTest` 核对题面摘要和标签顺序，用 `DecisionSettingsTest` 核对下载来源、地址和取消行为。

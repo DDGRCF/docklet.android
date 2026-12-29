@@ -15,12 +15,25 @@ import java.io.File
 import java.security.MessageDigest
 
 /** 唯一可安装的权重由发布版本指定。旧文件只能被清理，不能作为输入打开。 */
-internal class DecisionFiles(directory: File, val release: DecisionRelease) {
+internal class DecisionFiles(private val directory: File, val release: DecisionRelease) {
     val model = File(directory, release.filename)
     val partial = File(directory, "${release.filename}.part")
     val importing = File(directory, "${release.filename}.import")
     val enabled = File(directory, "${release.filename}.enabled")
+    val probe = File(directory, "${release.sha256}.probe")
     val installed get() = model.length() == release.bytes
+
+    fun managedFiles() = directory.listFiles().orEmpty().filter {
+        it.isFile && (it.name == "enabled" ||
+            it.extension in listOf("graph", "litertlm", "gguf", "part", "import", "enabled", "probe"))
+    }
+
+    fun discardOtherVersions(cache: File) {
+        val stale = managedFiles() - setOf(model, partial, importing, enabled, probe)
+        if (stale.isEmpty()) return
+        if (cache.exists()) cache.deleteRecursively()
+        stale.forEach { it.delete() }
+    }
 
     suspend fun verify(file: File): Boolean {
         if (file.length() != release.bytes) return false
@@ -115,10 +128,8 @@ internal class DecisionModel private constructor(private val app: Context) {
     internal val files by lazy { DecisionFiles(directory, decisionRelease) }
     private val prefs by lazy { app.getSharedPreferences("decision", Context.MODE_PRIVATE) }
     private val cache by lazy { File(app.cacheDir, "decision") }
-    private val gpuProbe by lazy { File(directory, "${decisionRelease.sha256}.probe") }
-    private val prompt by lazy {
-        DecisionPrompt(app.assets.open("decision/questions.json").bufferedReader().use { it.readText() })
-    }
+    private val gpuProbe get() = files.probe
+    private var prompt: DecisionPrompt? = null
     private var engine: Engine? = null
     private var verified = false
     private var idle: Job? = null
@@ -135,14 +146,11 @@ internal class DecisionModel private constructor(private val app: Context) {
 
     init { scope.launch { refresh() } }
 
-    private fun managedFiles() = directory.listFiles().orEmpty().filter {
-        it.isFile && (it.name == "enabled" || it.extension in listOf("graph", "litertlm", "gguf", "part", "import", "enabled"))
-    }
-
     suspend fun refresh() = mutex.withLock {
         val current = files
         val installed = current.installed
         if (!state.value.ready) {
+            current.discardOtherVersions(cache)
             val key = prefs.getString("backend", null)
             val selected = DecisionBackend.entries.firstOrNull { it.name == key } ?: DecisionBackend.AUTO
             // GPU 驱动若在初始化期间终止进程，下次启动避免重复崩溃。
@@ -156,10 +164,10 @@ internal class DecisionModel private constructor(private val app: Context) {
         val enabled = engineAvailable && installed && current.enabled.exists()
         val paused = power.watch(enabled && state.value.pauseLowBattery)
         mutable.update { it.copy(ready = true, installed = installed, enabled = enabled, powerPaused = paused,
-            partial = current.partial.length(), hasFiles = managedFiles().isNotEmpty()) }
+            partial = current.partial.length(), hasFiles = current.managedFiles().isNotEmpty()) }
     }
 
-    /** 新版校验成功后才清理旧权重和下载断点，不沿用旧模型的启用标记。 */
+    /** 只安装通过大小与摘要校验的当前版本，随后清理下载与导入临时文件。 */
     internal suspend fun install(source: File): Boolean = mutex.withLock {
         val current = files
         check(source == current.partial || source == current.importing)
@@ -167,7 +175,7 @@ internal class DecisionModel private constructor(private val app: Context) {
         currentCoroutineContext().ensureActive()
         check(source.renameTo(current.model))
         verified = true
-        managedFiles().filter { it != current.model && it != current.enabled }.forEach { it.delete() }
+        current.managedFiles().filter { it != current.model && it != current.enabled }.forEach { it.delete() }
         mutable.update { it.copy(failed = false) }
         true
     }
@@ -233,7 +241,7 @@ internal class DecisionModel private constructor(private val app: Context) {
         files.enabled.let { check(!it.exists() || it.delete()) }
         power.watch(false)
         mutable.update { it.copy(enabled = false, powerPaused = false) }
-        for (file in managedFiles()) check(!file.exists() || file.delete())
+        for (file in files.managedFiles()) check(!file.exists() || file.delete())
         gpuProbe.delete()
         mutable.update { DecisionState(ready = true, backend = it.backend,
             pauseLowBattery = it.pauseLowBattery, idleUnloadSec = it.idleUnloadSec) }
@@ -257,6 +265,7 @@ internal class DecisionModel private constructor(private val app: Context) {
         idle?.cancel()
         val current = engine
         engine = null
+        prompt = null
         mutable.update { it.copy(active = null) }
         current?.close()
     }
@@ -267,14 +276,20 @@ internal class DecisionModel private constructor(private val app: Context) {
             return
         }
         val start = SystemClock.elapsedRealtimeNanos()
+        val tokens = DecisionTokens(files.model)
+        prompt = DecisionPrompt(
+            app.assets.open("decision/questions.json").bufferedReader().use { it.readText() },
+            tokens::fits,
+        )
         val runtime = Engine(EngineConfig(
             modelPath = files.model.absolutePath,
             backend = when (backend) {
                 DecisionBackend.GPU -> Backend.GPU()
-                DecisionBackend.CPU -> Backend.CPU()
+                DecisionBackend.CPU -> Backend.CPU(6)
                 DecisionBackend.AUTO -> error("必须先选择推理后端")
             },
-            maxNumTokens = 1024,
+            maxNumTokens = DECISION_CONTEXT,
+            activationDataType = ActivationDataType.FLOAT32,
             cacheDir = cache.apply { mkdirs() }.absolutePath,
         ))
         val gpu = backend == DecisionBackend.GPU
@@ -295,7 +310,7 @@ internal class DecisionModel private constructor(private val app: Context) {
         val config = SessionConfig(maxOutputTokens = 3, samplerConfig = SamplerConfig(
             topK = 1, topP = 1.0, temperature = 1.0, seed = 42,
         ))
-        val choice = prompt.select(input) { text ->
+        val choice = checkNotNull(prompt).select(input) { text ->
             currentCoroutineContext().ensureActive()
             checkNotNull(engine).createSession(config).use { session ->
                 session.generateContent(listOf(InputData.Text(text)))

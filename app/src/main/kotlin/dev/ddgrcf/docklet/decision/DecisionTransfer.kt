@@ -16,7 +16,7 @@ import java.net.URL
 /** 下载可跨页面、进程和系统调度周期续传。工作数据中只有安装信息，不传对话。 */
 internal class DecisionTransfer(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     companion object {
-        const val NAME = "companion-social"
+        val NAME = "companion-${decisionRelease.sha256}"
         private val transfer = Mutex()
 
         fun validUrl(value: String) = value.length in 1..1024 && runCatching {
