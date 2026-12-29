@@ -49,6 +49,18 @@ class UsageBackfillTest {
     )
 
     @Test
+    fun quotaOnlyUpdateKeepsConfirmedIdleUsageButCannotReviveOldUsage() {
+        val high = snapshot.copy(is_running = false, context_usage = ContextUsage(percent = 92))
+        val partial = SessionConfig(session_id = "one", quota = QuotaInfo(plan = "new"))
+        val merged = partial.withMetadataFrom(high, "codex")
+        val idle = high.forDisplay("codex", high)
+        assertTrue(merged.forDisplay("codex", partial, idle).contextUsageConfirmed)
+        assertFalse(merged.forDisplay("codex", partial, idle.copy(isRunning = true)).contextUsageConfirmed)
+        assertFalse(merged.forDisplay("codex", partial, idle.copy(sessionId = "two")).contextUsageConfirmed)
+        assertFalse(merged.forDisplay("codex", partial, high.forDisplay("codex", null)).contextUsageConfirmed)
+    }
+
+    @Test
     fun cachedAcpChoicesNeedConfirmationFromThisConnection() {
         val cached = snapshot.forCache()
         val partial = SessionConfig(session_id = "one", model = "alpha")

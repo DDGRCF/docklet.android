@@ -481,7 +481,7 @@ class GroupConversationUiTest {
         val after = ui.onNodeWithText(anchor).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
         assertEquals(before, after, 1f)
         ui.onNode(hasSetTextAction()).assertTextContains("回来继续")
-        ui.onNodeWithText("新消息").assertIsDisplayed().performClick()
+        ui.onNodeWithContentDescription("新消息").assertIsDisplayed().performClick()
         ui.mainClock.advanceTimeBy(1200)
         // 最后一条沿用结构化点名，原文没有手写名字，群消息会在开头补上收件人。
         ui.onNodeWithText("@小派 最新验收记录").assertIsDisplayed()

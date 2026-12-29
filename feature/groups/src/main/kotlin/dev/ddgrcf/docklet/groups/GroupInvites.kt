@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource as tr
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.input.ImeAction
@@ -43,6 +44,7 @@ internal fun GroupInvites(
             session.cwd.contains(query, true)
     }
     val colors = MaterialTheme.colorScheme
+    val view = LocalView.current
     val shape = RoundedCornerShape(12.dp)
     val locked by rememberUpdatedState(busy)
     val sheet = rememberBottomSheetState(initialValue = SheetValue.Hidden,
@@ -119,10 +121,14 @@ internal fun GroupInvites(
                 color = colors.error, style = MaterialTheme.typography.bodySmall)
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(dismiss, enabled = !busy, shape = shape, modifier = Modifier.heightIn(min = 48.dp)) {
+                OutlinedButton({
+                    GroupHaptics.tick(view)
+                    dismiss()
+                }, enabled = !busy, shape = shape, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(tr(R.string.group_dismiss))
                 }
                 Button({
+                    GroupHaptics.confirm(view)
                     apply((members + changes.keys).distinct(), profiles.filterNot { it.tool in changes } + changes.values)
                 }, enabled = !busy, shape = shape, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                     Text(tr(R.string.group_member_apply))
@@ -144,7 +150,11 @@ internal fun GroupInvites(
             },
             dismissButton = { TextButton({ replacing = null }) { Text(tr(R.string.group_dismiss)) } },
             confirmButton = {
-                TextButton({ select(next); replacing = null }) { Text(tr(R.string.group_invite_replace)) }
+                TextButton({
+                    GroupHaptics.heavy(view)
+                    select(next)
+                    replacing = null
+                }) { Text(tr(R.string.group_invite_replace)) }
             },
         )
     }

@@ -776,7 +776,11 @@ internal fun ScrollToBottomButton(
         label = "scroll_to_bottom_content_color",
     )
     val borderColor by animateColorAsState(
-        targetValue = if (pressed || hasLiveActivity) MaterialTheme.colorScheme.primary else extras.hairline,
+        targetValue = when {
+            pressed -> MaterialTheme.colorScheme.primary
+            hasLiveActivity -> MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+            else -> extras.hairline
+        },
         animationSpec = tween(durationMillis = 90),
         label = "scroll_to_bottom_border_color",
     )

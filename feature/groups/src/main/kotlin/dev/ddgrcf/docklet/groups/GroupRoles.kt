@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource as tr
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -57,9 +58,14 @@ internal fun RolePicker(
     val title = tr(R.string.group_role_for, member)
     val presets = listOf(tr(R.string.group_role_approver), tr(R.string.group_role_executor), tr(R.string.group_role_product))
     val focus = LocalFocusManager.current
+    val view = LocalView.current
     Box {
         TextButton(
-            onClick = { focus.clearFocus(); expanded = true }, enabled = enabled,
+            onClick = {
+                GroupHaptics.tick(view)
+                focus.clearFocus()
+                expanded = true
+            }, enabled = enabled,
             modifier = Modifier.widthIn(max = 104.dp).heightIn(min = 48.dp).semantics { contentDescription = title },
             contentPadding = PaddingValues(horizontal = 6.dp), shape = RoundedCornerShape(10.dp),
         ) {
@@ -77,13 +83,25 @@ internal fun RolePicker(
             for (role in presets) {
                 DropdownMenuItem(text = { Text(role) },
                     trailingIcon = if (role != value) null else ({ Icon(Icons.Rounded.Check, null) }),
-                    onClick = { expanded = false; choose(role) })
+                    onClick = {
+                        GroupHaptics.tick(view)
+                        expanded = false
+                        choose(role)
+                    })
             }
             HorizontalDivider()
             DropdownMenuItem(text = { Text(tr(R.string.group_role_custom)) },
-                onClick = { expanded = false; custom() })
+                onClick = {
+                    GroupHaptics.tick(view)
+                    expanded = false
+                    custom()
+                })
             if (value.isNotEmpty()) DropdownMenuItem(text = { Text(tr(R.string.group_role_clear)) },
-                onClick = { expanded = false; choose("") })
+                onClick = {
+                    GroupHaptics.tick(view)
+                    expanded = false
+                    choose("")
+                })
         }
     }
 }
@@ -116,6 +134,7 @@ internal fun GroupRoles(
     val values = remember(room.id) { mutableStateMapOf<String, String>() }
     val command = room.roleRequest(values)
     val colors = MaterialTheme.colorScheme
+    val view = LocalView.current
     val locked by rememberUpdatedState(busy)
     val sheet = rememberBottomSheetState(initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
@@ -159,10 +178,16 @@ internal fun GroupRoles(
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 val shape = RoundedCornerShape(10.dp)
-                OutlinedButton(dismiss, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp), shape = shape) {
+                OutlinedButton({
+                    GroupHaptics.tick(view)
+                    dismiss()
+                }, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp), shape = shape) {
                     Text(tr(R.string.group_dismiss))
                 }
-                Button({ command?.let(save) }, enabled = !busy && command != null,
+                Button({
+                    GroupHaptics.confirm(view)
+                    command?.let(save)
+                }, enabled = !busy && command != null,
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = shape) {
                     Text(tr(R.string.group_roles_save))
                 }

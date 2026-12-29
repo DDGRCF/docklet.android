@@ -739,7 +739,10 @@ internal fun BridgeContent(
                             }
                         },
                         actions = {
-                            if (onOpenGroups != null) IconButton(onClick = onOpenGroups) {
+                            if (onOpenGroups != null) IconButton(onClick = {
+                                DockletHaptics.click(view)
+                                onOpenGroups()
+                            }) {
                                 Icon(
                                     Icons.Rounded.Groups,
                                     contentDescription = tr(dev.ddgrcf.docklet.groups.R.string.group_title),
@@ -747,7 +750,10 @@ internal fun BridgeContent(
                                 )
                             }
                             if (tabIdx == 1 && (hasArchive || showArchived)) {
-                                IconButton({ showArchived = !showArchived }) {
+                                IconButton({
+                                    DockletHaptics.tick(view)
+                                    showArchived = !showArchived
+                                }) {
                                     Icon(
                                         imageVector = if (showArchived) WorkspaceIcons.Unarchive else WorkspaceIcons.Archive,
                                         contentDescription = if (showArchived) tr(R.string.docklet_back_to_history) else tr(R.string.docklet_view_archive),

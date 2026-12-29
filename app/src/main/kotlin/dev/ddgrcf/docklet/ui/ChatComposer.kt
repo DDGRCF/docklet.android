@@ -642,57 +642,6 @@ internal fun SessionComposer(
             )
         }
 
-        var highContextNudgeDismissed by rememberSaveable(draftKey) { mutableStateOf(false) }
-        val highCtxPercent = sessionConfig?.contextUsage?.percent ?: -1
-        AnimatedVisibility(visible = highCtxPercent >= 85 && !highContextNudgeDismissed && !isRunning && !isCompacting) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
-                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("high_context_nudge_banner"),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 12.dp, end = 0.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        text = tr(R.string.docklet_of_context_used_compact_to_free, highCtxPercent),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(
-                        onClick = {
-                            DockletHaptics.click(view)
-                            highContextNudgeDismissed = true
-                            onCompactSession("")
-                        },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    ) {
-                        Text(tr(R.string.docklet_compact), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
-                    }
-                    IconButton(
-                        onClick = { highContextNudgeDismissed = true },
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = tr(R.string.docklet_dismiss),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                }
-            }
-        }
-
         if (draftKey.isNotBlank() && busyPicker == null && !resolving && !sendingFiles &&
             !showSlashPopup && !showAtPopup && !showChatFileExplorer && !showMediaSheet &&
             pendingRuntimeRequests.isEmpty() && pendingAttachments.isEmpty()
@@ -772,6 +721,37 @@ internal fun SessionComposer(
         // 有焦点、草稿、附件或引用时保持展开。切换工具栏不销毁当前输入法连接。
         val composerExpanded = composerFocused || text.isNotEmpty() ||
             pendingAttachments.isNotEmpty() || pendingAgentReferences.isNotEmpty() || quotedMessage != null
+        // 共用输入栏或展开后的工具行，不增加一行高度挤动时间线。
+        var highContextNudgeDismissed by rememberSaveable(draftKey) { mutableStateOf(false) }
+        val percent = sessionConfig?.contextUsage?.percent ?: -1
+        val suggestCompact = sessionConfig?.contextUsageConfirmed == true && percent >= 85 &&
+            !highContextNudgeDismissed && !isRunning && !isCompacting && pendingRuntimeRequests.isEmpty()
+        val compactAction: (@Composable () -> Unit)? = if (!suggestCompact) null else ({
+            TextButton(
+                onClick = {
+                    DockletHaptics.click(view)
+                    highContextNudgeDismissed = true
+                    onCompactSession("")
+                },
+                contentPadding = PaddingValues(horizontal = 8.dp),
+                modifier = Modifier.testTag("high_context_nudge_banner").semantics {
+                    contentDescription = tr(R.string.docklet_of_context_used_compact_to_free, percent)
+                },
+            ) {
+                Text(
+                    "$percent% · ${tr(R.string.docklet_compact)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        })
+        val dismissCompact: @Composable () -> Unit = {
+            IconButton(onClick = { highContextNudgeDismissed = true }, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Rounded.Close, tr(R.string.docklet_dismiss), Modifier.size(16.dp))
+            }
+        }
         val composerBorder by animateColorAsState(
             if (composerFocused) MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f) else extras.hairline,
             tween(DockletMotion.Control), label = "composerFocus",
@@ -831,6 +811,7 @@ internal fun SessionComposer(
                                     onSearchFiles(nextAt)
                                 }
                             },
+                            trailingIcon = if (composerExpanded) null else compactAction,
                             placeholder = {
                                 val pendingInputNow = topUserInput?.blocking == true
                                 Text(
@@ -878,6 +859,10 @@ internal fun SessionComposer(
                                 onClick = { onOpenSettingsSheet("") },
                             )
                         } else Spacer(Modifier.weight(1f))
+                        if (composerExpanded && compactAction != null) {
+                            compactAction()
+                            dismissCompact()
+                        }
                     },
                     trailing = {
                         if (sendingFiles) {
@@ -887,6 +872,9 @@ internal fun SessionComposer(
                                     strokeWidth = 2.dp,
                                 )
                             }
+                        } else if (!composerExpanded && compactAction != null) {
+                            // 收起时没有可发送内容，复用发送键的位置，给输入区留出点击空间。
+                            dismissCompact()
                         } else ComposerTrailingControls(
                             isRunning = isRunning,
                             interrupting = interruptingTurn,

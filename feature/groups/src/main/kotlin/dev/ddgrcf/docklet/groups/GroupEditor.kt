@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource as tr
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -66,6 +67,7 @@ internal fun GroupEditor(
         confirmValueChange = { it != SheetValue.Hidden || !locked },
     )
     val colors = MaterialTheme.colorScheme
+    val view = LocalView.current
     val trimmed = name.trim()
     val error = when {
         trimmed.any { it.isISOControl() } -> R.string.group_name_invalid
@@ -115,7 +117,11 @@ internal fun GroupEditor(
                 }
                 Spacer(Modifier.height(10.dp))
                 Surface(
-                    onClick = { focus.clearFocus(); inviting = true }, enabled = !busy,
+                    onClick = {
+                        GroupHaptics.tick(view)
+                        focus.clearFocus()
+                        inviting = true
+                    }, enabled = !busy,
                     modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
                     color = Color.Transparent, contentColor = colors.primary,
                     border = BorderStroke(1.dp, colors.outlineVariant),
@@ -142,6 +148,7 @@ internal fun GroupEditor(
                         preview, faces, tool, selected, availableNow,
                         profile = profile, session = profile?.sessionIn(snapshot.sessions),
                         settings = if (!selected) null else ({
+                            GroupHaptics.tick(view)
                             focus.clearFocus()
                             target = tool
                         }),
@@ -152,6 +159,7 @@ internal fun GroupEditor(
                         onCustomRole = { roleTarget = tool },
                         enabled = !busy && (selected || availableNow && members.size < 3),
                     ) { include ->
+                        GroupHaptics.tick(view)
                         focus.clearFocus()
                         members = if (include) members + tool else members - tool
                     }
@@ -178,7 +186,10 @@ internal fun GroupEditor(
                         Text(tr(R.string.group_hint), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     }
                 }
-                if (room != null) TextButton({ deleting = true }, enabled = !busy) {
+                if (room != null) TextButton({
+                    GroupHaptics.heavy(view)
+                    deleting = true
+                }, enabled = !busy) {
                     Text(tr(R.string.group_delete), color = colors.error)
                 }
             }
@@ -193,11 +204,15 @@ internal fun GroupEditor(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 val back = tr(R.string.group_back)
                 val shape = RoundedCornerShape(10.dp)
-                OutlinedButton(dismiss, enabled = !busy, shape = shape,
+                OutlinedButton({
+                    GroupHaptics.tick(view)
+                    dismiss()
+                }, enabled = !busy, shape = shape,
                     modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = back }) {
                     Text(tr(R.string.group_dismiss))
                 }
                 Button({
+                    GroupHaptics.confirm(view)
                     focus.clearFocus()
                     commit(AgentGroupRequest(action = if (room == null) "create" else "edit",
                         name = trimmed, members = members, group_id = room?.id.orEmpty(),
@@ -223,6 +238,7 @@ internal fun GroupEditor(
         text = { Text(tr(R.string.group_remove)) },
         dismissButton = { TextButton({ deleting = false }) { Text(tr(R.string.group_dismiss)) } },
         confirmButton = { TextButton({
+            GroupHaptics.heavy(view)
             deleting = false
             commit(AgentGroupRequest(action = "delete", group_id = room.id, revision = room.revision)) {}
         }) { Text(tr(R.string.group_delete), color = colors.error) } },

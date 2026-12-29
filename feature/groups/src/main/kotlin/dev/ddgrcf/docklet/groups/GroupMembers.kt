@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource as tr
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -110,6 +111,7 @@ internal fun MemberSettings(
     val validRole = validGroupRole(profile.role)
     val validModel = linked || profile.model.isBlank() || modelId.matches(profile.model.trim())
     val colors = MaterialTheme.colorScheme
+    val view = LocalView.current
     val shape = RoundedCornerShape(12.dp)
     val sheet = rememberBottomSheetState(initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
@@ -138,7 +140,10 @@ internal fun MemberSettings(
                     if (models.isNotEmpty() || profile.model.isNotEmpty()) {
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             (listOf("") + models).forEach { id ->
-                                FilterChip(selected = profile.model == id, onClick = { profile = profile.copy(model = id) },
+                                FilterChip(selected = profile.model == id, onClick = {
+                                    GroupHaptics.tick(view)
+                                    profile = profile.copy(model = id)
+                                },
                                     label = { Text(id.ifEmpty { tr(R.string.group_member_id_default) }) })
                             }
                         }
@@ -155,7 +160,10 @@ internal fun MemberSettings(
                         SessionChoice(session, avatars, tr(R.string.group_member_enter)) { openSession(session) }
                         Text(tr(R.string.group_member_bound_hint), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     }
-                    TextButton({ profile = profile.unlink().copy(model = original.model) }) {
+                    TextButton({
+                        GroupHaptics.tick(view)
+                        profile = profile.unlink().copy(model = original.model)
+                    }) {
                         Text(tr(R.string.group_member_unlink))
                     }
                 } else if (candidates.isEmpty()) {
@@ -172,8 +180,14 @@ internal fun MemberSettings(
             HorizontalDivider(thickness = 0.5.dp)
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(dismiss, shape = shape, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr(R.string.group_dismiss)) }
-                Button({ apply(profile.copy(name = name, role = profile.role.trim(), model = if (linked && !profile.automatic) "" else profile.model.trim())) },
+                OutlinedButton({
+                    GroupHaptics.tick(view)
+                    dismiss()
+                }, shape = shape, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr(R.string.group_dismiss)) }
+                Button({
+                    GroupHaptics.confirm(view)
+                    apply(profile.copy(name = name, role = profile.role.trim(), model = if (linked && !profile.automatic) "" else profile.model.trim()))
+                },
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = shape, enabled = validName && validRole && validModel) {
                     Text(tr(R.string.group_member_apply))
                 }
@@ -191,8 +205,14 @@ internal fun SessionChoice(
     select: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val interaction = if (selected == null) Modifier.clickable(onClickLabel = action, onClick = select)
-        else Modifier.toggleable(value = selected, role = Role.Checkbox) { select() }
+    val view = LocalView.current
+    val interaction = if (selected == null) Modifier.clickable(onClickLabel = action) {
+        GroupHaptics.click(view)
+        select()
+    } else Modifier.toggleable(value = selected, role = Role.Checkbox) {
+        GroupHaptics.tick(view)
+        select()
+    }
     Surface(shape = RoundedCornerShape(12.dp),
         color = if (selected == true) colors.primaryContainer else Color.Transparent) {
         Row(Modifier.fillMaxWidth().then(interaction).padding(horizontal = 12.dp, vertical = 10.dp),

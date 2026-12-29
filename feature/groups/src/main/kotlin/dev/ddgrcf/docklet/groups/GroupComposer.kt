@@ -27,6 +27,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
@@ -242,10 +243,14 @@ internal fun GroupComposer(
         if (focused) palette.secondary.copy(alpha = .55f) else palette.outlineVariant,
         tween(160), label = "groupFocus",
     )
+    val view = LocalView.current
     val style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 23.sp)
     val trailing: @Composable () -> Unit = {
         if (state.uploading) {
-            IconButton(onClick = state::cancelUpload) {
+            IconButton(onClick = {
+                GroupHaptics.tick(view)
+                state.cancelUpload()
+            }) {
                 Icon(Icons.Rounded.Close, tr(R.string.group_cancel_upload))
             }
         } else if (busy) {
@@ -256,6 +261,7 @@ internal fun GroupComposer(
             val canSend = (text.isNotBlank() || keys.isNotEmpty()) && media?.selecting != true && text.trim().toByteArray().size <= 8192 && targets != null
             action(working, canSend, {
                 if (canSend) {
+                    GroupHaptics.click(view)
                     val requestId = state.requestId(keys)
                     val listeners = if (discuss) room.members else targets.orEmpty().ifEmpty { room.members }
                     avatars.submitting(room, listeners, requestId)
@@ -272,6 +278,7 @@ internal fun GroupComposer(
                 }
             }, {
                 if (working) {
+                    GroupHaptics.heavy(view)
                     send(AgentGroupRequest(action = "stop", group_id = room.id, request_id = room.run_id)) {}
                 }
             })
@@ -306,6 +313,7 @@ internal fun GroupComposer(
                                         .fillMaxWidth()
                                         .defaultMinSize(minHeight = 44.dp)
                                         .clickable {
+                                            GroupHaptics.tick(view)
                                             val r = extraFragment
                                             val next = if (r != null) {
                                                 val inserted = "@${file.relPath} "
@@ -345,6 +353,7 @@ internal fun GroupComposer(
                                         .fillMaxWidth()
                                         .defaultMinSize(minHeight = 44.dp)
                                         .clickable {
+                                            GroupHaptics.tick(view)
                                             val r = extraFragment
                                             if (r != null) {
                                                 draft = TextFieldValue(text.removeRange(r), TextRange(r.first))
@@ -386,7 +395,10 @@ internal fun GroupComposer(
                 for (sess in activeReferences) key(sess.session_id) {
                     val label = sess.title.ifBlank { agentName(sess.tool) }
                     Surface(
-                        onClick = { references = references.filterNot { it == sess.session_id } },
+                        onClick = {
+                            GroupHaptics.tick(view)
+                            references = references.filterNot { it == sess.session_id }
+                        },
                         enabled = !busy,
                         shape = RoundedCornerShape(50),
                         color = palette.secondaryContainer.copy(alpha = 0.7f),
@@ -464,6 +476,7 @@ internal fun GroupComposer(
                                 if (query == null && room.members.any { it !in selected }) {
                                     Surface(
                                         onClick = {
+                                            GroupHaptics.tick(view)
                                             val cursor = draft.selection.end.coerceIn(0, text.length)
                                             val prefix = text.substring(0, cursor)
                                             val suffix = text.substring(cursor)
@@ -492,6 +505,7 @@ internal fun GroupComposer(
                                     val active = tool in selected
                                     Surface(
                                         onClick = {
+                                            GroupHaptics.tick(view)
                                             selected = if (active) selected - tool else selected + tool
                                             if (fragment != null) {
                                                 draft = TextFieldValue(text.removeRange(fragment), TextRange(fragment.first))
@@ -523,7 +537,10 @@ internal fun GroupComposer(
                             }
                             if (showAutoToggle) {
                                 Surface(
-                                    onClick = { discuss = !discuss }, enabled = !busy,
+                                    onClick = {
+                                        GroupHaptics.tick(view)
+                                        discuss = !discuss
+                                    }, enabled = !busy,
                                     modifier = Modifier.semantics {
                                         role = Role.Switch
                                         toggleableState = ToggleableState(discuss)

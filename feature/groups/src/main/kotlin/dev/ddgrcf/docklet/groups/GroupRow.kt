@@ -8,6 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource as tr
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
@@ -51,7 +52,11 @@ internal fun GroupRow(
         post == null -> room.members.joinToString(" · ") { room.memberName(avatars, it) }
         else -> null
     }
-    Surface(onClick = open, color = colors.background) {
+    val view = LocalView.current
+    Surface(onClick = {
+        GroupHaptics.click(view)
+        open()
+    }, color = colors.background) {
         Row(Modifier.fillMaxWidth().padding(horizontal = layout.inset, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(layout.gap)) {
             GroupCover(room, avatars, active, sessions, layout.avatarSlot)

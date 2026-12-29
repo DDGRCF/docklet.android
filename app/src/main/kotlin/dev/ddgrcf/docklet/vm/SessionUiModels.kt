@@ -189,13 +189,28 @@ data class SessionConfigUi(
     val quota: QuotaInfoUi? = null,
     val turnStartedUnixMs: Long = 0L,
     val cachedModelOptions: Boolean = false,
+    val contextUsageConfirmed: Boolean = false,
 )
 
 // 缓存目录用于先展示。ACP 切换必须使用这次连接实际提供的选项。
-internal fun SessionConfig.forDisplay(tool: String, live: SessionConfig?): SessionConfigUi {
+internal fun SessionConfig.forDisplay(
+    tool: String,
+    live: SessionConfig?,
+    previous: SessionConfigUi? = null,
+): SessionConfigUi {
     val cached = available_models.isNotEmpty() && live?.available_models.isNullOrEmpty() &&
         tool.lowercase() in setOf("agy", "antigravity", "opencode", "devin", "grok")
-    return toUi().copy(cachedModelOptions = cached)
+    // 合并后的用量可能沿用上次缓存。仅有窗口容量或缺少用量时不能据此提示压缩。
+    val ui = toUi()
+    val usage = live?.context_usage
+    val confirmed = when {
+        live == null -> false
+        usage != null -> usage.used_tokens > 0L || (usage.percent >= 0 && usage.percent == context_usage?.percent)
+        // 仅更新额度的推送不应撤掉当前空闲会话已经确认的提示。
+        else -> previous?.contextUsageConfirmed == true && !previous.isRunning &&
+            previous.sessionId == session_id && previous.model == model && previous.contextUsage == ui.contextUsage
+    }
+    return ui.copy(cachedModelOptions = cached, contextUsageConfirmed = confirmed)
 }
 
 internal fun SessionConfigUi.confirmsSelection(target: String, requestedModel: String, level: String): Boolean =

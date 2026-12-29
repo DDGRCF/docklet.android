@@ -3,17 +3,22 @@ package dev.ddgrcf.docklet.groups
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.indication
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.CancellationException
@@ -23,10 +28,13 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Reply
@@ -40,15 +48,18 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource as tr
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -359,24 +370,12 @@ internal fun ColumnScope.GroupChat(
             SnackbarHost(notice)
             AnimatedVisibility(
                 visible = showBottomJump,
-                enter = fadeIn(tween(150)) + scaleIn(tween(170), initialScale = 0.88f),
-                exit = fadeOut(tween(130)) + scaleOut(tween(130), targetScale = 0.88f),
+                enter = fadeIn(tween(150)) + scaleIn(initialScale = 0.85f, animationSpec = tween(180)),
+                exit = fadeOut(tween(160)) + scaleOut(targetScale = 0.85f, animationSpec = tween(160)),
             ) {
-                val highlighted = unseen || active.isNotEmpty()
-                val colors = MaterialTheme.colorScheme
-                val containerColor by animateColorAsState(
-                    if (highlighted) colors.primaryContainer else colors.surface,
-                    tween(140), label = "groupJumpContainer",
-                )
-                val contentColor by animateColorAsState(
-                    if (highlighted) colors.onPrimaryContainer else colors.onSurface,
-                    tween(140), label = "groupJumpContent",
-                )
-                val borderColor by animateColorAsState(
-                    if (highlighted) colors.primary.copy(alpha = 0.35f) else colors.outlineVariant,
-                    tween(140), label = "groupJumpBorder",
-                )
-                Surface(
+                GroupScrollToBottomButton(
+                    highlighted = unseen || active.isNotEmpty(),
+                    hasUnread = unseen,
                     onClick = {
                         scope.launch {
                             unseen = false
@@ -384,37 +383,7 @@ internal fun ColumnScope.GroupChat(
                             messages.scrollToEnd(list, totalItems - 1)
                         }
                     },
-                    shape = RoundedCornerShape(50),
-                    color = containerColor,
-                    contentColor = contentColor,
-                    shadowElevation = 2.dp,
-                    border = BorderStroke(if (highlighted) 0.75.dp else 0.5.dp, borderColor),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .height(40.dp)
-                            .animateContentSize(tween(180))
-                            .padding(horizontal = if (unseen) 14.dp else 11.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ArrowDownward,
-                            contentDescription = if (unseen) null else tr(R.string.group_back_to_bottom),
-                            modifier = Modifier.size(18.dp),
-                        )
-                        AnimatedVisibility(
-                            visible = unseen,
-                            enter = fadeIn(tween(140)) + expandHorizontally(tween(180)),
-                            exit = fadeOut(tween(100)) + shrinkHorizontally(tween(140)),
-                        ) {
-                            Text(
-                                text = tr(R.string.group_new_messages),
-                                style = MaterialTheme.typography.labelMedium,
-                                modifier = Modifier.padding(start = 6.dp),
-                            )
-                        }
-                    }
-                }
+                )
             }
         }
     }
@@ -505,8 +474,12 @@ private fun WaitingMemberRow(
 ) {
     val label = tr(R.string.group_member_enter)
     val colors = MaterialTheme.colorScheme
+    val view = LocalView.current
     Surface(
-        onClick = { jump(tool) },
+        onClick = {
+            GroupHaptics.click(view)
+            jump(tool)
+        },
         modifier = modifier.fillMaxWidth().semantics { contentDescription = label },
         shape = RoundedCornerShape(14.dp),
         color = colors.tertiaryContainer.copy(alpha = 0.42f),
@@ -533,6 +506,137 @@ private fun WaitingMemberRow(
                 }
             }
             Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = colors.tertiary, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+@Composable
+private fun GroupScrollToBottomButton(
+    highlighted: Boolean,
+    hasUnread: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val view = LocalView.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    var hapticFiredOnPress by remember { mutableStateOf(false) }
+
+    LaunchedEffect(pressed) {
+        if (pressed) {
+            GroupHaptics.click(view)
+            hapticFiredOnPress = true
+        }
+    }
+
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.88f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessHigh,
+        ),
+        label = "group_scroll_to_bottom_scale",
+    )
+    val arrowOffsetY by animateDpAsState(
+        targetValue = if (pressed) 2.dp else 0.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessHigh),
+        label = "group_scroll_to_bottom_arrow_offset",
+    )
+    val elevation by animateDpAsState(
+        targetValue = if (pressed) 0.dp else 2.dp,
+        animationSpec = tween(durationMillis = 90),
+        label = "group_scroll_to_bottom_elevation",
+    )
+    val containerColor by animateColorAsState(
+        targetValue = when {
+            pressed && highlighted -> colors.primary
+            pressed || highlighted -> colors.primaryContainer
+            else -> colors.surface
+        },
+        animationSpec = tween(durationMillis = 90),
+        label = "group_scroll_to_bottom_container",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = when {
+            pressed && highlighted -> colors.onPrimary
+            pressed || highlighted -> colors.primary
+            else -> colors.onSurface
+        },
+        animationSpec = tween(durationMillis = 90),
+        label = "group_scroll_to_bottom_content",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            pressed -> colors.primary
+            highlighted -> colors.primary.copy(alpha = 0.35f)
+            else -> colors.outlineVariant
+        },
+        animationSpec = tween(durationMillis = 90),
+        label = "group_scroll_to_bottom_border",
+    )
+    val label = tr(if (hasUnread) R.string.group_new_messages else R.string.group_back_to_bottom)
+
+    Box(
+        modifier = modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClickLabel = label,
+                onClick = {
+                    if (!hapticFiredOnPress) {
+                        GroupHaptics.click(view)
+                    }
+                    hapticFiredOnPress = false
+                    onClick()
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                },
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = containerColor,
+                contentColor = contentColor,
+                shadowElevation = elevation,
+                border = BorderStroke(
+                    width = if (pressed) 1.25.dp else if (highlighted) 0.75.dp else 0.5.dp,
+                    color = borderColor,
+                ),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape)
+                    .indication(interactionSource, ripple(bounded = true)),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.ArrowDownward,
+                        contentDescription = label,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .offset(y = arrowOffsetY),
+                    )
+                }
+            }
+            if (hasUnread) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = (-1).dp, y = 1.dp)
+                        .size(9.dp)
+                        .background(colors.primary, CircleShape)
+                        .border(1.5.dp, colors.background, CircleShape),
+                )
+            }
         }
     }
 }

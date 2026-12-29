@@ -8,6 +8,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -19,13 +20,19 @@ import androidx.test.core.app.ApplicationProvider
 import dev.ddgrcf.docklet.core.relay.ConnectionState
 import dev.ddgrcf.docklet.core.store.MessageEntity
 import dev.ddgrcf.docklet.data.UiPart
+import dev.ddgrcf.docklet.data.forCache
+import dev.ddgrcf.docklet.data.withMetadataFrom
+import dev.ddgrcf.docklet.proto.v1.ContextUsage
+import dev.ddgrcf.docklet.proto.v1.SessionConfig
 import dev.ddgrcf.docklet.ui.MediaPartCard
 import dev.ddgrcf.docklet.ui.RenderCaches
 import dev.ddgrcf.docklet.ui.SessionContent
 import dev.ddgrcf.docklet.ui.mediaBitmapCacheKey
 import dev.ddgrcf.docklet.ui.theme.DockletTheme
+import dev.ddgrcf.docklet.vm.SessionConfigUi
 import dev.ddgrcf.docklet.vm.StreamingMessageState
 import dev.ddgrcf.docklet.vm.TranscriptLoadState
+import dev.ddgrcf.docklet.vm.forDisplay
 import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -46,6 +53,8 @@ class ChatEntryTest {
     private var stage by mutableStateOf(TranscriptLoadState.READY)
     private var draft by mutableStateOf(false)
     private var reopenSignal by mutableStateOf(0)
+    private var config by mutableStateOf<SessionConfigUi?>(null)
+    private var compactRequests = 0
 
     private fun show(preview: Boolean = false, owner: LifecycleOwner? = null, assistant: Boolean = false) {
         ui.setContent {
@@ -54,6 +63,7 @@ class ChatEntryTest {
                     if (visible) SessionContent(
                         title = "聊天", tool = "codex", sessionId = "entry", historyOnly = preview,
                         reopenSignal = reopenSignal,
+                        sessionConfig = config, onCompactSession = { compactRequests++ },
                         structuredHistory = true, connectionState = ConnectionState.CONNECTED,
                         loadingOlder = loadingOlder, onLoadOlder = { requests++ },
                         messages = if (stage == TranscriptLoadState.READY) (start..end).map { n ->
@@ -71,6 +81,85 @@ class ChatEntryTest {
                 }
             }
         }
+    }
+
+    @Test fun cachedUsageAndPartialSnapshotsNeverNudgeOrMoveTheLastMessage() {
+        val cached = SessionConfig(session_id = "entry", is_running = true,
+            context_usage = ContextUsage(percent = 96, used_tokens = 960, max_tokens = 1000)).forCache()
+        show()
+        fun top() = ui.onNodeWithText("段落 48").assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+        val before = top()
+        val nudge = ui.onNodeWithTag("high_context_nudge_banner", useUnmergedTree = true)
+        val partial = SessionConfig(session_id = "entry")
+        val capacityOnly = partial.copy(context_usage = ContextUsage(max_tokens = 1000, percent = -1))
+        val active = cached.copy(is_running = true)
+        val low = cached.copy(context_usage = ContextUsage(percent = 24))
+        for (raw in listOf(null, partial, capacityOnly, active, low)) {
+            ui.runOnIdle { config = (raw?.withMetadataFrom(cached, "codex") ?: cached).forDisplay("codex", raw) }
+            nudge.assertDoesNotExist()
+            assertEquals(before, top(), 1f)
+        }
+        ui.runOnIdle { config = cached.forDisplay("codex", cached) }
+        nudge.assertIsDisplayed()
+        assertEquals(before, top(), 1f)
+        ui.onNodeWithText("压缩", substring = true).performClick()
+        nudge.assertDoesNotExist()
+        assertEquals(1, compactRequests)
+        assertEquals(before, top(), 1f)
+        assertEquals(0, requests)
+    }
+
+    @Config(qualifiers = "zh-rCN-w320dp-h640dp")
+    @Test fun compactSuggestionMovesToToolbarAndCanBeDismissedOnSmallScreens() {
+        val live = SessionConfig(session_id = "entry", context_usage = ContextUsage(percent = 85))
+        config = live.forDisplay("codex", live)
+        show()
+        ui.onNodeWithText("85% · 压缩").assertIsDisplayed()
+        ui.onNode(hasSetTextAction()).performClick().assertIsFocused()
+        assertEquals(0, compactRequests)
+        ui.onNodeWithTag("composer_config_pill").assertIsDisplayed()
+        ui.onNodeWithText("85% · 压缩").assertIsDisplayed()
+        ui.onNodeWithContentDescription("忽略提示").performClick()
+        ui.onNodeWithText("85% · 压缩").assertDoesNotExist()
+        assertEquals(0, compactRequests)
+    }
+
+    @Test fun liveTailIsVisibleOnFirstLayoutAndDoesNotInterruptReading() = checkLiveTail(assistant = false)
+
+    @Test fun mergedAssistantTailAndDraftAreVisibleOnFirstLayout() = checkLiveTail(assistant = true)
+
+    private fun checkLiveTail(assistant: Boolean) {
+        show(assistant = assistant)
+        ui.onNodeWithText("段落 48").assertIsDisplayed()
+        ui.mainClock.autoAdvance = false
+        try {
+            // 暂停时钟后先通知重组，下一帧才是新数据参与布局的首帧。
+            ui.runOnIdle {
+                end = 68
+                Snapshot.sendApplyNotifications()
+            }
+            repeat(3) {
+                ui.mainClock.advanceTimeByFrame()
+                ui.onNodeWithText("段落 68").assertIsDisplayed()
+            }
+            ui.runOnIdle {
+                draft = true
+                Snapshot.sendApplyNotifications()
+            }
+            repeat(3) {
+                ui.mainClock.advanceTimeByFrame()
+                ui.onNodeWithText("最新回复", substring = true).assertIsDisplayed()
+            }
+        } finally {
+            ui.mainClock.autoAdvance = true
+        }
+        assertEquals(0, requests)
+        if (assistant) return
+        ui.onNodeWithTag("chat_list").performScrollToIndex(19)
+        fun top() = ui.onNodeWithText("段落 20").assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+        val before = top()
+        ui.runOnIdle { end = 88; draft = false }
+        assertEquals(before, top(), 1f)
     }
 
     @Test fun readsAheadOncePerPageAndKeepsTheCurrentRowAcrossLargePrepends() {

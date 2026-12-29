@@ -610,6 +610,23 @@ internal fun ChatView(
     var programmaticScrollJob by remember(listState) { mutableStateOf<Job?>(null) }
     var allowBackfill by remember(listState) { mutableStateOf(false) }
 
+    // 同一助手轮追加消息或接上首段草稿时，列表行数可能不变。逐字输出仍按实测高度跟随。
+    var lastTailSeq by remember(listState) { mutableStateOf(tail?.lastSeq) }
+    var hadDraftBody by remember(listState) { mutableStateOf(draftHasContent) }
+    // 缓存之后才到的消息、草稿行或待答卡片要在本次测量就贴底。
+    // 用上次布局确认用户仍在底部，避免抢走刚开始的手势或无障碍滚动。
+    SideEffect {
+        val measured = listState.layoutInfo.totalItemsCount
+        val changed = measured != totalItems || lastTailSeq != tail?.lastSeq || (!hadDraftBody && draftHasContent)
+        lastTailSeq = tail?.lastSeq
+        hadDraftBody = draftHasContent
+        if (measured > 0 && changed && followBottom && !programmaticScrolling &&
+            !listState.isScrollInProgress && !listState.canScrollForward
+        ) {
+            listState.requestScrollToItem(totalItems - 1, CHAT_END_OFFSET)
+        }
+    }
+
     // Use measured bounds as the single source of truth. Draft text, image decode, keyboard
     // and header changes all affect the viewport without necessarily changing the turn list.
     LaunchedEffect(listState) {

@@ -395,7 +395,7 @@ class SessionViewModel @Inject constructor(
     private var fileSearchJob: Job? = null
     private val _compactingInFlight = MutableStateFlow(false)
     val isCompacting: StateFlow<Boolean> = combine(_compactingInFlight, messageRows, _sessionConfig) { inFlight, msgs, cfg ->
-        inFlight || (isCompactingTail(msgs.orEmpty()) && cfg?.isRunning != false)
+        inFlight || (cfg?.isRunning == true && isCompactingTail(msgs.orEmpty()))
     }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     private var compactGuardUntilMs: Long = 0L
     private var compactSawRunning: Boolean = false
@@ -573,7 +573,7 @@ class SessionViewModel @Inject constructor(
         if (merged != lastSnapshot) repo.persistSessionConfig(bridgeId, cid, sid, tool, merged)
         lastSnapshot = merged
         if (!tool.usesModelQuota()) raw.quota?.let { repo.mergeToolQuotas(bridgeId, mapOf(tool to it)) }
-        val received = merged.forDisplay(tool, raw)
+        val received = merged.forDisplay(tool, raw, _sessionConfig.value)
         configReads.invalidate()
         if (metadataOnly && _sessionConfig.value != null) {
             _sessionConfig.update { current ->
@@ -586,6 +586,7 @@ class SessionViewModel @Inject constructor(
                         availableThinkingLevels = received.availableThinkingLevels,
                         supportsSteer = received.supportsSteer,
                         contextUsage = received.contextUsage,
+                        contextUsageConfirmed = received.contextUsageConfirmed && !received.isRunning,
                         quota = received.quota,
                     ).resolveQuota(tool, it.quota, latestToolQuota)
                 }
@@ -1230,9 +1231,12 @@ class SessionViewModel @Inject constructor(
                             refreshWorkspaceContext(includeDiff = false)
                         }
                         hadConnectedOnce = true
-                    } else if (_viewMode.value == SessionViewMode.TERMINAL) {
-                        lastSentPtyResize = null
-                        _nativeTerminal.update { it.copy(streamConnected = false) }
+                    } else {
+                        _sessionConfig.update { it?.copy(contextUsageConfirmed = false) }
+                        if (_viewMode.value == SessionViewMode.TERMINAL) {
+                            lastSentPtyResize = null
+                            _nativeTerminal.update { it.copy(streamConnected = false) }
+                        }
                     }
                 }
             }

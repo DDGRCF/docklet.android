@@ -219,7 +219,10 @@ fun AgentGroups(
                         Column(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable(enabled = canManage, onClickLabel = tr(R.string.group_edit)) { openEditor() }
+                                .clickable(enabled = canManage, onClickLabel = tr(R.string.group_edit)) {
+                                    GroupHaptics.tick(view)
+                                    openEditor()
+                                }
                                 .padding(horizontal = 4.dp, vertical = 2.dp),
                         ) {
                             Text(
@@ -241,7 +244,10 @@ fun AgentGroups(
                         }
                     },
                     navigationIcon = {
-                        IconButton(::back, enabled = !busy) {
+                        IconButton({
+                            GroupHaptics.tick(view)
+                            back()
+                        }, enabled = !busy) {
                             Icon(Icons.AutoMirrored.Rounded.ArrowBack, tr(R.string.group_back))
                         }
                     },
@@ -249,7 +255,10 @@ fun AgentGroups(
                         val iconTint = MaterialTheme.colorScheme.onSurfaceVariant
                         val disabledTint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
                         if (!editing && room != null) {
-                            IconButton({ openEditor(roles = true) }, enabled = !busy) {
+                            IconButton({
+                                GroupHaptics.tick(view)
+                                openEditor(roles = true)
+                            }, enabled = !busy) {
                                 Icon(
                                     Icons.Outlined.Badge,
                                     tr(R.string.group_roles),
@@ -262,7 +271,10 @@ fun AgentGroups(
                             if (room == null) {
                                 if (!snapshot?.groups.isNullOrEmpty()) {
                                     FilledTonalButton(
-                                        onClick = { openEditor() },
+                                        onClick = {
+                                            GroupHaptics.click(view)
+                                            openEditor()
+                                        },
                                         enabled = !busy,
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.padding(end = 12.dp),
@@ -275,7 +287,10 @@ fun AgentGroups(
                                 }
                             } else {
                                 val canEdit = !busy && room.run_id.isEmpty()
-                                IconButton({ openEditor(invite = true) }, enabled = canEdit) {
+                                IconButton({
+                                    GroupHaptics.tick(view)
+                                    openEditor(invite = true)
+                                }, enabled = canEdit) {
                                     Icon(
                                         Icons.Outlined.PersonAdd,
                                         tr(R.string.group_invite_existing),
@@ -283,7 +298,10 @@ fun AgentGroups(
                                         tint = if (canEdit) iconTint else disabledTint,
                                     )
                                 }
-                                IconButton({ openEditor() }, enabled = canEdit) {
+                                IconButton({
+                                    GroupHaptics.tick(view)
+                                    openEditor()
+                                }, enabled = canEdit) {
                                     Icon(
                                         Icons.Rounded.Tune,
                                         tr(R.string.group_edit),
@@ -354,7 +372,10 @@ fun AgentGroups(
                                 Text(tr(R.string.group_empty), style = MaterialTheme.typography.titleMedium)
                                 Spacer(Modifier.height(18.dp))
                                 FilledTonalButton(
-                                    onClick = { openEditor() },
+                                    onClick = {
+                                        GroupHaptics.click(view)
+                                        openEditor()
+                                    },
                                     enabled = !busy,
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.defaultMinSize(minHeight = 44.dp),
