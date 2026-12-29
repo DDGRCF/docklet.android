@@ -3,15 +3,21 @@ package dev.ddgrcf.docklet
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -33,6 +39,7 @@ import dev.ddgrcf.docklet.vm.SessionConfigUi
 import dev.ddgrcf.docklet.vm.StreamingMessageState
 import dev.ddgrcf.docklet.vm.TranscriptLoadState
 import dev.ddgrcf.docklet.vm.forDisplay
+import java.io.File
 import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -96,13 +103,17 @@ class ChatEntryTest {
         val low = cached.copy(context_usage = ContextUsage(percent = 24))
         for (raw in listOf(null, partial, capacityOnly, active, low)) {
             ui.runOnIdle { config = (raw?.withMetadataFrom(cached, "codex") ?: cached).forDisplay("codex", raw) }
+            ui.waitForIdle()
+            ui.mainClock.advanceTimeBy(600)
             nudge.assertDoesNotExist()
             assertEquals(before, top(), 1f)
         }
         ui.runOnIdle { config = cached.forDisplay("codex", cached) }
+        ui.waitForIdle()
+        ui.mainClock.advanceTimeBy(600)
         nudge.assertIsDisplayed()
         assertEquals(before, top(), 1f)
-        ui.onNodeWithText("压缩", substring = true).performClick()
+        ui.onNodeWithText("压缩").performClick()
         nudge.assertDoesNotExist()
         assertEquals(1, compactRequests)
         assertEquals(before, top(), 1f)
@@ -110,17 +121,49 @@ class ChatEntryTest {
     }
 
     @Config(qualifiers = "zh-rCN-w320dp-h640dp")
-    @Test fun compactSuggestionMovesToToolbarAndCanBeDismissedOnSmallScreens() {
+    @Test fun compactHintDoesNotTakeOverTheComposerAndCanBeDismissedOnSmallScreens() {
         val live = SessionConfig(session_id = "entry", context_usage = ContextUsage(percent = 85))
         config = live.forDisplay("codex", live)
         show()
-        ui.onNodeWithText("85% · 压缩").assertIsDisplayed()
+        ui.waitForIdle()
+        ui.mainClock.advanceTimeBy(600)
+        ui.onNodeWithText("上下文已用 85%，建议压缩释放空间").assertIsDisplayed()
         ui.onNode(hasSetTextAction()).performClick().assertIsFocused()
+        ui.waitForIdle()
+        ui.mainClock.advanceTimeBy(600)
         assertEquals(0, compactRequests)
         ui.onNodeWithTag("composer_config_pill").assertIsDisplayed()
-        ui.onNodeWithText("85% · 压缩").assertIsDisplayed()
-        ui.onNodeWithContentDescription("忽略提示").performClick()
-        ui.onNodeWithText("85% · 压缩").assertDoesNotExist()
+        ui.onNodeWithText("上下文已用 85%，建议压缩释放空间").assertIsDisplayed()
+        val details = ui.onNodeWithTag("session_details_meta_row", useUnmergedTree = true)
+        val dismiss = ui.onNodeWithContentDescription("忽略提示")
+        org.junit.Assert.assertTrue(dismiss.fetchSemanticsNode().boundsInRoot.top >= details.fetchSemanticsNode().boundsInRoot.bottom)
+        dismiss.performClick()
+        ui.onNodeWithText("上下文已用 85%，建议压缩释放空间").assertDoesNotExist()
+        assertEquals(0, compactRequests)
+    }
+
+    @Test fun transientUsageNeverFlashesAndReadingHidesTheHint() {
+        val high = SessionConfig(session_id = "entry", context_usage = ContextUsage(percent = 91))
+        val low = high.copy(context_usage = ContextUsage(percent = 30))
+        val hint = ui.onNodeWithTag("high_context_nudge_banner")
+        show()
+        ui.runOnIdle { config = high.forDisplay("codex", high) }
+        ui.waitForIdle()
+        ui.mainClock.advanceTimeBy(150)
+        hint.assertDoesNotExist()
+        ui.runOnIdle { config = low.forDisplay("codex", low) }
+        ui.waitForIdle()
+        ui.mainClock.advanceTimeBy(600)
+        hint.assertDoesNotExist()
+        ui.runOnIdle { config = high.forDisplay("codex", high) }
+        ui.waitForIdle()
+        ui.mainClock.advanceTimeBy(600)
+        hint.assertIsDisplayed()
+        ui.onNodeWithTag("chat_list").performScrollToIndex(12)
+        ui.waitForIdle()
+        ui.mainClock.advanceTimeBy(600)
+        hint.assertDoesNotExist()
+        ui.onNodeWithText("段落 13").assertIsDisplayed()
         assertEquals(0, compactRequests)
     }
 
@@ -216,6 +259,45 @@ class ChatEntryTest {
         }
         ui.onNodeWithTag("chat_list").performScrollToIndex(0)
         ui.onNodeWithText("段落 1").assertIsDisplayed()
+    }
+
+    @Test fun documentLoadingDoesNotMoveTextInsideAScrolledReply() {
+        val file = File(ApplicationProvider.getApplicationContext<Context>().cacheDir, "scroll.md")
+        file.writeText("# 标题")
+        val doc = UiPart.Media("doc", "file", "text/markdown", file.name, sizeBytes = file.length())
+        var path by mutableStateOf<String?>(null)
+        var loading by mutableStateOf(false)
+        var error by mutableStateOf<String?>(null)
+        ui.setContent {
+            DockletTheme(darkTheme = false) {
+                LazyColumn(Modifier.testTag("reply")) {
+                    item {
+                        Column {
+                            Spacer(Modifier.height(400.dp))
+                            repeat(2) { i ->
+                                MediaPartCard(doc.copy(mediaId = "doc-$i"), path,
+                                    downloadProgress = if (loading) 1L to file.length() else null,
+                                    downloadError = error, onAutoFetch = {}, onOpenImage = {}, onOpenVideo = {})
+                            }
+                            Text("附件下方")
+                            Spacer(Modifier.height(900.dp))
+                        }
+                    }
+                }
+            }
+        }
+        ui.onNodeWithTag("reply").performTouchInput { swipeUp(endY = centerY, durationMillis = 900) }
+        fun top() = ui.onNodeWithText("附件下方").assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+        val before = top()
+        ui.runOnIdle { loading = true }
+        assertEquals(before, top(), 1f)
+        ui.runOnIdle { loading = false; error = "下载失败" }
+        assertEquals(before, top(), 1f)
+        ui.runOnIdle { error = null; path = file.absolutePath }
+        ui.waitUntil(5000) { ui.onAllNodesWithTag("document_thumbnail").fetchSemanticsNodes().size == 2 }
+        assertEquals(before, top(), 1f)
+        ui.runOnIdle { path = null }
+        assertEquals(before, top(), 1f)
     }
 
     @Test fun imageDecodeKeepsTheNextParagraphInPlace() {

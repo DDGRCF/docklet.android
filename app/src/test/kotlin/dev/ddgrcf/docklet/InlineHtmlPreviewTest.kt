@@ -59,6 +59,27 @@ class InlineHtmlPreviewTest {
     }
 
     @Test
+    fun passiveSnapshotDoesNotResizeTheCardWhileReadingHistory() {
+        val code = "<p>history</p>"
+        val key = documentSnapshotKey(code, svg = false, dark = false, width = 400, height = 492, adaptive = true)
+        RenderCaches.putBitmap(key, Bitmap.createBitmap(200, 40, Bitmap.Config.ARGB_8888).asImageBitmap())
+        compose.setContent {
+            DockletTheme(darkTheme = false) {
+                CompositionLocalProvider(LocalReadingHistory provides true) {
+                    HtmlPreviewCard(rememberHtmlSession("history"), MdBlock.Code("html-preview", code)) {}
+                }
+            }
+        }
+        compose.waitUntil(5000) {
+            compose.onAllNodesWithContentDescription("文档预览").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.mainClock.advanceTimeBy(300)
+        compose.onNodeWithTag("html_card").assertHeightIsEqualTo(308.dp)
+        compose.onNodeWithTag("html_interact").performClick()
+        compose.onNodeWithText("结束交互").assertIsDisplayed()
+    }
+
+    @Test
     fun changingContentAndWindowHeightRespectTheWholeCardLimit() {
         val screen = mutableStateOf(900)
         lateinit var session: HtmlSession

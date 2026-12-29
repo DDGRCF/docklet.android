@@ -211,12 +211,15 @@ internal fun BoxWithConstraintsScope.DocumentSnapshot(
     } else Text(hint, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
+// 同一条回复可能有多个文档。占位、失败、读缓存和缩略图必须使用同一布局尺寸。
+private val DocumentPreviewHeight = 208.dp
+
 @Composable
 internal fun DocumentThumbnail(lang: String, code: String, open: () -> Unit) {
     val svg = remember(lang, code) { isSvgBlock(lang, code) }
     var visible by remember { mutableStateOf(false) }
     BoxWithConstraints(
-        Modifier.fillMaxWidth().height(208.dp).onVisibilityChanged(minFractionVisible = 0.05f) { visible = it }.clipToBounds().clickable(onClickLabel = tr(R.string.docklet_full_screen_preview), onClick = open).testTag("document_thumbnail"),
+        Modifier.fillMaxWidth().height(DocumentPreviewHeight).onVisibilityChanged(minFractionVisible = 0.05f) { visible = it }.clipToBounds().clickable(onClickLabel = tr(R.string.docklet_full_screen_preview), onClick = open).testTag("document_thumbnail"),
         contentAlignment = Alignment.Center,
     ) {
         if (lang in setOf("md", "json", "csv", "tsv")) {
@@ -382,7 +385,7 @@ internal fun DocumentAttachment(
         border = BorderStroke(0.5.dp, extras.hairline)) {
         Column {
             if (text != null) DocumentThumbnail(lang, text, open)
-            else Box(Modifier.fillMaxWidth().height(104.dp).clickable(onClick = open),
+            else Box(Modifier.fillMaxWidth().height(DocumentPreviewHeight).clickable(onClick = open),
                 contentAlignment = Alignment.Center) {
                 val busyState = openWhenReady || saving || loading
                 Row(
@@ -407,13 +410,13 @@ internal fun DocumentAttachment(
                 }
             }
             HairlineDivider()
-            Row(Modifier.fillMaxWidth().heightIn(min = 42.dp).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(lang.uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(8.dp))
                 Text(media.caption.ifBlank { media.name }, Modifier.weight(1f), maxLines = 1,
                     overflow = if (media.caption.isBlank()) TextOverflow.MiddleEllipsis else TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.labelMedium)
-                if (text != null) IconButton(onClick = {
+                if (text == null) Spacer(Modifier.width(48.dp)) else IconButton(onClick = {
                     DockletHaptics.tick(view)
                     copy()
                     copied = true

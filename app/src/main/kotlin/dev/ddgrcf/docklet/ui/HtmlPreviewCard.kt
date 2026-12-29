@@ -52,6 +52,7 @@ private val HtmlMinimumHeight = 48.dp
 private fun htmlViewportLimit(screenHeight: Dp): Dp =
     (screenHeight * 0.6f - HtmlToolbarHeight).coerceAtLeast(0.dp)
 
+internal val LocalReadingHistory = compositionLocalOf { false }
 internal val LocalHtmlSession = staticCompositionLocalOf<HtmlSession?> { null }
 
 @Composable
@@ -134,6 +135,7 @@ internal fun HtmlPreviewCard(session: HtmlSession, block: MdBlock.Code, copy: ()
                 var measured by rememberSaveable(if (ready) code else null, constraints.maxWidth, maxPx) {
                     mutableIntStateOf(0)
                 }
+                val readingHistory = LocalReadingHistory.current
                 val reserved = if (measured > 0) with(density) { measured.coerceIn(minPx, maxPx).toDp() }
                     else minOf(HtmlPlaceholderHeight, limit)
                 if (page != null && visible && !dialog) {
@@ -145,7 +147,8 @@ internal fun HtmlPreviewCard(session: HtmlSession, block: MdBlock.Code, copy: ()
                     Box(Modifier.fillMaxWidth().height(reserved), contentAlignment = Alignment.Center) {
                         if (!ready) Text(tr(R.string.chat_html_incomplete))
                         else viewport.DocumentSnapshot(code, false, visible && !dialog, tr(R.string.chat_html_hint)) {
-                            measured = it.coerceIn(minPx, maxPx)
+                            // 历史里的被动截图只填充预留区域。主动交互仍按网页实际高度布局。
+                            if (!readingHistory) measured = it.coerceIn(minPx, maxPx)
                         }
                     }
                 }

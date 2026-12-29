@@ -84,6 +84,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import dev.ddgrcf.docklet.util.ChatTrace
@@ -432,6 +433,8 @@ internal fun ChatView(
     lastEventMsFlow: StateFlow<Long>? = null,
     turnStartedMs: Long? = null,
     showCompactionProgress: Boolean = false,
+    headerOverlay: (@Composable () -> Unit)? = null,
+    contextHint: (@Composable () -> Unit)? = null,
 ) {
     val turns = precomputedTurns ?: remember(messages, decodeParts) {
         groupMessagesIntoChatTurns(messages, decodeParts)
@@ -552,6 +555,7 @@ internal fun ChatView(
                     }
                 }
             }
+            headerOverlay?.invoke()
         }
         return
     }
@@ -793,10 +797,10 @@ internal fun ChatView(
         } || (mergeStreamingIntoLastTurn && resolvedDraft.thinking.isNotBlank())
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            // Account for both list insets and the actual space left by the IME/composer.
-            val formHeight = (maxHeight - 28.dp).coerceAtLeast(196.dp)
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        // Account for both list insets and the actual space left by the IME/composer.
+        val formHeight = (maxHeight - 28.dp).coerceAtLeast(196.dp)
+        CompositionLocalProvider(LocalReadingHistory provides !followBottom) {
             LazyColumn(
                 state = listState,
                 // 只预排相邻的一小段，翻回刚经过的消息时复用布局。
@@ -994,6 +998,22 @@ internal fun ChatView(
             }
         }
 
+        // 顶部详情和压缩提示共用浮层，避免互相挡住点击，也不改变列表的可用高度。
+        Column(Modifier.align(Alignment.TopCenter)) {
+            headerOverlay?.invoke()
+            if (contextHint != null && followBottom && !programmaticScrolling) {
+                val roomBelow by remember(listState) {
+                    derivedStateOf {
+                        val info = listState.layoutInfo
+                        val last = info.visibleItemsInfo.lastOrNull()
+                        last != null && last.index == info.totalItemsCount - 1 &&
+                            last.offset + last.size < info.viewportEndOffset / 2
+                    }
+                }
+                if (roomBelow) Spacer(Modifier.weight(1f))
+                Box(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) { contextHint() }
+            }
+        }
         AnimatedVisibility(
             visible = showJumpToBottom && totalItems > 0,
             enter = fadeIn(tween(150)) + scaleIn(initialScale = 0.85f, animationSpec = tween(180)),

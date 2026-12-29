@@ -957,6 +957,12 @@ fun SessionContent(
         }
         wasRunningForHaptic = isRunning
     }
+    var searching by remember(sessionId, viewMode, chatEntry) { mutableStateOf(false) }
+    var compactHintDismissed by rememberSaveable(tool, sessionId) { mutableStateOf(false) }
+    val usagePercent = sessionConfig?.contextUsage?.percent ?: -1
+    val suggestCompact = connected && chat && !searching && !pendingTerminalSwitch &&
+        sessionConfig?.contextUsageConfirmed == true && usagePercent >= 85 && !compactHintDismissed &&
+        !isRunning && !isCompacting && pendingRuntimeRequests.isEmpty()
     var jumpToPendingSignal by remember(sessionId) { mutableIntStateOf(0) }
     var jumpToLatest by remember(sessionId) { mutableIntStateOf(0) }
     val topPendingReq = pendingRuntimeRequests.firstOrNull { it.kind == RuntimeRequestKindUi.APPROVAL }
@@ -1082,7 +1088,6 @@ fun SessionContent(
         }
     }
 
-    var searching by remember(sessionId, viewMode, chatEntry) { mutableStateOf(false) }
     var searchTarget by remember(sessionId, viewMode, chatEntry) { mutableStateOf<String?>(null) }
     val useImmersiveTerminal = viewMode == SessionViewMode.TERMINAL
     Scaffold(
@@ -1465,6 +1470,28 @@ fun SessionContent(
                     streamingDraft = streamingDraft,
                     streamingDraftFlow = streamingDraftFlow,
                     showCompactionProgress = live && isCompacting,
+                    headerOverlay = {
+                        SessionTitleDetailsOverlay(
+                            visible = showExpandedHeader,
+                            sessionId = sessionId,
+                            connectionState = connectionState,
+                            isDemo = isDemo,
+                            sessionConfig = sessionConfig,
+                            onOpenUsage = { openSessionSettings("quota") },
+                            onOpenPreview = onOpenPreview?.let { open -> { dismissConversationChrome(); open() } },
+                        )
+                    },
+                    contextHint = if (!suggestCompact) null else ({
+                        ContextUsageHint(
+                            percent = usagePercent,
+                            onCompact = {
+                                compactHintDismissed = true
+                                DockletHaptics.click(view)
+                                onCompactSession("")
+                            },
+                            onDismiss = { compactHintDismissed = true },
+                        )
+                    }),
                     lastEventMs = lastEventMs,
                     lastEventMsFlow = lastEventMsFlow,
                     turnStartedMs = turnStartedMs,
@@ -1564,17 +1591,6 @@ fun SessionContent(
                         null
                     },
                     modifier = Modifier.fillMaxSize(),
-                )
-
-                SessionTitleDetailsOverlay(
-                    visible = showExpandedHeader,
-                    sessionId = sessionId,
-                    connectionState = connectionState,
-                    isDemo = isDemo,
-                    sessionConfig = sessionConfig,
-                    onOpenUsage = { openSessionSettings("quota") },
-                    onOpenPreview = onOpenPreview?.let { open -> { dismissConversationChrome(); open() } },
-                    modifier = Modifier.align(Alignment.TopCenter),
                 )
 
                 val activeDialog = interactiveDialog
