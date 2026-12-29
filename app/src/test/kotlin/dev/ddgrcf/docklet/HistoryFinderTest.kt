@@ -1,4 +1,4 @@
-// 2026-12-23 工程旧数据兼容、配色保存和拖拽命名。
+// 2026-12-23 工程默认样式、配色保存和拖拽命名。
 // 2026-12-22 验证工程归属、历史定位和正文搜索。
 package dev.ddgrcf.docklet
 
@@ -70,8 +70,8 @@ class HistoryFinderTest {
             val restored = result.bindRestoredConversation(tool, history.convId)
             val current = closed.copy(live = true, sid = restored.id, convId = restored.conversation?.id)
             val neighbor = current.copy(sid = "other", convId = "different")
-            val blocks = orderedBlocks(listOf(current, neighbor), listOf(folder),
-                mapOf(history.memberKey() to folder), ConversationOrder()) { false }
+            val rows = projectBlocks(listOf(current, neighbor), listOf(folder), mapOf(history.memberKey() to folder))
+            val blocks = orderedBlocks(rows, ConversationOrder()) { false }
             assertEquals(tool, listOf(current), blocks.single { it.folder == folder }.rows)
             assertEquals(tool, listOf(neighbor), blocks.single { it.folder == null }.rows)
             assertSame(restored, restored.bindRestoredConversation(tool, history.convId))
@@ -100,14 +100,12 @@ class HistoryFinderTest {
         assertTrue(ProjectDrop("a", null, "key", "New").highlights("a", null))
     }
 
-    /** 旧版无颜色字段时跟随主题，改名和移入对话保留自选配色。 */
+    /** 新工程默认跟随主题，改名和移入对话保留自选配色。 */
     @Test fun projectTint() {
-        val old = kotlinx.serialization.json.Json.decodeFromString<ConversationProject>(
-            """{"id":"p","name":"Task","members":[]}""")
-        assertEquals("默认", old.tint)
-        assertEquals(ProjectIcon.Folder, old.symbol)
-        assertEquals(ProjectIcon.Folder, old.copy(icon = "unknown").symbol)
-        val colored = old.copy(tint = "紫藤", icon = "terminal")
+        val project = ConversationProject("p", "Task", emptySet())
+        assertEquals("默认", project.tint)
+        assertEquals(ProjectIcon.Folder, project.symbol)
+        val colored = project.copy(tint = "紫藤", icon = "terminal")
         val updated = listOf(colored).putProject(colored.copy(name = "Team", members = setOf(row.memberKey())))
         val json = kotlinx.serialization.json.Json
         val raw = json.encodeToString(ConversationProject.serializer(), updated.single())
@@ -131,7 +129,7 @@ class HistoryFinderTest {
         assertEquals("a".repeat(35), projectTitle("a".repeat(35) + "🌲", existing))
     }
 
-    /** 移出后解散自动工程。改名再改回仍保留，旧数据不推断。 */
+    /** 移出后解散自动工程。改名再改回仍保留。 */
     @Test fun detachAndKeepCustomized() {
         val a = ConversationProject("a", "A", setOf("x", "y"), automatic = true)
         val b = ConversationProject("b", "B", setOf("x", "z"), automatic = true)
@@ -142,7 +140,7 @@ class HistoryFinderTest {
         assertFalse(restored.removeMember("x").removeMember("y").single().automatic)
         val colored = listOf(a).putProject(a.copy(tint = "紫藤"))
         assertEquals("紫藤", colored.removeMember("y").single().tint)
-        assertFalse(ConversationProject("old", "A", setOf("x")).automatic)
+        assertFalse(ConversationProject("manual", "A", setOf("x")).automatic)
     }
 
     /** 工程占据目标会话的位置，解散后的顺序仍由会话列表决定。 */
@@ -180,5 +178,73 @@ class HistoryFinderTest {
         val pending = active.copy(convId = null)
         val bound = order.move("", keys, pending.memberKey(), "x", true).bind(listOf(active))
         assertEquals(active.memberKey(), bound.scopes.getValue("")[2])
+    }
+
+    @Test fun activityAndReconnectDoNotResortSessionsOrProjects() {
+        val rows = List(5) { active.copy(sid = "s$it", convId = "c$it") }
+        val grouped = setOf(rows[2].memberKey(), rows[3].memberKey())
+        val folder = ConversationProject("p", "Work", grouped)
+        val owners = grouped.associateWith { folder }
+        fun blocks(list: List<SessionEntity>) = projectBlocks(list, listOf(folder), owners)
+        val order = ConversationOrder().reconcile(blocks(rows), owners)
+        val refreshed = rows.reversed().map { it.copy(lastActivityMs = 100L, activity = "IDLE") }
+        val afterEmpty = order.reconcile(blocks(emptyList()), owners)
+        assertEquals(order, afterEmpty.reconcile(blocks(refreshed), owners))
+        val sorted = orderedBlocks(blocks(refreshed), order) { false }
+        assertEquals(rows.map { it.sid }, sorted.flatMap { it.rows }.map { it.sid })
+        val collapsed = sessionSections(sorted, emptySet())
+        assertEquals(listOf(true, false, true, true), collapsed.map { it.header })
+        assertNull(collapsed.locateSession(rows[2].memberKey()))
+        assertEquals(5, collapsed.locateSession(rows[4].memberKey())?.first)
+        val expanded = sessionSections(sorted, setOf(folder.id))
+        assertEquals(5, expanded.locateSession(rows[3].memberKey())?.first)
+        assertEquals(7, expanded.locateSession(rows[4].memberKey())?.first)
+    }
+
+    @Test fun newRowsEnterTheirOwnScopeAfterPinsAndKeepTheirSlotWhenBound() {
+        val pinned = active.copy(sid = "p", convId = "p")
+        val pending = active.copy(sid = "new", convId = null)
+        val other = active.copy(sid = "other", convId = "other")
+        val folder = ConversationProject("work", "Work", setOf(active.memberKey(), pinned.memberKey(), pending.memberKey()))
+        val owners = folder.members.associateWith { folder }
+        fun blocks(vararg rows: SessionEntity) = projectBlocks(rows.toList(), listOf(folder), owners)
+        val before = ConversationOrder().reconcile(blocks(active, pinned), owners)
+        val current = blocks(pinned, active, pending, other)
+        val order = before.reconcile(current, owners)
+        val sorted = orderedBlocks(current, order) { it == pinned }
+        assertEquals(other, sorted.first().rows.single())
+        assertEquals(listOf(pinned, pending, active), sorted.last().rows)
+        val bound = pending.copy(convId = "bound")
+        assertEquals(bound.memberKey(), order.bind(listOf(bound)).scopes.getValue(folder.id).first())
+        assertEquals(listOf(pending, active, pinned), orderedBlocks(current, order) { false }.last().rows)
+    }
+
+    @Test fun menuGroupingAndDissolutionKeepTheSurroundingRows() {
+        val rows = List(4) { active.copy(sid = "s$it", convId = "c$it") }
+        val keys = rows.map { it.memberKey() }
+        val folder = ConversationProject("a", "A", setOf(keys[1], keys[2]))
+        val owners = folder.members.associateWith { folder }
+        val before = ConversationOrder().reconcile(projectBlocks(rows, emptyList(), emptyMap()), emptyMap())
+        val grouped = before.reconcile(projectBlocks(rows, listOf(folder), owners), owners)
+        assertEquals(listOf(keys[0], "folder:a", keys[3]), grouped.scopes[""])
+        val detached = grouped.reconcile(projectBlocks(rows.reversed(), emptyList(), emptyMap()), emptyMap())
+        assertEquals(keys, detached.scopes[""])
+        assertFalse("a" in detached.scopes)
+    }
+
+    @Test fun folderCenterToleratesJitterButStillAllowsDeliberateEdgeDrops() {
+        assertEquals(FolderZone.BEFORE, folderZone(8f, 48f, 6f, false))
+        assertEquals(FolderZone.INSIDE, folderZone(11f, 48f, 6f, false))
+        for (y in listOf(8f, 10f, 24f, 37f, 40f)) {
+            assertEquals(FolderZone.INSIDE, folderZone(y, 48f, 6f, true))
+        }
+        assertEquals(FolderZone.BEFORE, folderZone(3f, 48f, 6f, true))
+        assertEquals(FolderZone.AFTER, folderZone(45f, 48f, 6f, true))
+        val drag = ProjectDrag()
+        val folder = ProjectDrop("folder:p", "p", null, "Work")
+        drag.hover(folder)
+        assertEquals(folder, drag.ready)
+        drag.hover(ProjectDrop("x", null, "other", "New"))
+        assertNull(drag.ready)
     }
 }

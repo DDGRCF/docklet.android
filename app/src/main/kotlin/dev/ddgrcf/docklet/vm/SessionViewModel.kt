@@ -76,6 +76,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -110,7 +111,13 @@ class SessionViewModel @Inject constructor(
     val connectionState: StateFlow<ConnectionState> = repo.connectionState
     internal fun bridgeOnline(bridgeId: String) = repo.observeBridgeOnline(bridgeId)
     internal fun liveActivity(bridgeId: String, sid: String, tool: String, convId: String) =
-        repo.activityFeed.observe(bridgeId, sid, tool, convId)
+        repo.activityFeed.observe(bridgeId, sid, tool, convId).onEach { activity ->
+            // 页面从后台恢复也会重新订阅。只确认当前可见的实际实例，避免误清另一条会话。
+            if (activity?.unseenCompletion == true && !previewingHistory && this.bridgeId == bridgeId &&
+                this.routeSid == sid && this.sid.isNotBlank()) {
+                repo.notifySessionOpened(bridgeId, this.sid)
+            }
+        }
 
     /** 阶段跟随已验序的草稿，不另订阅消息。按阶段去重，逐字输出不会刷新整个列表。 */
     private suspend fun publishWorkPhase(bridge: String, session: String, agent: String) {
@@ -864,6 +871,7 @@ class SessionViewModel @Inject constructor(
             _sentAttachmentText.value = null
             _sendingFiles.value = false
             _pendingAttachments.value = emptyList()
+            _pendingAgentReferences.value = emptyList()
             mediaController.reset()
         }
         this.bridgeId = bridgeId
@@ -871,7 +879,6 @@ class SessionViewModel @Inject constructor(
         _nativeTitle.value = ""
         this.routeSid = sid
         previewingHistory = historyOnly
-            _pendingAgentReferences.value = emptyList()
         _previewOwner.value = null
         _sessionClosed.value = false
         this.tool = tool
@@ -1116,6 +1123,7 @@ class SessionViewModel @Inject constructor(
                 launch { publishWorkPhase(bridgeId, sess.id, tool) }
                 _isRpcSession.value = repo.isRpcSession(bridgeId, sess.id)
                 dev.ddgrcf.docklet.nav.ActiveSessionTracker.enter(bridgeId, sess.id)
+                repo.notifySessionOpened(bridgeId, sess.id)
                 coordinator.setContentDemand(
                     bridgeId,
                     sess.id,
@@ -1772,6 +1780,7 @@ class SessionViewModel @Inject constructor(
             return
         }
         if (sendingAttachments?.isActive == true) return
+        val references = _pendingAgentReferences.value
         _sendingFiles.value = true
         val job = viewModelScope.launch {
             val resolvedSid = awaitResumeReady() ?: return@launch
@@ -1780,7 +1789,6 @@ class SessionViewModel @Inject constructor(
                 atts.map { att ->
                     async {
                         val cached = att.uploadedRelPath
-        val references = _pendingAgentReferences.value
                         if (!cached.isNullOrBlank()) {
                             return@async att to Result.success(cached)
                         }
@@ -1835,13 +1843,13 @@ class SessionViewModel @Inject constructor(
                 val optId = enqueueOptimisticTurnIfSubmitted(payload, submit, delivery)
                 runCatchingNonCancel { repo.sendInput(currentBridgeId, resolvedSid, payload, submit, optId, delivery, referenceIds) }
                     .onFailure { err ->
+                        if (bridgeId != currentBridgeId || sid != resolvedSid) return@launch
                         rollbackOptimisticTurn(optId)
                         if (references.isNotEmpty()) _pendingAgentReferences.compareAndSet(emptyList(), references)
                         _toast.value = tr(R.string.docklet_send_after_upload_error, formatUserFacingError(err, tr(R.string.docklet_failed_to_send)))
                         return@launch
                     }
             }
-                        if (bridgeId != currentBridgeId || sid != resolvedSid) return@launch
             val uploadedIds = atts.mapTo(HashSet()) { it.id }
             _pendingAttachments.update { list -> list.filterNot { it.id in uploadedIds } }
             _sentAttachmentText.value = text

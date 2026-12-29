@@ -349,7 +349,13 @@ private fun ConversationLoadingSkeleton(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                AgentIconOrAvatar(tool = tool, defaultSize = 18.dp, avatarSize = 26.dp, phase = "thinking")
+                SessionAvatar(
+                    tool = tool,
+                    slot = SessionAvatarSlot.STAGE,
+                    size = 26.dp,
+                    defaultSize = 18.dp,
+                    phase = "thinking",
+                )
                 Box(
                     modifier = Modifier
                         .width(88.dp)
@@ -516,7 +522,7 @@ internal fun ChatView(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        AgentIconOrAvatar(tool = tool, defaultSize = 36.dp, avatarSize = 52.dp, phase = "dispatch")
+                        SessionAvatar(tool = tool, slot = SessionAvatarSlot.STAGE, phase = "dispatch")
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = tr(R.string.docklet_connecting_to_session, LocalAgentIdentities.current?.getOrNull(LocalSessionAvatarKey.current, tool)?.name ?: ToolVisuals.label(tool)),
@@ -558,7 +564,7 @@ internal fun ChatView(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        AgentIconOrAvatar(tool = tool, defaultSize = 36.dp, avatarSize = 52.dp, phase = "wave")
+                        SessionAvatar(tool = tool, slot = SessionAvatarSlot.STAGE, phase = "wave")
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = tr(R.string.docklet_connected_to_session, LocalAgentIdentities.current?.getOrNull(LocalSessionAvatarKey.current, tool)?.name ?: ToolVisuals.label(tool)),
@@ -1027,20 +1033,17 @@ internal fun ChatView(
             }
         }
 
-        // 顶部详情和压缩提示共用浮层，避免互相挡住点击，也不改变列表的可用高度。
-        Column(Modifier.align(Alignment.TopCenter)) {
-            headerOverlay?.invoke()
-            if (contextHint != null && followBottom && !programmaticScrolling) {
-                val roomBelow by remember(listState) {
-                    derivedStateOf {
-                        val info = listState.layoutInfo
-                        val last = info.visibleItemsInfo.lastOrNull()
-                        last != null && last.index == info.totalItemsCount - 1 &&
-                            last.offset + last.size < info.viewportEndOffset / 2
-                    }
-                }
-                if (roomBelow) Spacer(Modifier.weight(1f))
-                Box(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) { contextHint() }
+        if (headerOverlay != null) {
+            Box(Modifier.align(Alignment.TopCenter)) { headerOverlay() }
+        }
+        // 压缩提示固定浮在输入框正上方，不顶动消息列表、不挤占输入栏，翻看历史时自动隐藏让位。
+        if (contextHint != null && followBottom && !programmaticScrolling) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                contextHint()
             }
         }
         AnimatedVisibility(
@@ -1203,16 +1206,10 @@ private data class AssistantTurnMenuTarget(
 
 @Composable
 private fun ReplyAvatar(tool: String, mirrorHeader: Boolean) {
-    val controller = if (mirrorHeader) LocalAgentAvatarController.current else null
-    val session = LocalSessionAvatarKey.current
-    val identity = if (controller != null && session.isNotBlank() && tool.isNotBlank()) {
-        LocalAgentIdentities.current?.getOrNull(session, tool)
-    } else null
-    if (identity != null && controller != null) {
-        MirroredAgentAvatar(identity, ReplyAvatarSize, controller, modifier = Modifier.testTag("latest_reply_avatar"))
-    } else {
-        AgentIconOrAvatar(tool, defaultSize = ReplyIconSize, avatarSize = ReplyAvatarSize)
-    }
+    SessionAvatar(
+        tool = tool,
+        slot = if (mirrorHeader) SessionAvatarSlot.REPLY_LIVE else SessionAvatarSlot.REPLY_STILL,
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)

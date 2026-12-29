@@ -107,7 +107,9 @@ internal data class LiveWorkSummary(
  * - session error (`-> ERROR` edge) -> high-priority alert
  * - approval resolved elsewhere / session closed -> matching notification cancelled + summary updated
  */
-internal class LiveSessionActivityRegistry {
+internal class LiveSessionActivityRegistry(
+    private val viewing: (String, String) -> Boolean = ActiveSessionTracker::isViewing,
+) {
     class RequestNotice(val id: Int, val deadlineMs: Long?)
     private data class PendingInput(val summary: String, val blocking: Boolean)
 
@@ -124,6 +126,7 @@ internal class LiveSessionActivityRegistry {
         var instanceId: String = "",
         var lastReplyPreview: String = "",
         var groupManaged: Boolean = false,
+        var unseenCompletion: Boolean = false,
         var turnStartedMs: Long = 0L,
         val notices: MutableMap<String, RequestNotice> = mutableMapOf(),
         val pendingApprovals: LinkedHashMap<String, String> = LinkedHashMap(),
@@ -219,8 +222,12 @@ internal class LiveSessionActivityRegistry {
 
     private fun publishActivitiesLocked() {
         val next = watches.mapValues { (_, w) ->
+            if (w.running == true || w.groupManaged || w.baseState == SessionActivityState.ERROR) {
+                w.unseenCompletion = false
+            }
             deriveActivityLocked(w).copy(
                 tasks = w.tasks, tool = w.tool, conversation = w.convId, groupManaged = w.groupManaged,
+                unseenCompletion = w.unseenCompletion,
             )
         }
         if (next != _liveActivities.value) {
@@ -228,7 +235,17 @@ internal class LiveSessionActivityRegistry {
         }
     }
 
-    private fun consumeTurnDurationLocked(w: SessionWatch, nowMs: Long = System.currentTimeMillis()): Long {
+    fun markViewed(key: String) = synchronized(mu) {
+        val watch = watches[key] ?: return@synchronized
+        if (watch.unseenCompletion) {
+            watch.unseenCompletion = false
+            publishActivitiesLocked()
+        }
+    }
+
+    /** 只消费与通知相同的完成事件。初次加载、刷新、工具间的草稿间隔不产生完成提醒。 */
+    private fun completeTurnLocked(w: SessionWatch, nowMs: Long): Long {
+        w.unseenCompletion = !w.groupManaged && !viewing(w.bridgeId, w.sid)
         val start = w.turnStartedMs
         w.turnStartedMs = 0L
         return if (start > 0L) (nowMs - start).coerceAtLeast(0L) else 0L
@@ -304,17 +321,16 @@ internal class LiveSessionActivityRegistry {
                 else -> Unit
             }
         }
-        publishActivitiesLocked()
-
         val turnCompleted = specified && wasRunning && act == SessionActivityState.IDLE
         val durationMs = when {
-            turnCompleted -> consumeTurnDurationLocked(w, nowMs)
+            turnCompleted -> completeTurnLocked(w, nowMs)
             specified && (act == SessionActivityState.IDLE || act == SessionActivityState.ERROR) -> {
                 w.turnStartedMs = 0L
                 0L
             }
             else -> 0L
         }
+        publishActivitiesLocked()
         val enteredError = wasInitialized && act == SessionActivityState.ERROR && prevBase != SessionActivityState.ERROR
         SessionUpdateOutcome(
             replacedNotificationIds = replaced,
@@ -356,9 +372,9 @@ internal class LiveSessionActivityRegistry {
             w.baseState = SessionActivityState.IDLE
             w.statusText = ""
         }
-        publishActivitiesLocked()
         val turnCompleted = was && !nowRunning
-        val durationMs = if (turnCompleted) consumeTurnDurationLocked(w, nowMs) else 0L
+        val durationMs = if (turnCompleted) completeTurnLocked(w, nowMs) else 0L
+        publishActivitiesLocked()
         SessionUpdateOutcome(
             turnCompleted = turnCompleted,
             turnDurationMs = durationMs,
@@ -664,6 +680,7 @@ class AgentEventNotifier @Inject constructor(
     fun onSessionOpened(bridgeId: String, sid: String) {
         if (bridgeId.isBlank() || sid.isBlank()) return
         val key = key(bridgeId, sid)
+        registry.markViewed(key)
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
         nm.cancel(turnNotifId(key))
         nm.cancel(errorNotifId(key))

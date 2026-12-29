@@ -216,11 +216,20 @@ internal fun SessionProjectPicker(
 @Composable
 internal fun ProjectFolder(project: ConversationProject, rows: List<SessionEntity>, expanded: Boolean,
     activities: Map<String, SessionLiveActivity>, onOpen: () -> Unit, onMenu: () -> Unit,
-    onLongPress: () -> Unit, motion: FolderMotion? = null) {
+    onLongPress: () -> Unit, motion: FolderMotion? = null, online: Boolean = true) {
     val colors = MaterialTheme.colorScheme
     val view = LocalView.current
-    val working = rows.count {
-        it.live && (activities[it.sid] ?: it.toFallbackActivity()).state == SessionActivityState.WORKING
+    var working = 0
+    var pending = 0
+    var completed = 0
+    for (row in rows) {
+        if (!row.live || !online) continue
+        val activity = activities[row.sid] ?: row.toFallbackActivity()
+        when (activity.state) {
+            SessionActivityState.APPROVAL, SessionActivityState.INPUT, SessionActivityState.ERROR -> pending++
+            SessionActivityState.WORKING -> working++
+            SessionActivityState.IDLE -> if (activity.unseenCompletion) completed++
+        }
     }
     val counts = tr(R.string.docklet_current_sessions_conversations_total, rows.size, project.members.size)
     Row(Modifier.fillMaxWidth()
@@ -251,6 +260,16 @@ internal fun ProjectFolder(project: ConversationProject, rows: List<SessionEntit
             Spacer(Modifier.width(6.dp))
             Text(tr(R.string.docklet_running_5, working), style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (!expanded && pending + completed > 0) {
+            val count = pending + completed
+            val description = tr(R.string.docklet_sessions_to_review, count)
+            val tint = if (pending > 0) DockletThemeExtras.colors.warning else colors.primary
+            Text(count.toString(), Modifier.padding(start = 8.dp)
+                .clearAndSetSemantics { contentDescription = description }
+                .background(tint.copy(alpha = .13f), CircleShape)
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+                style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1)
         }
         IconButton(onClick = onMenu) {
             Icon(Icons.Rounded.MoreHoriz, tr(R.string.docklet_project_actions, project.name),

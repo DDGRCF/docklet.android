@@ -935,6 +935,8 @@
     <string name="docklet_parent_2">"上级 "</string>
     <string name="docklet_parent_directory">上级目录</string>
     <string name="docklet_paste">粘贴</string>
+    <string name="docklet_nudge_add">添加</string>
+    <string name="docklet_nudge_enable">开启</string>
     <string name="docklet_paste_suggestions">粘贴提醒</string>
     <string name="docklet_paste_to_computer">粘贴到电脑</string>
     <string name="docklet_pause">暂停</string>
@@ -1129,6 +1131,7 @@
     <string name="docklet_running_3">正在执行</string>
     <string name="docklet_running_4">执行中</string>
     <string name="docklet_running_5">%1$s 个运行中</string>
+    <string name="docklet_sessions_to_review">%1$s 个会话待查看</string>
     <string name="docklet_running_last_time">上次运行中</string>
     <string name="docklet_same_workspace">同一工作区</string>
     <string name="docklet_sampling">采样中…</string>

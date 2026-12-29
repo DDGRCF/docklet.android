@@ -1030,6 +1030,7 @@ fun SessionContent(
     }
     var dismissSignal by rememberSaveable { mutableIntStateOf(0) }
     var hasComposerPopup by remember { mutableStateOf(false) }
+    var hasPasteHint by remember(sessionId) { mutableStateOf(false) }
 
     val density = LocalDensity.current
     val showThresholdPx = with(density) { 18.dp.toPx() }
@@ -1275,6 +1276,8 @@ fun SessionContent(
                 },
                 screenLines = screenLines,
                 onPopupVisibleChanged = { hasComposerPopup = it },
+                onPasteHintVisibleChanged = { hasPasteHint = it },
+                allowPhotoOffer = !suggestCompact,
                 onSearchFiles = onSearchFiles,
                 onClearQuote = { quotedMessage = null },
                 onAddAttachments = onAddAttachments,
@@ -1474,7 +1477,16 @@ fun SessionContent(
                             onOpenPreview = onOpenPreview?.let { open -> { dismissConversationChrome(); open() } },
                         )
                     },
-                    contextHint = if (!suggestCompact) null else ({
+                    contextHint = if (
+                        !suggestCompact ||
+                        hasComposerPopup ||
+                        hasPasteHint ||
+                        sendingFiles ||
+                        quotedMessage != null ||
+                        pendingAttachments.isNotEmpty() ||
+                        pendingAgentReferences.isNotEmpty() ||
+                        (!isRpcSession && interactiveDialog?.open == true)
+                    ) null else ({
                         ContextUsageHint(
                             percent = usagePercent,
                             onCompact = {
@@ -1482,7 +1494,10 @@ fun SessionContent(
                                 DockletHaptics.click(view)
                                 onCompactSession("")
                             },
-                            onDismiss = { compactHintDismissed = true },
+                            onDismiss = {
+                                DockletHaptics.tick(view)
+                                compactHintDismissed = true
+                            },
                         )
                     }),
                     lastEventMs = lastEventMs,

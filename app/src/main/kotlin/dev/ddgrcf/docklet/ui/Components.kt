@@ -188,9 +188,11 @@ internal fun SessionActivityBadge(
 ) {
     val colors = MaterialTheme.colorScheme
     val warning = DockletThemeExtras.colors.warning
+    val completed = activity?.state == SessionActivityState.IDLE && activity.unseenCompletion
     val (label, icon, tone) = when (activity?.state) {
         SessionActivityState.WORKING -> Triple(tr(R.string.docklet_working_2), null, colors.secondary)
-        SessionActivityState.IDLE -> Triple(tr(R.string.docklet_idle), null, colors.onSurfaceVariant)
+        SessionActivityState.IDLE -> if (completed) Triple(tr(R.string.docklet_completed), null, colors.primary)
+            else Triple(tr(R.string.docklet_idle), null, colors.onSurfaceVariant)
         SessionActivityState.INPUT -> Triple(tr(R.string.docklet_waiting_for_your_answer), Icons.Rounded.HelpOutline, warning)
         SessionActivityState.APPROVAL -> Triple(tr(R.string.docklet_awaiting_approval), Icons.Rounded.GppMaybe, warning)
         SessionActivityState.ERROR -> Triple(tr(R.string.docklet_unexpected_interruptions), Icons.Rounded.ErrorOutline, colors.error)
@@ -209,6 +211,7 @@ internal fun SessionActivityBadge(
         ) {
             when {
                 icon != null -> Icon(icon, null, Modifier.size(size), tint = tone)
+                completed -> Box(Modifier.size(8.dp).background(tone, CircleShape))
                 activity?.state == SessionActivityState.IDLE ->
                     Box(Modifier.size(6.dp).background(tone.copy(alpha = .65f), CircleShape))
                 else -> CircularProgressIndicator(Modifier.size(size - 4.dp), color = tone, strokeWidth = 2.dp)

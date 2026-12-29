@@ -50,6 +50,7 @@ data class SessionLiveActivity(
     val tool: String = "",
     val conversation: String = "",
     val groupManaged: Boolean = false,
+    val unseenCompletion: Boolean = false,
 ) {
     internal fun matches(agent: String, convId: String): Boolean =
         (tool.isBlank() || agent.isBlank() || tool.equals(agent, ignoreCase = true)) &&

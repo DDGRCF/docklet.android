@@ -1,4 +1,4 @@
-// 2026-12-23 长按拖放整理会话，目标停留后松手提交。
+// 2026-12-23 长按拖放整理会话。
 package dev.ddgrcf.docklet.ui
 
 import dev.ddgrcf.docklet.R
@@ -52,7 +52,22 @@ internal fun projectTitle(title: String, projects: List<ConversationProject>): S
 }
 
 /** 同一行改了归属时，旧的松手确认作废。 */
-internal data class ProjectDrop(val row: String, val folder: String?, val other: String?, val name: String, val remove: Boolean = false, val insert: InsertAt? = null)
+internal data class ProjectDrop(val row: String, val folder: String?, val other: String?, val name: String, val remove: Boolean = false, val insert: InsertAt? = null) {
+    // 只有把两条独立会话合并为新工程需要停留确认。
+    val needsHold get() = other != null
+}
+
+internal enum class FolderZone { BEFORE, INSIDE, AFTER }
+
+/** 工程中央用于收纳。进入后需要明确移向边缘才切换到插入线。 */
+internal fun folderZone(y: Float, height: Float, margin: Float, inside: Boolean): FolderZone {
+    val edge = if (inside) (height * .20f - margin).coerceAtLeast(height * .12f) else height * .20f
+    return when {
+        y < edge -> FolderZone.BEFORE
+        y > height - edge -> FolderZone.AFTER
+        else -> FolderZone.INSIDE
+    }
+}
 
 /** 以拖起之前的轮廓判定进出，收拢后的尺寸不会改变命中区。 */
 internal data class DragGroup(val id: String, val top: Float, val bottom: Float,
@@ -149,11 +164,11 @@ internal class ProjectDrag {
         source = row
     }
 
-    /** 切换目标立即撤销确认，即使一帧之内离开再返回也重新计时。 */
+    /** 加入已有工程立即生效。离开新建目标时撤销停留确认。 */
     fun hover(next: ProjectDrop?) {
         if (target != next) {
             target = next
-            ready = null
+            ready = next?.takeUnless { it.needsHold }
         }
     }
 
@@ -190,14 +205,12 @@ internal fun projectGestures(
     val edge = with(LocalDensity.current) { 48.dp.toPx() }
     val detach = with(LocalDensity.current) { 66.dp.toPx() }
     val margin = with(LocalDensity.current) { 6.dp.toPx() }
-    val leaving = drag.target?.remove == true || drag.holdLayout
-    LaunchedEffect(leaving, drag.generation, drag.holdLayout) {
+    // 拖动中保留原行的高度。提前收拢会把另一个工程从静止的指尖下移走。
+    LaunchedEffect(drag.generation, drag.holdLayout) {
+        if (!drag.holdLayout) return@LaunchedEffect
         val anim = drag.departure
-        val to = if (leaving) 1f else 0f
-        if (anim.value != to) {
-            val duration = if (drag.group?.dissolve == true) 470 else 320
-            anim.animateTo(to, tween((duration * abs(anim.value - to)).roundToInt().coerceAtLeast(1), easing = LinearEasing))
-        }
+        val duration = if (drag.group?.dissolve == true) 470 else 320
+        anim.animateTo(1f, tween(duration, easing = LinearEasing))
         if (drag.departure === anim && drag.holdLayout) {
             drag.group = null
             drag.holdLayout = false
@@ -210,16 +223,33 @@ internal fun projectGestures(
         if (p.x !in 0f..layout.viewportSize.width.toFloat() || p.y !in 0f..layout.viewportSize.height.toFloat()) return null
         val group = drag.group
         val dx = p.x - drag.down.x
-        val dy = p.y - drag.down.y
-        val outside = group?.outside(p.y, dx, detach, margin, drag.target?.remove == true) == true
         val items = layout.visibleItemsInfo.filter { it.key is String && it.size > 0 }
         val item = items.firstOrNull { p.y >= it.offset && p.y < it.offset + it.size }
         val key = item?.key as? String
+        // 边缘滚动后仍按实际归属判定组内排序，横向拖出才解除归属。
+        val outside = group != null && if (key in group.members || key == "folder:${group.id}") {
+            abs(dx) >= detach + (if (drag.target?.remove == true) -margin else margin)
+        } else group.outside(p.y, dx, detach, margin, drag.target?.remove == true)
+        if (group != null && !outside && key == "folder:${group.id}") {
+            val first = group.members.firstOrNull() ?: return null
+            return insertion(s, first, false, false)
+        }
+        if (s.session != null && item != null && key != null) {
+            val destination = resolveNow(s, key)?.takeIf { it.folder != null && it.folder != group?.id }
+            if (destination != null && key == "folder:${destination.folder}") {
+                val zone = folderZone(p.y - item.offset, item.size.toFloat(), margin, drag.target == destination)
+                if (zone == FolderZone.INSIDE) return destination
+                return insertion(s, key, zone == FolderZone.AFTER, group != null)
+            }
+            // 展开工程的成员直接指示插入位置；不需要先横向拉出再移入。
+            if (destination != null) {
+                val center = item.offset + item.size / 2f
+                val previous = drag.target?.takeIf { it.row == key }?.insert
+                val after = if (previous != null && abs(p.y - center) < margin) previous.after else p.y >= center
+                return insertion(s, key, after, group != null) ?: destination
+            }
+        }
         if (outside) {
-            // 拖出后只参考仍然可见的外层行，收起后的源行不能再作为参照。
-            val other = key?.let { resolveNow(s, it) }
-            if (other?.folder != null && other.folder != group?.id && abs(dx) < detach &&
-                item != null && abs(p.y - item.offset - item.size / 2f) < item.size * .22f) return other
             val nearest = items.filter { it.key != s.sid }.minByOrNull { abs(p.y - it.offset - it.size / 2f) }
             if (nearest != null) {
                 insertion(s, nearest.key as String, p.y >= nearest.offset + nearest.size / 2f, true)?.let { return it }
@@ -234,7 +264,7 @@ internal fun projectGestures(
         val fraction = (p.y - item.offset) / item.size
         // 会话中央保留合并区；工程本身和同组成员可在整行换位。
         if (fraction < .28f || fraction > .72f || group != null || s.block != null) {
-            val after = if (fraction in 0.28f..0.72f) dy > 0 else fraction > .5f
+            val after = if (fraction in 0.28f..0.72f) p.y > drag.down.y else fraction > .5f
             insertion(s, key, after, false)?.let { return it }
         }
         return if (group == null && s.session != null) resolveNow(s, key) else null
@@ -243,10 +273,11 @@ internal fun projectGestures(
         val p = drag.finger
         val bounds = list.layoutInfo.viewportSize
         val next = hit()
+        val scrollEdge = if (next?.folder != null && next.insert == null) margin * 2f else edge
         drag.edgeSpeed = when {
-            (drag.group != null && next?.insert == null) || p.y !in 0f..bounds.height.toFloat() || p.x !in 0f..bounds.width.toFloat() -> 0f
-            p.y < edge && list.canScrollBackward -> p.y - edge
-            p.y > bounds.height - edge && list.canScrollForward -> p.y - bounds.height + edge
+            p.y !in 0f..bounds.height.toFloat() || p.x !in 0f..bounds.width.toFloat() -> 0f
+            p.y < scrollEdge && list.canScrollBackward -> p.y - scrollEdge
+            p.y > bounds.height - scrollEdge && list.canScrollForward -> p.y - bounds.height + scrollEdge
             else -> 0f
         }
         drag.hover(if (drag.edgeSpeed == 0f || next?.insert != null) next else null)
@@ -266,7 +297,7 @@ internal fun projectGestures(
     }
     LaunchedEffect(drag.target) {
         val target = drag.target ?: return@LaunchedEffect
-        if (!target.remove && target.insert == null) delay(175)
+        if (target.needsHold) delay(175)
         if (target == drag.target && hit() == target) {
             drag.ready = target
             DockletHaptics.tick(view)
@@ -284,20 +315,13 @@ internal fun projectGestures(
                     if (change.id != down.id || change.isConsumed) break
                     val source = drag.source?.takeIf { drag.landing == null }
                     if (source != null) {
-                        // 收拢动画会改变行坐标。手指没有再移动时，沿用用户看到的插入线。
-                        val shown = drag.target?.takeIf {
-                            it.insert != null && !change.pressed && change.position == drag.finger
-                        }
                         drag.finger = change.position
                         if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) drag.moving = true
-                        if (drag.moving && shown == null) update()
+                        if (drag.moving) update()
                         if (!change.pressed) {
                             if (!drag.moving) openMenu(source)
                             else {
-                                val candidate = shown ?: hit()
-                                if (candidate != null && (candidate.remove || candidate.insert != null || candidate == drag.ready)) {
-                                    destination = commit(source, candidate)
-                                }
+                                drag.ready?.let { destination = commit(source, it) }
                             }
                         }
                         change.consume()

@@ -955,6 +955,8 @@
     <string name="docklet_parent_2">"Parent "</string>
     <string name="docklet_parent_directory">Parent directory</string>
     <string name="docklet_paste">Paste</string>
+    <string name="docklet_nudge_add">Add</string>
+    <string name="docklet_nudge_enable">Enable</string>
     <string name="docklet_paste_suggestions">Paste suggestions</string>
     <string name="docklet_paste_to_computer">Paste to workstation</string>
     <string name="docklet_pause">Pause</string>
@@ -1154,6 +1156,7 @@
     <string name="docklet_running_3">Running</string>
     <string name="docklet_running_4">Running</string>
     <string name="docklet_running_5">%1$s running</string>
+    <string name="docklet_sessions_to_review">Sessions needing attention · %1$s</string>
     <string name="docklet_running_last_time">Running last time</string>
     <string name="docklet_same_workspace">Same workspace</string>
     <string name="docklet_sampling">Sampling…</string>

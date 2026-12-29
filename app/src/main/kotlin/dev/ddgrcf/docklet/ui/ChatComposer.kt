@@ -20,6 +20,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -64,6 +65,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -119,7 +121,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.ddgrcf.docklet.core.ansi.AnsiLine
 import dev.ddgrcf.docklet.core.store.SessionEntity
-import dev.ddgrcf.docklet.motion.MotionContext
 import dev.ddgrcf.docklet.proto.v1.Key
 import dev.ddgrcf.docklet.ui.theme.DockletThemeExtras
 import dev.ddgrcf.docklet.vm.MediaKind
@@ -174,6 +175,8 @@ internal fun SessionComposer(
     onOpenDiff: () -> Unit = {},
     screenLines: List<AnsiLine>,
     onPopupVisibleChanged: (Boolean) -> Unit = {},
+    onPasteHintVisibleChanged: (Boolean) -> Unit = {},
+    allowPhotoOffer: Boolean = true,
     onSearchFiles: (String) -> Unit,
     onClearQuote: () -> Unit,
     onAddAttachments: (List<PendingAttachment>) -> Unit,
@@ -643,14 +646,20 @@ internal fun SessionComposer(
             )
         }
 
-        if (draftKey.isNotBlank() && busyPicker == null && !resolving && !sendingFiles &&
+        val allowPasteHint = draftKey.isNotBlank() && busyPicker == null && !resolving && !sendingFiles &&
             !showSlashPopup && !showAtPopup && !showChatFileExplorer && !showMediaSheet &&
-            pendingRuntimeRequests.isEmpty() && pendingAttachments.isEmpty()
-        ) {
+            pendingRuntimeRequests.isEmpty() && pendingAttachments.isEmpty() &&
+            quotedMessage == null && pendingAgentReferences.isEmpty()
+        LaunchedEffect(allowPasteHint) {
+            if (!allowPasteHint) onPasteHintVisibleChanged(false)
+        }
+        if (allowPasteHint) {
             key(draftKey) {
                 RecentPasteHint(
                     draft = text,
                     focused = composerFocused,
+                    allowPhotoOffer = allowPhotoOffer,
+                    onVisibleChanged = onPasteHintVisibleChanged,
                     onText = { value ->
                         fieldState = fieldState.insertPaste(value)
                         SessionDraftCache.put(draftKey, fieldState.text)
@@ -1645,20 +1654,14 @@ private fun SessionMentionAvatar(
 ) {
     val extras = DockletThemeExtras.colors
     val avatarKey = AvatarSession(session.tool, session.convId.orEmpty(), session.sid).key
-    val who = identities?.getOrNull(avatarKey, session.tool)
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
-        if (who != null) {
-            AgentAvatar(
-                identity = who,
-                size = size,
-                phase = "still",
-                controller = null,
-                thumbnail = true,
-                motionContext = MotionContext.LIST,
-            )
-        } else {
-            ToolIcon(session.tool, size = (size - 2.dp).coerceAtLeast(14.dp), contentDescription = null)
-        }
+        SessionAvatar(
+            tool = session.tool,
+            slot = SessionAvatarSlot.MENTION,
+            sessionKey = avatarKey,
+            identities = identities,
+            size = size,
+        )
         Box(
             Modifier
                 .align(Alignment.BottomEnd)
@@ -1857,6 +1860,80 @@ internal fun formatDuration(ms: Long): String {
     return String.format(Locale.US, "%02d:%02d", min, sec)
 }
 
+/** 输入框上方统一的轻提示卡片：轻点粘贴/截图与上下文压缩建议共用同一套墨玉悬浮外观。 */
+@Composable
+internal fun ComposerNudgeBar(
+    icon: ImageVector,
+    iconTint: Color,
+    iconContainerColor: Color,
+    message: String,
+    actionLabel: String,
+    dismissDescription: String,
+    onAction: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = colors.surface,
+        border = BorderStroke(0.5.dp, colors.outlineVariant),
+        shadowElevation = 3.dp,
+    ) {
+        Row(
+            Modifier.padding(start = 11.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(24.dp)
+                    .background(iconContainerColor, RoundedCornerShape(7.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+            Text(
+                message,
+                Modifier.weight(1f).padding(vertical = 4.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.primaryContainer)
+                    .clickable(role = Role.Button, onClick = onAction)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    actionLabel,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.primary,
+                    maxLines = 1,
+                )
+            }
+            IconButton(onClick = onDismiss, modifier = Modifier.size(40.dp)) {
+                Icon(
+                    Icons.Rounded.Close,
+                    dismissDescription,
+                    modifier = Modifier.size(16.dp),
+                    tint = colors.onSurfaceVariant.copy(alpha = 0.72f),
+                )
+            }
+        }
+    }
+}
+
 /** 让连续到达的连接、用量和运行状态先稳定。隐藏时取消等待，不延迟撤下已经失效的操作。 */
 @Composable
 internal fun ContextUsageHint(percent: Int, onCompact: () -> Unit, onDismiss: () -> Unit) {
@@ -1865,33 +1942,26 @@ internal fun ContextUsageHint(percent: Int, onCompact: () -> Unit, onDismiss: ()
         kotlinx.coroutines.delay(350)
         ready = true
     }
-    if (!ready) return
 
     val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = Modifier.fillMaxWidth().testTag("high_context_nudge_banner"),
-        shape = RoundedCornerShape(12.dp),
-        color = colors.surfaceContainerHigh,
-        border = BorderStroke(0.5.dp, colors.error.copy(alpha = 0.35f)),
-        shadowElevation = 2.dp,
+    val extras = DockletThemeExtras.colors
+    val urgent = percent >= 95
+
+    AnimatedVisibility(
+        visible = ready,
+        enter = fadeIn(tween(180)) + slideInVertically(tween(200)) { it / 3 },
+        exit = fadeOut(tween(140)),
     ) {
-        Row(
-            Modifier.padding(start = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                tr(R.string.docklet_of_context_used_compact_to_free, percent),
-                Modifier.weight(1f).padding(vertical = 6.dp),
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            TextButton(onClick = onCompact, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                Text(tr(R.string.docklet_compact), color = colors.error, maxLines = 1)
-            }
-            IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Rounded.Close, tr(R.string.docklet_dismiss), Modifier.size(16.dp))
-            }
-        }
+        ComposerNudgeBar(
+            icon = Icons.Rounded.Compress,
+            iconTint = if (urgent) colors.error else extras.warning,
+            iconContainerColor = if (urgent) colors.error.copy(alpha = 0.13f) else extras.warningContainer,
+            message = tr(R.string.docklet_of_context_used_compact_to_free, percent),
+            actionLabel = tr(R.string.docklet_compact),
+            dismissDescription = tr(R.string.docklet_dismiss),
+            onAction = onCompact,
+            onDismiss = onDismiss,
+            modifier = Modifier.testTag("high_context_nudge_banner"),
+        )
     }
 }

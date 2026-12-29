@@ -19,6 +19,33 @@ import org.junit.Test
 @org.robolectric.annotation.Config(sdk = [30])
 class AgentEventNotifierTest {
     @Test
+    fun onlyUnseenCompletionsAreMarkedAndOpeningOneDoesNotClearAnother() {
+        var viewing = false
+        val registry = LiveSessionActivityRegistry { bridge, sid -> viewing && bridge == "b" && sid == "s" }
+        val idle = Session(id = "s", tool = "codex", live = true, activity = SessionActivity.SESSION_ACTIVITY_IDLE)
+        fun unseen(key: String) = registry.liveActivities.value.getValue(key).unseenCompletion
+        registry.seedFromSessions("b", listOf(idle))
+        assertFalse(unseen("b:s"))
+        registry.onConfigUpdated("b:s", true)
+        registry.onSessionUpdated("b:s", idle)
+        registry.seedFromSessions("b", listOf(idle))
+        assertTrue(unseen("b:s"))
+        registry.onConfigUpdated("other:s", true)
+        registry.onConfigUpdated("other:s", false)
+        registry.markViewed("b:s")
+        assertTrue(unseen("other:s"))
+        assertFalse(unseen("b:s"))
+        viewing = true
+        registry.onConfigUpdated("b:s", true)
+        registry.onConfigUpdated("b:s", false)
+        assertFalse(unseen("b:s"))
+        registry.onConfigUpdated("other:s", true)
+        assertFalse(unseen("other:s"))
+        registry.onConfigUpdatedRich("other:s", false, groupManaged = true)
+        assertFalse(unseen("other:s"))
+    }
+
+    @Test
     fun lateNotificationFailureCannotReplaceAResolvedOrReplayedQuestion() {
         val registry = LiveSessionActivityRegistry()
         val key = "b:s"

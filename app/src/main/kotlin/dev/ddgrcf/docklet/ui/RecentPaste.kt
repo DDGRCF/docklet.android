@@ -16,19 +16,13 @@ import android.os.Looper
 import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
@@ -151,12 +145,15 @@ private var dismissedThrough = 0L
 internal fun RecentPasteHint(
     draft: String,
     focused: Boolean,
+    allowPhotoOffer: Boolean = true,
+    onVisibleChanged: (Boolean) -> Unit = {},
     onText: (String) -> Unit,
     onImage: (Uri) -> Unit,
     onUnavailable: () -> Unit,
 ) {
     // 保持权限回调跨越系统对话框造成的窗口失焦。
     val context = LocalContext.current
+    val view = LocalView.current
     val prefs = remember(context) { context.pastePrefs() }
     var offer by remember { mutableStateOf(!prefs.contains(SCREENSHOT_HINTS) && !prefs.contains(OFFERED_SHOTS)) }
     var permissionVersion by remember { mutableIntStateOf(0) }
@@ -174,12 +171,22 @@ internal fun RecentPasteHint(
     }
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { enableShots() }
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
-    if (lifecycle != Lifecycle.State.RESUMED || !LocalWindowInfo.current.isWindowFocused) return
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    DisposableEffect(Unit) {
+        onDispose { onVisibleChanged(false) }
+    }
+    if (lifecycle != Lifecycle.State.RESUMED || !windowFocused) {
+        LaunchedEffect(Unit) { onVisibleChanged(false) }
+        return
+    }
     val clipboard = remember(context) {
         if (prefs.getBoolean(CLIP_HINTS, true)) context.getSystemService(ClipboardManager::class.java) else null
     }
     val shots = remember(context, permissionVersion) { prefs.getBoolean(SCREENSHOT_HINTS, false) && context.canSeeImages() }
-    if (clipboard == null && !shots && !offer) return
+    if (clipboard == null && !shots && !offer) {
+        LaunchedEffect(Unit) { onVisibleChanged(false) }
+        return
+    }
 
     var version by remember { mutableIntStateOf(0) }
     var hint by remember { mutableStateOf<PasteCandidate?>(null) }
@@ -215,39 +222,46 @@ internal fun RecentPasteHint(
         if (draft != currentDraft && candidate != null) dismiss(candidate) else hint = candidate
     }
     LaunchedEffect(draft) { hint?.let { dismiss(it) } }
-    if (hint == null && offer && focused && draft.isBlank() && !shots) {
-        var visible by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) {
-            delay(600)
-            if (prefs.contains(OFFERED_SHOTS)) return@LaunchedEffect
-            visible = true
-            prefs.edit().putBoolean(OFFERED_SHOTS, true).apply()
+
+    var offerVisible by remember { mutableStateOf(false) }
+    val offerEligible = allowPhotoOffer && hint == null && offer && focused && draft.isBlank() && !shots
+    LaunchedEffect(offerEligible) {
+        if (!offerEligible) {
+            offerVisible = false
+            return@LaunchedEffect
         }
-        if (visible) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    tr(R.string.docklet_allow_photo_access_to_suggest_recent),
-                    modifier = Modifier.weight(1f, fill = false).clickable {
-                        offer = false
-                        if (context.canSeeImages()) enableShots() else request.launch(imagePermissions())
-                    }.padding(horizontal = 10.dp, vertical = 14.dp),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.secondary,
-                )
-                IconButton(onClick = { offer = false }) {
-                    Icon(Icons.Rounded.Close, tr(R.string.docklet_dismiss_screenshot_suggestion_settings), Modifier.size(16.dp))
-                }
-            }
-        }
+        delay(600)
+        if (prefs.contains(OFFERED_SHOTS)) return@LaunchedEffect
+        offerVisible = true
+        prefs.edit().putBoolean(OFFERED_SHOTS, true).apply()
     }
-    val candidate = hint ?: return
+
+    val candidate = hint
     LaunchedEffect(candidate, focused) {
+        if (candidate == null) return@LaunchedEffect
         delay(minOf(SHOW_MS, candidate.time + RECENT_MS - System.currentTimeMillis()))
         if (focused) dismiss(candidate) else hint = null
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Row(
-            Modifier.clickable {
+
+    val showing = candidate != null || (offerEligible && offerVisible)
+    LaunchedEffect(showing) { onVisibleChanged(showing) }
+
+    val colors = MaterialTheme.colorScheme
+    if (candidate != null) {
+        val isText = candidate.kind == PasteKind.TEXT
+        ComposerNudgeBar(
+            icon = if (isText) AttachmentIcons.Clipboard else AttachmentIcons.Image,
+            iconTint = colors.primary,
+            iconContainerColor = colors.primaryContainer,
+            message = when (candidate.kind) {
+                PasteKind.TEXT -> tr(R.string.docklet_text_recently_copied_tap_to_paste)
+                PasteKind.IMAGE -> tr(R.string.docklet_image_recently_copied_tap_to_add)
+                PasteKind.SCREENSHOT -> tr(R.string.docklet_screenshot_taken_tap_to_add)
+            },
+            actionLabel = tr(if (isText) R.string.docklet_paste else R.string.docklet_nudge_add),
+            dismissDescription = tr(R.string.docklet_dismiss_this_suggestion),
+            onAction = {
+                DockletHaptics.click(view)
                 dismiss(candidate)
                 if (candidate.kind == PasteKind.SCREENSHOT) {
                     onImage(ContentUris.withAppendedId(images, candidate.mediaId))
@@ -266,21 +280,29 @@ internal fun RecentPasteHint(
                         else -> onUnavailable()
                     }
                 }
-            }.heightIn(min = 44.dp).padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            val color = MaterialTheme.colorScheme.secondary
-            Icon(if (candidate.kind == PasteKind.TEXT) AttachmentIcons.Clipboard else AttachmentIcons.Image,
-                null, Modifier.size(16.dp), tint = color)
-            Text(when (candidate.kind) {
-                PasteKind.TEXT -> tr(R.string.docklet_text_recently_copied_tap_to_paste)
-                PasteKind.IMAGE -> tr(R.string.docklet_image_recently_copied_tap_to_add)
-                PasteKind.SCREENSHOT -> tr(R.string.docklet_screenshot_taken_tap_to_add)
-            }, style = MaterialTheme.typography.labelLarge, color = color)
-        }
-        IconButton(onClick = { dismiss(candidate) }) {
-            Icon(Icons.Rounded.Close, tr(R.string.docklet_dismiss_this_suggestion), Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+            },
+            onDismiss = {
+                DockletHaptics.tick(view)
+                dismiss(candidate)
+            },
+        )
+    } else if (offerEligible && offerVisible) {
+        ComposerNudgeBar(
+            icon = AttachmentIcons.Image,
+            iconTint = colors.primary,
+            iconContainerColor = colors.primaryContainer,
+            message = tr(R.string.docklet_allow_photo_access_to_suggest_recent),
+            actionLabel = tr(R.string.docklet_nudge_enable),
+            dismissDescription = tr(R.string.docklet_dismiss_screenshot_suggestion_settings),
+            onAction = {
+                DockletHaptics.click(view)
+                offer = false
+                if (context.canSeeImages()) enableShots() else request.launch(imagePermissions())
+            },
+            onDismiss = {
+                DockletHaptics.tick(view)
+                offer = false
+            },
+        )
     }
 }

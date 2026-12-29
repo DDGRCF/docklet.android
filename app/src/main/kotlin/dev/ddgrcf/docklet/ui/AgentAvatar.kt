@@ -21,6 +21,7 @@ import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
@@ -402,32 +403,194 @@ internal fun rememberAgentIdentities(bridge: String): AgentIdentities {
     return remember(app, bridge, day) { AgentIdentities(app, bridge) }
 }
 
-/** 仅当该会话显式设置了像素头像时才显示像素头像，否则保持原来的矢量工具图标和尺寸。 */
+internal enum class SessionAvatarSlot {
+    /** 会话/历史列表行（42dp，LIST 动态 + 成长观察 + 工具角标 + 桌面角标）。 */
+    LIST_ROW,
+    /** 长按操作菜单图标槽（36dp，LIST 动态 + 紧凑幅度 + 工具角标 + 桌面角标）。 */
+    MENU_TILE,
+    /** 新建会话草稿预览（32dp，LIST 动态 + 紧凑幅度，无角标）。 */
+    DRAFT,
+    /** 会话空态/连接中/加载骨架（CHAT 动态，无角标）。 */
+    STAGE,
+    /** 单聊最新回复头像（镜像顶栏帧，无角标）。 */
+    REPLY_LIVE,
+    /** 单聊历史回复头像（静态帧，无角标）。 */
+    REPLY_STILL,
+    /** `@` 提及缩略图（LIST 静态缩略图，无角标）。 */
+    MENTION,
+}
+
+/** 统一会话头像入口：按 [slot] 自动决定动态控制器、运动上下文、活动幅度、工具角标与默认矢量图标回退。 */
 @Composable
-internal fun AgentIconOrAvatar(
+internal fun SessionAvatar(
     tool: String,
-    defaultSize: Dp,
-    avatarSize: Dp = defaultSize + 2.dp,
-    phase: String = "still",
-    contentDescription: String? = null,
+    slot: SessionAvatarSlot,
     modifier: Modifier = Modifier,
+    sessionKey: String = LocalSessionAvatarKey.current,
+    identities: AgentIdentities? = LocalAgentIdentities.current,
+    bridgeId: String = LocalAvatarBridgeId.current,
+    identity: AgentIdentity? = null,
+    phase: String = if (slot == SessionAvatarSlot.DRAFT) "idle" else "still",
+    size: Dp? = null,
+    defaultSize: Dp? = null,
+    desktopLink: Boolean = false,
+    contentDescription: String? = null,
 ) {
-    val identities = LocalAgentIdentities.current
-    val sessionKey = LocalSessionAvatarKey.current
-    val custom = if (identities != null && sessionKey.isNotBlank()) {
+    val custom = identity ?: if (identities != null && sessionKey.isNotBlank() && tool.isNotBlank()) {
         identities.getOrNull(sessionKey, tool)
     } else null
-    if (custom != null) {
-        AgentAvatar(
-            identity = custom,
-            size = avatarSize,
-            phase = phase,
-            modifier = modifier.let { base ->
-                if (contentDescription != null) base.semantics { this.contentDescription = contentDescription } else base
-            },
-        )
-    } else {
-        ToolIcon(tool = tool, size = defaultSize, contentDescription = contentDescription, modifier = modifier)
+    val avatarSize = size ?: when (slot) {
+        SessionAvatarSlot.LIST_ROW -> 42.dp
+        SessionAvatarSlot.MENU_TILE -> 36.dp
+        SessionAvatarSlot.DRAFT -> 32.dp
+        SessionAvatarSlot.STAGE -> 52.dp
+        SessionAvatarSlot.REPLY_LIVE, SessionAvatarSlot.REPLY_STILL -> ReplyAvatarSize
+        SessionAvatarSlot.MENTION -> 20.dp
+    }
+    val iconSize = defaultSize ?: when (slot) {
+        SessionAvatarSlot.LIST_ROW, SessionAvatarSlot.MENU_TILE -> 22.dp
+        SessionAvatarSlot.DRAFT -> 18.dp
+        SessionAvatarSlot.STAGE -> 36.dp
+        SessionAvatarSlot.REPLY_LIVE, SessionAvatarSlot.REPLY_STILL -> ReplyIconSize
+        SessionAvatarSlot.MENTION -> (avatarSize - 2.dp).coerceAtLeast(14.dp)
+    }
+    fun Modifier.described(label: String?): Modifier =
+        if (label != null) semantics { this.contentDescription = label } else this
+
+    when (slot) {
+        SessionAvatarSlot.LIST_ROW -> {
+            Box(modifier) {
+                if (custom != null) {
+                    val sharedController = remember(bridgeId, sessionKey) {
+                        AgentAvatarHub.controller(bridgeId, sessionKey, greet = false)
+                    }
+                    LaunchedEffect(sharedController, phase) {
+                        sharedController.turn.observe(sharedController, phase)?.let {
+                            identities?.learn(sessionKey, tool, it)
+                        }
+                    }
+                    Box(Modifier.size(ProjectIconSlot), contentAlignment = Alignment.Center) {
+                        AgentAvatar(
+                            identity = custom,
+                            badgeTool = tool,
+                            size = avatarSize,
+                            phase = phase,
+                            motionContext = MotionContext.LIST,
+                            controller = sharedController,
+                            modifier = Modifier.described(custom.name),
+                        )
+                    }
+                } else {
+                    Box(
+                        Modifier.size(ProjectIconSlot).background(
+                            MaterialTheme.colorScheme.surfaceContainer,
+                            ProjectTileShape,
+                        ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        ToolIcon(tool = tool, size = iconSize, contentDescription = contentDescription)
+                    }
+                }
+                if (desktopLink) {
+                    DesktopBadge(Modifier.align(if (custom == null) Alignment.BottomEnd else Alignment.BottomStart))
+                }
+            }
+        }
+
+        SessionAvatarSlot.MENU_TILE -> {
+            Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                if (custom != null) {
+                    val sharedController = remember(bridgeId, sessionKey) {
+                        AgentAvatarHub.controller(bridgeId, sessionKey, greet = false)
+                    }
+                    AgentAvatar(
+                        identity = custom,
+                        size = avatarSize,
+                        phase = phase,
+                        badgeTool = tool,
+                        compactMotion = true,
+                        motionContext = MotionContext.LIST,
+                        controller = sharedController,
+                    )
+                } else {
+                    AgentToolIcon(tool)
+                }
+                if (desktopLink) {
+                    DesktopBadge(Modifier.align(if (custom == null) Alignment.BottomEnd else Alignment.BottomStart))
+                }
+            }
+        }
+
+        SessionAvatarSlot.DRAFT -> {
+            if (custom != null) {
+                val sharedController = remember(bridgeId, sessionKey) {
+                    AgentAvatarHub.controller(bridgeId, sessionKey, greet = false)
+                }
+                AgentAvatar(
+                    identity = custom,
+                    size = avatarSize,
+                    phase = phase,
+                    compactMotion = true,
+                    motionContext = MotionContext.LIST,
+                    controller = sharedController,
+                    modifier = modifier.described(contentDescription ?: custom.name),
+                )
+            } else {
+                ToolIcon(tool = tool, size = iconSize, contentDescription = contentDescription, modifier = modifier)
+            }
+        }
+
+        SessionAvatarSlot.REPLY_LIVE -> {
+            val headerController = LocalAgentAvatarController.current
+            when {
+                custom != null && headerController != null -> {
+                    MirroredAgentAvatar(
+                        custom,
+                        avatarSize,
+                        headerController,
+                        modifier = modifier.testTag("latest_reply_avatar"),
+                    )
+                }
+                custom != null -> {
+                    AgentAvatar(
+                        identity = custom,
+                        size = avatarSize,
+                        phase = "still",
+                        modifier = modifier.described(contentDescription),
+                    )
+                }
+                else -> ToolIcon(tool = tool, size = iconSize, contentDescription = contentDescription, modifier = modifier)
+            }
+        }
+
+        SessionAvatarSlot.REPLY_STILL, SessionAvatarSlot.STAGE -> {
+            if (custom != null) {
+                AgentAvatar(
+                    identity = custom,
+                    size = avatarSize,
+                    phase = if (slot == SessionAvatarSlot.REPLY_STILL) "still" else phase,
+                    modifier = modifier.described(contentDescription),
+                )
+            } else {
+                ToolIcon(tool = tool, size = iconSize, contentDescription = contentDescription, modifier = modifier)
+            }
+        }
+
+        SessionAvatarSlot.MENTION -> {
+            if (custom != null) {
+                AgentAvatar(
+                    identity = custom,
+                    size = avatarSize,
+                    phase = "still",
+                    controller = null,
+                    thumbnail = true,
+                    motionContext = MotionContext.LIST,
+                    modifier = modifier.described(contentDescription),
+                )
+            } else {
+                ToolIcon(tool = tool, size = iconSize, contentDescription = contentDescription, modifier = modifier)
+            }
+        }
     }
 }
 
@@ -535,20 +698,23 @@ private data class RowFrame(
 @Composable
 private fun rememberRowFrame(
     controller: AgentAvatarController, actor: PixelCharacter, phase: String, offset: Long, sensorEnabled: Boolean,
-    resolution: AvatarResolution,
+    resolution: AvatarResolution, motionScale: Float = 1f,
 ): RowFrame? {
     var current by remember(controller, actor, resolution) { mutableStateOf<RowFrame?>(null) }
     val latestPhase by rememberUpdatedState(phase)
+    val latestMotionScale by rememberUpdatedState(motionScale)
     LaunchedEffect(controller, actor, sensorEnabled, resolution) {
         var back = PixelFrameBuffer(null, resolution)
         var front: PixelFrameBuffer? = null
         while (true) {
             val now = SystemClock.uptimeMillis()
             val base = latestPhase
+            val scale = latestMotionScale
             val motion = AvatarSensorHub.sessionSample
             val tick = controller.wakeTick
             val sensor = if (sensorEnabled) AvatarSensorHub.sample else AvatarSensorHub.neutral
-            val frame = controller.timeline.frame(actor, base, now, offset, MotionContext.LIST, sensor, sensorEnabled)
+            val sampled = controller.timeline.frame(actor, base, now, offset, MotionContext.LIST, sensor, sensorEnabled)
+            val frame = if (scale < 0.99f) sampled.copy(pose = sampled.pose.scaledMotion(scale)) else sampled
             val pose = frame.pose.withoutDuplicateBurst(controller)
             val image = withContext(rowRenderer) { back.render(actor, pose, ModelView.DEFAULT) }
             if (base != latestPhase) continue
@@ -699,8 +865,9 @@ internal fun AgentAvatar(
         }
     }
     val phaseOffset = remember(identity.tool) { PixelStack.phaseOffsetMs(identity.tool) }
+    val motionScale = avatarMotionScale(size, compactMotion)
     val row = if (inList && !staticOnly && controller != null) {
-        rememberRowFrame(controller, character, baseAction, phaseOffset, sensorActive, resolution)
+        rememberRowFrame(controller, character, baseAction, phaseOffset, sensorActive, resolution, motionScale)
     } else null
     val sensor = if (!inList && sensorActive) AvatarSensorHub.sample else AvatarSensorHub.neutral
     var nowUptimeMs by remember(controller, character, baseAction, staticOnly, wake) {
@@ -758,8 +925,8 @@ internal fun AgentAvatar(
             ), motion = motion)
         }
     }
-    val frame = if (compactMotion && (buffer != null || asyncHeader)) {
-        sampled.copy(pose = sampled.pose.scaledMotion(CompactMotionScale))
+    val frame = if (motionScale < 0.99f && (buffer != null || asyncHeader)) {
+        sampled.copy(pose = sampled.pose.scaledMotion(motionScale))
     } else sampled
     // 合成时取最新位置，不等待可见行依次完成模型绘制。
     val follow = if (sensorActive && inspector == null && fallback == null) response else null
@@ -780,7 +947,7 @@ internal fun AgentAvatar(
         }
         SideEffect { controller.headerFrame = picture }
     }
-    AvatarPictureView(picture, controller, modifier.size(size).then(visibility), badgeTool, compactMotion)
+    AvatarPictureView(picture, controller, modifier.size(size).then(visibility), badgeTool, compactMotion, motionScale)
 }
 
 /** 标题和本轮回复共享像素、锚点、粒子时间和体感位移。回复不申请帧时钟或传感器。 */
@@ -805,10 +972,24 @@ internal fun MirroredAgentAvatar(
         PixelStack.character(identity.portrait, identity.motionGrowth)
     }
     if (picture != null && picture.actor == actor) {
-        AvatarPictureView(picture, controller, modifier.size(size), badgeTool = null)
+        AvatarPictureView(
+            picture = picture,
+            controller = controller,
+            modifier = modifier.size(size),
+            badgeTool = null,
+            motionScale = avatarMotionScale(size, compactMotion = false),
+        )
     } else {
         AgentAvatar(identity, size, modifier = modifier)
     }
+}
+
+/** 按头像尺寸平滑收窄移动与动作幅度：40dp 及以上保持满幅，小尺寸按比例向紧凑幅度收敛。 */
+internal fun avatarMotionScale(size: Dp, compactMotion: Boolean): Float {
+    if (compactMotion) return CompactMotionScale
+    if (size >= 40.dp) return 1f
+    val t = ((size.value - 24f) / 16f).coerceIn(0f, 1f)
+    return CompactMotionScale + (1f - CompactMotionScale) * t
 }
 
 internal fun AvatarMargins.projectShift(shift: DpOffset, compact: Boolean): Offset {
@@ -821,6 +1002,7 @@ internal fun AvatarMargins.projectShift(shift: DpOffset, compact: Boolean): Offs
 private fun AvatarPictureView(
     picture: AvatarPicture, controller: AgentAvatarController?, modifier: Modifier, badgeTool: String?,
     compactMotion: Boolean = false,
+    motionScale: Float = if (compactMotion) CompactMotionScale else 1f,
 ) {
     val frame = picture.frame
     val renderPose = frame.pose
@@ -830,7 +1012,7 @@ private fun AvatarPictureView(
         if (margins == null) return Offset.Zero
         val shift = if (frame.grip != null) frame.motion.sessionOffset(frame.grip)
             else response.liveOffset(AvatarSensorHub.sessionSample, frame.motion, null)
-        return margins.projectShift(shift, compactMotion)
+        return margins.projectShift(shift, compact = false) * motionScale
     }
     val shadowTint = if (MaterialTheme.colorScheme.background.red < 0.5f) {
         Color.Black.copy(alpha = 0.42f)

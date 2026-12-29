@@ -11,6 +11,9 @@ import dev.ddgrcf.docklet.core.store.SessionEntity
 import dev.ddgrcf.docklet.data.SessionActivityState
 import dev.ddgrcf.docklet.data.SessionLiveActivity
 import dev.ddgrcf.docklet.ui.BridgeContent
+import dev.ddgrcf.docklet.ui.ConversationProject
+import dev.ddgrcf.docklet.ui.ConversationProjectsState
+import dev.ddgrcf.docklet.ui.memberKey
 import dev.ddgrcf.docklet.ui.theme.DockletTheme
 import dev.ddgrcf.docklet.ui.withPreviousHistory
 import org.junit.Rule
@@ -24,6 +27,99 @@ import org.robolectric.annotation.Config
 @Config(sdk = [30], qualifiers = "zh-rCN-w411dp-h880dp")
 class ConversationProjectUiTest {
     @get:Rule val ui = createComposeRule()
+
+    @Test fun returnToSameRowAfterNewSessionActivityAndRebinding() {
+        val rows = List(38) { SessionEntity("b", "s$it", "codex", "/", "Task $it", "c$it", true, 1, 1) }
+        val live = androidx.compose.runtime.mutableStateOf(rows)
+        val visible = androidx.compose.runtime.mutableStateOf(true)
+        val ready = androidx.compose.runtime.mutableStateOf(true)
+        ui.setContent {
+            val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+            if (visible.value) holder.SaveableStateProvider("bridge") {
+                DockletTheme(darkTheme = false) {
+                    BridgeContent(bridgeId = "return", bridgeName = "Demo", sessionsReady = ready.value,
+                        sessions = if (ready.value) live.value else emptyList(), history = emptyList(),
+                        tools = emptyList(), workspaces = emptyList(), error = null, onBack = {}, onRefresh = {},
+                        onClickSession = { visible.value = false }, onClickHistory = {}, onStartNew = { _, _, _ -> })
+                }
+            }
+        }
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(16)
+        fun top(i: Int) = ui.onNodeWithText("Task $i").fetchSemanticsNode().boundsInRoot.top
+        val original = top(18)
+        ui.runOnIdle { live.value = rows.reversed().map { it.copy(lastActivityMs = 123, activity = "WORKING") } }
+        org.junit.Assert.assertEquals(original, top(18), 1f)
+        ui.onNodeWithText("Task 18").performClick()
+        ui.onNodeWithText("Task 18").assertDoesNotExist()
+        ui.runOnIdle {
+            ready.value = false
+            visible.value = true
+            live.value = listOf(rows.first().copy(sid = "new", convId = "new", title = "New")) +
+                rows.reversed().map { if (it.sid == "s18") it.copy(sid = "restored") else it }
+        }
+        ui.waitForIdle()
+        ui.runOnIdle { ready.value = true }
+        org.junit.Assert.assertEquals(original, top(18), 1f)
+        org.junit.Assert.assertTrue(top(17) < top(18) && top(18) < top(19))
+    }
+
+    @Test fun foldedTargetStaysStillAndExpandedMembersAcceptPreciseDrops() {
+        val rows = List(4) { SessionEntity("b", "s$it", "codex", "/", "Row $it", "c$it", true, 1, 1) }
+        val state = ConversationProjectsState(org.robolectric.RuntimeEnvironment.getApplication(), "cross", demo = true)
+        state.save(listOf(
+            ConversationProject("a", "First", setOf(rows[0].memberKey())),
+            ConversationProject("b", "Second", setOf(rows[1].memberKey(), rows[2].memberKey())),
+            ConversationProject("empty", "Empty", emptySet()),
+        ))
+        val activity = androidx.compose.runtime.mutableStateOf(mapOf(
+            "s1" to SessionLiveActivity(SessionActivityState.APPROVAL),
+            "s2" to SessionLiveActivity(SessionActivityState.IDLE, unseenCompletion = true),
+        ))
+        ui.setContent {
+            DockletTheme(darkTheme = true) {
+                BridgeContent(bridgeId = "cross", bridgeName = "Demo", sessions = rows, history = emptyList(),
+                    sessionActivities = activity.value, projectState = state,
+                    tools = emptyList(), workspaces = emptyList(), error = null, onBack = {}, onRefresh = {},
+                    onClickSession = {}, onClickHistory = {}, onStartNew = { _, _, _ -> })
+            }
+        }
+        fun bounds(name: String) = ui.onNodeWithText(name).fetchSemanticsNode().boundsInRoot
+        fun drag(from: String, to: String, fraction: Float, jitter: Boolean = false) {
+            val root = ui.onNode(hasScrollToIndexAction())
+            val origin = root.fetchSemanticsNode().boundsInRoot.topLeft
+            val start = bounds(from).center - origin
+            val rect = bounds(to)
+            val end = androidx.compose.ui.geometry.Offset(rect.center.x, rect.top + rect.height * fraction) - origin
+            root.performTouchInput { down(start); advanceEventTime(700); moveTo(start) }
+            ui.mainClock.advanceTimeBy(80)
+            root.performTouchInput { moveTo(end) }
+            if (jitter) {
+                ui.mainClock.advanceTimeBy(550)
+                org.junit.Assert.assertEquals(rect.top, bounds(to).top, 1f)
+                root.performTouchInput { moveTo(end.copy(y = rect.top - origin.y + rect.height * .16f)) }
+                ui.onNodeWithText("松手加入 · Second").assertIsDisplayed()
+            }
+            root.performTouchInput { up() }
+            ui.mainClock.advanceTimeBy(900)
+            ui.waitForIdle()
+        }
+        ui.onNodeWithContentDescription("2 个会话待查看", useUnmergedTree = true).assertIsDisplayed()
+        ui.onNodeWithText("First").performClick()
+        drag("Row 0", "Second", .5f, jitter = true)
+        ui.onNodeWithText("Row 0").assertDoesNotExist()
+        ui.onNodeWithText("Second").performClick()
+        ui.onNodeWithContentDescription("2 个会话待查看", useUnmergedTree = true).assertDoesNotExist()
+        ui.onNodeWithContentDescription("已完成", useUnmergedTree = true).assertIsDisplayed()
+        ui.runOnIdle { activity.value = emptyMap() }
+        drag("Row 0", "Row 1", .85f)
+        org.junit.Assert.assertTrue(bounds("Row 1").top < bounds("Row 0").top)
+        drag("Row 3", "Row 1", .25f)
+        org.junit.Assert.assertTrue(bounds("Row 3").top < bounds("Row 1").top)
+        drag("Row 3", "Empty", .5f)
+        ui.onNodeWithText("Row 3").assertDoesNotExist()
+        ui.onNodeWithText("Empty").performClick()
+        ui.onNodeWithText("Row 3").assertIsDisplayed()
+    }
 
     private fun createProject(name: String, member: String) {
         ui.onNodeWithText(member).performTouchInput { longClick() }
