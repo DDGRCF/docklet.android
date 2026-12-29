@@ -181,6 +181,7 @@ internal fun DockletSearchField(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .sessionEditor()
                         .focusRequester(activeFocus)
                         .then(if (fieldTestTag != null) Modifier.testTag(fieldTestTag) else Modifier)
                         .onFocusChanged { focused = it.isFocused },

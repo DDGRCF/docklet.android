@@ -93,7 +93,14 @@ internal data class PreviewSources(
 
 @Stable
 internal class DesktopLayout {
-    var keyboard by mutableStateOf(false)
+    // 每次开启都创建独立的输入会话，旧输入连接迟到的提交不能跨过一次关闭。
+    var keyboardSession by mutableStateOf<Any?>(null)
+        private set
+    var keyboard: Boolean
+        get() = keyboardSession != null
+        set(open) {
+            if (open != keyboard) keyboardSession = if (open) Any() else null
+        }
     var showStats by mutableStateOf(false)
     var mode by mutableStateOf(DesktopMode.Split)
         private set
@@ -211,17 +218,19 @@ internal fun DesktopHost(
         val reserved = if (layout?.mode == DesktopMode.Split)
             layout.splitHeight(layout.canvas.height, density.density) else 0
         // Only the remote shortcut row follows the IME while it owns input.
-        Box(if (layout?.keyboard == true) Modifier.consumeWindowInsets(ime) else Modifier) {
+        // 只观察落在本地页面上的按下，不截获点击。上层投屏和快捷键仍自己处理手势。
+        val local = Modifier.pointerInput(layout) {
+            if (layout == null) return@pointerInput
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                if (layout.mode != DesktopMode.Full) layout.keyboard = false
+            }
+        }
+        Box(if (layout?.keyboard == true) local.consumeWindowInsets(ime) else local) {
             chat(if (layout == null) Modifier else Modifier.onGloballyPositioned {
                 val bounds = it.boundsInRoot()
                 measured = IntRect(bounds.topLeft.round(), bounds.bottomRight.round())
             }.padding(top = with(density) { reserved.toDp() }))
-        }
-        if (layout?.keyboard == true && layout.mode != DesktopMode.Full) {
-            // A tap outside remote input returns to chat without focusing its editor.
-            Box(Modifier.matchParentSize().clickable(
-                interactionSource = null, indication = null, onClickLabel = tr(R.string.docklet_back_to_chat),
-            ) { layout.keyboard = false })
         }
         if (layout != null) preview(layout)
     }

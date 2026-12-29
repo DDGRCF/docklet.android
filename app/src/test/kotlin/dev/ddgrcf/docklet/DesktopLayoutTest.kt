@@ -194,6 +194,48 @@ class DesktopLayoutTest {
         }
     }
 
+    @Test fun oneTapTransfersRemoteInputToLocalEditors() {
+        val layout = DesktopLayout()
+        compose.setContent {
+            DesktopHost(layout, preview = {}) {
+                Column {
+                    for (tag in listOf("search", "answer", "draft")) {
+                        var text by remember { mutableStateOf("") }
+                        TextField(text, { text = it }, Modifier.testTag(tag).sessionEditor())
+                    }
+                }
+            }
+        }
+        for (tag in listOf("draft", "answer", "search")) {
+            compose.runOnIdle { layout.keyboard = true }
+            compose.onNodeWithTag(tag).performTouchInput { click() }
+            compose.onNodeWithTag(tag).assertIsFocused().performTextInput(tag)
+            compose.runOnIdle { assertFalse(layout.keyboard) }
+        }
+        for (tag in listOf("draft", "answer", "search")) {
+            compose.onNodeWithTag(tag).assertTextContains(tag)
+        }
+    }
+
+    @Test fun remoteConnectionCannotCommitAfterSwitchingAwayOrReopening() {
+        val layout = DesktopLayout()
+        layout.keyboard = true
+        val token = layout.keyboardSession
+        val sent = mutableListOf<String>()
+        val keys = RemoteKeys({ layout.keyboardSession === token }) { sent += it }
+        val editor = DesktopEditor(androidx.test.core.app.ApplicationProvider.getApplicationContext(), keys)
+        val ime = editor.onCreateInputConnection(android.view.inputmethod.EditorInfo())
+        ime.commitText("远端", 1)
+        ime.setComposingText("zhong", 1)
+        layout.keyboard = false
+        ime.finishComposingText()
+        layout.keyboard = true
+        ime.commitText("本地", 1)
+        ime.deleteSurroundingText(1, 0)
+        ime.performEditorAction(0)
+        assertEquals(listOf("t 远端"), sent)
+    }
+
     @Test fun imeCompositionDoesNotSendIntermediatePinyinOrDuplicateCommits() {
         val sent = mutableListOf<String>()
         val editor = DesktopEditor(androidx.test.core.app.ApplicationProvider.getApplicationContext(), RemoteKeys { sent += it })

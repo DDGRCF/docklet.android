@@ -2,6 +2,7 @@ package dev.ddgrcf.docklet
 
 import android.content.Context
 import android.graphics.Bitmap
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -14,8 +15,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -33,8 +38,13 @@ import dev.ddgrcf.docklet.proto.v1.SessionConfig
 import dev.ddgrcf.docklet.ui.MediaPartCard
 import dev.ddgrcf.docklet.ui.RenderCaches
 import dev.ddgrcf.docklet.ui.SessionContent
+import dev.ddgrcf.docklet.ui.surfaceExample
 import dev.ddgrcf.docklet.ui.mediaBitmapCacheKey
 import dev.ddgrcf.docklet.ui.theme.DockletTheme
+import dev.ddgrcf.docklet.vm.RuntimeQuestionUi
+import dev.ddgrcf.docklet.vm.RuntimeRequestKindUi
+import dev.ddgrcf.docklet.vm.RuntimeRequestOptionUi
+import dev.ddgrcf.docklet.vm.RuntimeRequestUi
 import dev.ddgrcf.docklet.vm.SessionConfigUi
 import dev.ddgrcf.docklet.vm.StreamingMessageState
 import dev.ddgrcf.docklet.vm.TranscriptLoadState
@@ -59,17 +69,16 @@ class ChatEntryTest {
     private var requests = 0
     private var stage by mutableStateOf(TranscriptLoadState.READY)
     private var draft by mutableStateOf(false)
-    private var reopenSignal by mutableStateOf(0)
+    private val restoration by lazy { StateRestorationTester(ui) }
     private var config by mutableStateOf<SessionConfigUi?>(null)
     private var compactRequests = 0
 
     private fun show(preview: Boolean = false, owner: LifecycleOwner? = null, assistant: Boolean = false) {
-        ui.setContent {
+        restoration.setContent {
             CompositionLocalProvider(LocalLifecycleOwner provides (owner ?: LocalLifecycleOwner.current)) {
                 DockletTheme(darkTheme = false) {
                     if (visible) SessionContent(
                         title = "聊天", tool = "codex", sessionId = "entry", historyOnly = preview,
-                        reopenSignal = reopenSignal,
                         sessionConfig = config, onCompactSession = { compactRequests++ },
                         structuredHistory = true, connectionState = ConnectionState.CONNECTED,
                         loadingOlder = loadingOlder, onLoadOlder = { requests++ },
@@ -369,24 +378,145 @@ class ChatEntryTest {
         }
     }
 
-    @Test fun tappingNotificationForCurrentSessionStartsAtLatest() {
-        show()
-        ui.onNodeWithTag("chat_list").performScrollToIndex(10)
-        ui.onNodeWithText("段落 11").assertIsDisplayed()
-        ui.runOnIdle { reopenSignal++ }
-        ui.onNodeWithText("段落 48").assertIsDisplayed()
-        ui.onNodeWithText("段落 11").assertDoesNotExist()
+    private class Page : LifecycleOwner {
+        override val lifecycle = LifecycleRegistry(this)
     }
 
-    @Test fun backgroundReturnFollowsNewMessagesAgain() {
-        val owner = object : LifecycleOwner { override val lifecycle = LifecycleRegistry(this) }
-        ui.runOnUiThread { owner.lifecycle.currentState = Lifecycle.State.RESUMED }
-        show(owner = owner)
-        ui.onNodeWithTag("chat_list").performScrollToIndex(10)
-        ui.onNodeWithText("段落 11").assertIsDisplayed()
-        ui.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.CREATED }
-        ui.runOnIdle { end = 51; owner.lifecycle.currentState = Lifecycle.State.RESUMED }
+    private fun openPage(): Page {
+        val page = Page()
+        ui.runOnUiThread { page.lifecycle.currentState = Lifecycle.State.RESUMED }
+        show(owner = page)
+        return page
+    }
+
+    private fun backgroundRoundTrip(page: Page, whileStopped: () -> Unit = {}) {
+        ui.runOnIdle { page.lifecycle.currentState = Lifecycle.State.CREATED }
+        ui.runOnIdle(whileStopped)
+        ui.runOnIdle { page.lifecycle.currentState = Lifecycle.State.RESUMED }
+        ui.waitForIdle()
+    }
+
+    @Test fun cancellingChooserAndReturningWithNewMessagesKeepReadingPosition() {
+        val page = openPage()
+        val list = ui.onNodeWithTag("chat_list")
+        list.performScrollToIndex(20)
+        list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 19f) }
+        fun top() = ui.onNodeWithText("段落 22").assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+        val before = top()
+        backgroundRoundTrip(page)
+        assertEquals(before, top(), 1f)
+        backgroundRoundTrip(page) { end = 51 }
+        assertEquals(before, top(), 1f)
+        ui.onNodeWithText("段落 51").assertDoesNotExist()
+    }
+
+    @Test fun recreatingCurrentPageRestoresTheRowAndPixelOffset() {
+        show()
+        val list = ui.onNodeWithTag("chat_list")
+        list.performScrollToIndex(20)
+        list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 19f) }
+        fun top() = ui.onNodeWithText("段落 22").assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+        val before = top()
+        restoration.emulateSavedInstanceStateRestore()
+        ui.runOnIdle { end = 51 }
+        assertEquals(before, top(), 1f)
+    }
+
+    @Test fun backgroundReturnAtBottomFollowsNewMessages() {
+        val page = openPage()
+        ui.onNodeWithText("段落 48").assertIsDisplayed()
+        backgroundRoundTrip(page) { end = 51 }
         ui.onNodeWithText("段落 51").assertIsDisplayed()
-        ui.onNodeWithText("段落 11").assertDoesNotExist()
+    }
+
+    @Test fun a2uiFieldsKeepTheirOwnValuesWhileSwitchingToAndFromChat() {
+        val example = surfaceExample()
+        val fields = example.detail.replaceRange(
+            example.detail.indexOf("""{"id":"scope","component":"ChoicePicker"""),
+            example.detail.indexOf("""{"id":"separator","component":"Divider"""),
+            """{"id":"scope","component":"TextField","label":"测试范围","value":{"path":"/scope"}},""",
+        )
+        val request = example.copy(
+            detail = fields,
+            questions = listOf(RuntimeQuestionUi("scope", question = "测试范围")) + example.questions.drop(1),
+        )
+        var pending by mutableStateOf(emptyList<RuntimeRequestUi>())
+        ui.setContent {
+            DockletTheme(darkTheme = false) {
+                SessionContent(
+                    title = "A2UI", tool = "codex", sessionId = "a2ui-draft",
+                    structuredHistory = true, live = true, isRpcSession = true,
+                    connectionState = ConnectionState.CONNECTED, pendingRuntimeRequests = pending,
+                    messages = emptyList(), decodeParts = { emptyList() },
+                    screenLines = emptyList(), screenRevision = 1L, toast = null, onClearToast = {},
+                    onBack = {}, onSendInput = { _, _ -> error("意外发送") }, onSendKey = {}, onFocusChanged = {},
+                )
+            }
+        }
+        val scope = hasTestTag("agent_field_scope")
+        val branch = hasTestTag("agent_field_branch")
+        val draft = ui.onNode(hasSetTextAction() and !scope and !branch)
+        draft.performClick().performTextReplacement("未发送的草稿")
+        ui.runOnIdle { pending = listOf(request) }
+        draft.assertIsFocused()
+        ui.onNode(scope).performScrollTo().performClick().assertIsFocused().performTextInput("群聊")
+        ui.onNode(branch).performScrollTo().performClick().assertIsFocused().performTextInput("rust")
+        draft.performClick().assertIsFocused().assertTextContains("未发送的草稿")
+        ui.onNode(scope).assertTextContains("群聊")
+        ui.onNode(branch).assertTextContains("rust")
+    }
+
+    @Test fun lateReceiptCannotDismissAnswerEditorAndScrollingInsideCardKeepsFocus() {
+        var availableHeight by mutableStateOf(880)
+        var requests by mutableStateOf(emptyList<RuntimeRequestUi>())
+        var receipt by mutableStateOf<String?>(null)
+        var hidden = 0
+        var shown = 0
+        val keyboard = object : SoftwareKeyboardController {
+            override fun show() { shown++ }
+            override fun hide() { hidden++ }
+        }
+        ui.setContent {
+            DockletTheme(darkTheme = false) {
+                CompositionLocalProvider(LocalSoftwareKeyboardController provides keyboard) {
+                    Box(Modifier.height(availableHeight.dp)) {
+                        SessionContent(
+                            title = "输入切换", tool = "codex", sessionId = "draft-answer",
+                            structuredHistory = true, live = true, isRpcSession = true,
+                            connectionState = ConnectionState.CONNECTED,
+                            pendingRuntimeRequests = requests, sentAttachmentText = receipt,
+                            messages = emptyList(), decodeParts = { emptyList() },
+                            screenLines = emptyList(), screenRevision = 1L, toast = null, onClearToast = {},
+                            onBack = {}, onSendInput = { _, _ -> }, onSendKey = {}, onFocusChanged = {},
+                        )
+                    }
+                }
+            }
+        }
+        val composer = ui.onNode(hasSetTextAction() and !hasTestTag("answer_field_0"))
+        composer.performClick().performTextReplacement("草稿")
+        ui.runOnIdle {
+            requests = listOf(RuntimeRequestUi(
+                requestId = "question", kind = RuntimeRequestKindUi.USER_INPUT, title = "请选择",
+                questions = listOf(RuntimeQuestionUi("q", question = "选择方案", allowCustomAnswer = true,
+                    options = listOf(RuntimeRequestOptionUi("a", "方案一"), RuntimeRequestOptionUi("b", "方案二")))),
+            ))
+        }
+        composer.assertIsFocused().assertTextContains("草稿")
+        val before = shown
+        val answer = ui.onNodeWithTag("answer_field_0")
+        answer.performTouchInput { click() }
+        ui.waitForIdle()
+        org.junit.Assert.assertTrue(shown > before)
+        ui.runOnIdle { availableHeight = 475 }
+        answer.assertIsFocused().assertIsDisplayed().performTextInput("回答")
+        composer.assertTextContains("草稿")
+        ui.onNodeWithTag("user_input_questions_list").performTouchInput { swipeUp() }
+        val hides = hidden
+        ui.runOnIdle { receipt = "草稿" }
+        answer.assertIsFocused().assertTextContains("回答")
+        assertEquals(hides, hidden)
+        composer.performClick().assertIsFocused().performTextInput("新的消息")
+        answer.assertTextContains("回答")
     }
 }

@@ -2263,7 +2263,7 @@ internal fun DockedUserInputCard(
                             placeholder = { Text(inputLabel) },
                             maxLines = 4,
                             shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth().testTag("answer_field_$fieldIndex"),
+                            modifier = Modifier.fillMaxWidth().sessionEditor(keepVisible = true).testTag("answer_field_$fieldIndex"),
                         )
                     }
                 }

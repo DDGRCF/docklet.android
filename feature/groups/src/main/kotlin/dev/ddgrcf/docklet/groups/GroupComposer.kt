@@ -271,8 +271,8 @@ internal fun GroupComposer(
                         mentions = targets.orEmpty(), request_id = requestId, revision = room.revision, brief = !discuss,
                         reference_session_ids = activeReferences.map { it.session_id })) {
                         avatars.sent(room, listeners, text)
-                        focus.clearFocus(force = true)
-                        keyboard?.hide()
+                        // 回执到达时焦点可能已交给搜索或弹窗。
+                        if (focused) focus.clearFocus()
                         state.sent()
                     }
                 }

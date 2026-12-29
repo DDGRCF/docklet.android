@@ -252,7 +252,8 @@ internal fun SessionComposer(
     // re-commits the old composition a frame later and the sent prompt reappears in the
     // field. Drop focus first, then reset the value with an explicit empty composition.
     fun clearComposer() {
-        hideKeyboard()
+        // 附件回执可能晚于用户切换输入框，只释放本输入框仍持有的焦点。
+        if (composerFocused) hideKeyboard()
         autocompleteDismissed = false
         SessionDraftCache.put(draftKey, "")
         fieldState = TextFieldValue(text = "", selection = TextRange(0), composition = null)

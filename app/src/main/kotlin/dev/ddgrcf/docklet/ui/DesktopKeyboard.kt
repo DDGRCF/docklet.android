@@ -29,14 +29,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 
 // Only complete chords go over the wire. No modifier key is held between messages.
-internal class RemoteKeys(private val send: (String) -> Unit) {
+internal class RemoteKeys(
+    private val current: () -> Boolean = { true },
+    private val send: (String) -> Unit,
+) {
     var mask by mutableIntStateOf(0)
         private set
     var locked by mutableIntStateOf(0)
         private set
     var composing by mutableStateOf("")
         private set
-    var enabled = true
+    private var released = false
+    val enabled get() = !released && current()
+
+    fun release() {
+        released = true
+        composing = ""
+    }
     fun modifier(bit: Int, lock: Boolean = false) {
         locked = if (lock) locked xor bit else locked and bit.inv()
         mask = if (lock) (mask and bit.inv()) or (locked and bit) else mask xor bit
@@ -48,7 +57,7 @@ internal class RemoteKeys(private val send: (String) -> Unit) {
         mask = locked
     }
 
-    fun compose(value: String) { composing = value }
+    fun compose(value: String) { if (enabled) composing = value }
     fun finish() { if (composing.isNotEmpty()) commit(composing) }
 
     fun commit(value: String) {
@@ -71,7 +80,7 @@ internal class RemoteKeys(private val send: (String) -> Unit) {
     }
 
     fun hardware(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_BACK) return false
+        if (!enabled || event.keyCode == KeyEvent.KEYCODE_BACK) return false
         if (event.action != KeyEvent.ACTION_DOWN || KeyEvent.isModifierKey(event.keyCode)) return true
         var mods = (if (event.isCtrlPressed) 1 else 0) or (if (event.isAltPressed) 2 else 0) or
             (if (event.isShiftPressed) 4 else 0) or (if (event.isMetaPressed) 8 else 0)
@@ -145,13 +154,15 @@ internal class DesktopEditor(context: Context, val keys: RemoteKeys) : View(cont
 }
 
 @Composable
-internal fun DesktopKeyboard(receiver: DesktopReceiver, clipboard: Boolean, close: () -> Unit) {
+internal fun DesktopKeyboard(receiver: DesktopReceiver, clipboard: Boolean, layout: DesktopLayout, session: Any) {
     val context = LocalContext.current
-    val keys = remember(receiver) { RemoteKeys(receiver::sendPointer) }
+    val keys = remember(receiver, session) {
+        RemoteKeys({ layout.keyboardSession === session }, receiver::sendPointer)
+    }
     val ime = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     var previouslyShown by remember { mutableStateOf(false) }
     LaunchedEffect(ime) {
-        if (ime) previouslyShown = true else if (previouslyShown) close()
+        if (ime) previouslyShown = true else if (previouslyShown && keys.enabled) layout.keyboard = false
     }
     Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
         AndroidView(
@@ -159,14 +170,14 @@ internal fun DesktopKeyboard(receiver: DesktopReceiver, clipboard: Boolean, clos
             factory = { ctx ->
                 DesktopEditor(ctx, keys).apply {
                     post {
-                        if (isAttachedToWindow && requestFocus()) {
+                        if (keys.enabled && isAttachedToWindow && requestFocus()) {
                             context.getSystemService(InputMethodManager::class.java)?.showSoftInput(this, 0)
                         }
                     }
                 }
             },
             onRelease = { view ->
-                keys.enabled = false
+                keys.release()
                 if (view.hasFocus()) {
                     context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(view.windowToken, 0)
                     view.clearFocus()
@@ -208,6 +219,7 @@ internal fun DesktopKeyboard(receiver: DesktopReceiver, clipboard: Boolean, clos
                 Text(tr(R.string.docklet_paste_to_computer), Modifier.clickable {
                     val text = context.getSystemService(ClipboardManager::class.java)?.primaryClip
                         ?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString().orEmpty()
+                    if (!keys.enabled) return@clickable
                     if (text.isNotEmpty() && text.toByteArray().size <= 4096 && '\u0000' !in text) {
                         receiver.sendPointer("p $text")
                     } else Toast.makeText(context, tr(R.string.docklet_copy_text_up_to_4_kb), Toast.LENGTH_SHORT).show()

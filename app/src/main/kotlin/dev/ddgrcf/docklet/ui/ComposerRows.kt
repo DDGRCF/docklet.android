@@ -31,7 +31,7 @@ internal fun ComposerRows(
     val release = ((progress - .50f) * 2f).coerceIn(0f, 1f)
     val edge = lerp(48.dp, 4.dp, release)
     Box(Modifier.fillMaxWidth().testTag("composer_rows").padding(start = 4.dp, end = 4.dp, top = 2.dp)) {
-        field(Modifier.fillMaxWidth().padding(
+        field(Modifier.fillMaxWidth().sessionEditor().padding(
             start = if (leading != null) edge else 4.dp,
             end = edge, bottom = 52.dp * progress,
         ))

@@ -1411,7 +1411,7 @@ internal fun HandoverBottomSheet(
             OutlinedTextField(
                 value = note,
                 onValueChange = { note = it },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().sessionEditor(keepVisible = true),
                 label = { Text(tr(R.string.docklet_handoff_content_and_instructions)) },
                 placeholder = { Text(tr(R.string.docklet_current_progress_next_steps_or_files)) },
                 minLines = 2,

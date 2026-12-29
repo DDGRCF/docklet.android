@@ -61,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -82,7 +83,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlin.math.abs
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.repeatOnLifecycle
@@ -189,7 +189,6 @@ fun SessionScreen(
     structuredHistory: Boolean,
     vm: SessionViewModel,
     onBack: () -> Unit,
-    reopenSignal: Int = 0,
     onOpenSession: (sid: String, tool: String, title: String, convId: String, structured: Boolean) -> Unit = { _, _, _, _, _ -> },
     historyOnly: Boolean = false,
     historyResumable: Boolean = false,
@@ -385,7 +384,6 @@ fun SessionScreen(
             terminalFontSize = terminalFontSize,
             onTerminalFontSizeChange = vm::setTerminalFontSize,
             sessionId = sid,
-            reopenSignal = reopenSignal,
             historyOnly = historyOnly,
             live = !historyOnly && !sessionClosed,
             onEnterActive = previewOwner?.takeIf { historyOnly }?.let { owner ->
@@ -625,7 +623,6 @@ fun SessionContent(
     onSendKey: (Key) -> Unit,
     onFocusChanged: (Boolean) -> Unit,
     sessionId: String = "",
-    reopenSignal: Int = 0,
     convId: String = "",
     historyOnly: Boolean = false,
     live: Boolean = !historyOnly,
@@ -797,10 +794,7 @@ fun SessionContent(
     }
     var showWorkspaceSheet by rememberSaveable { mutableStateOf(false) }
     var workspaceSheetInitialTab by rememberSaveable { mutableStateOf("diff") }
-    // 通知重入和后台返回都重置聊天列表及其未完成的跳转，独立保留输入和审批表单。
-    var backgroundStops by remember { mutableIntStateOf(0) }
-    val chatEntry = reopenSignal + backgroundStops
-    var jumpToAttachmentRequest by remember(sessionId, viewMode, chatEntry) { mutableStateOf<Triple<Int, Int, String>?>(null) }
+    var jumpToAttachmentRequest by remember(sessionId, viewMode) { mutableStateOf<Triple<Int, Int, String>?>(null) }
     val turns = precomputedTurns ?: remember(messages, decodeParts) {
         groupMessagesIntoChatTurns(messages, decodeParts)
     }
@@ -957,7 +951,7 @@ fun SessionContent(
         }
         wasRunningForHaptic = isRunning
     }
-    var searching by remember(sessionId, viewMode, chatEntry) { mutableStateOf(false) }
+    var searching by remember(sessionId, viewMode) { mutableStateOf(false) }
     var compactHintDismissed by rememberSaveable(tool, sessionId) { mutableStateOf(false) }
     val usagePercent = sessionConfig?.contextUsage?.percent ?: -1
     val suggestCompact = connected && chat && !searching && !pendingTerminalSwitch &&
@@ -996,7 +990,6 @@ fun SessionContent(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
-                backgroundStops++
                 avatarWentBg = true
             } else if (event == Lifecycle.Event.ON_RESUME) {
                 headerExpanded = true
@@ -1027,7 +1020,6 @@ fun SessionContent(
         focusManager.clearFocus(force = true)
     }
     var dismissSignal by rememberSaveable { mutableIntStateOf(0) }
-    var composerFocused by remember { mutableStateOf(false) }
     var hasComposerPopup by remember { mutableStateOf(false) }
 
     val density = LocalDensity.current
@@ -1040,11 +1032,6 @@ fun SessionContent(
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (source == NestedScrollSource.UserInput) {
                     val dy = available.y
-                    if (abs(dy) > 4f && (imeVisible || composerFocused)) {
-                        focusManager.clearFocus(force = true)
-                        keyboardController?.hide()
-                        dismissSignal++
-                    }
                     if (dy > 0f) {
                         upAccum += dy
                         downAccum = 0f
@@ -1088,7 +1075,7 @@ fun SessionContent(
         }
     }
 
-    var searchTarget by remember(sessionId, viewMode, chatEntry) { mutableStateOf<String?>(null) }
+    var searchTarget by remember(sessionId, viewMode) { mutableStateOf<String?>(null) }
     val useImmersiveTerminal = viewMode == SessionViewMode.TERMINAL
     Scaffold(
         containerColor = if (useImmersiveTerminal) TerminalCanvasBg else MaterialTheme.colorScheme.background,
@@ -1104,7 +1091,6 @@ fun SessionContent(
                         target = searchTarget,
                         onTarget = { searchTarget = it },
                         onClose = {
-                            dismissChatIme()
                             searching = false
                             searchTarget = null
                         },
@@ -1311,10 +1297,7 @@ fun SessionContent(
                 onCompactSession = onCompactSession,
                 onRespondApproval = onRespondApproval,
                 onRespondUserInput = onRespondUserInput,
-                onFocusChanged = { focused ->
-                    composerFocused = focused
-                    onFocusChanged(focused)
-                },
+                onFocusChanged = onFocusChanged,
             )
             }
         },
@@ -1437,7 +1420,8 @@ fun SessionContent(
                             .nestedScroll(headerNestedScroll)
                             .pointerInput(viewMode) {
                                 awaitEachGesture {
-                                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                    // 子控件先处理按下。编辑、选字和卡片内滚动不属于聊天空白处点击。
+                                    val down = awaitFirstDown(requireUnconsumed = true, pass = PointerEventPass.Main)
                                     val slop = viewConfiguration.touchSlop
                                     while (true) {
                                         val event = awaitPointerEvent(PointerEventPass.Final)
@@ -1534,9 +1518,12 @@ fun SessionContent(
                     onDismissMediaDownloadError = onDismissMediaDownloadError,
                     onMediaSavedToPublic = onMediaSavedToPublic,
                     onCancelWorkspaceDownload = onCancelWorkspaceDownload,
+                    onTimelineDrag = {
+                        focusManager.clearFocus()
+                        dismissSignal++
+                    },
                     scrollToBottomSignal = jumpToLatest,
                     sessionId = sessionId,
-                    chatEntry = chatEntry,
                     precomputedTurns = turns,
                     searchTarget = searchTarget,
                     jumpToAttachmentRequest = jumpToAttachmentRequest,
@@ -1547,17 +1534,19 @@ fun SessionContent(
                         { bounds ->
                             val request = inlineQuestion
                             androidx.compose.runtime.key(sessionId, request.requestId) {
+                                var editing by remember { mutableStateOf(false) }
+                                val form = bounds.onFocusChanged { editing = it.hasFocus }.focusGroup()
                                 val submit: (List<RuntimeAnswerInput>, Boolean) -> Unit = { answers, cancelled ->
+                                    if (editing) focusManager.clearFocus()
                                     onRespondUserInput(request.requestId, answers, cancelled)
-                                    dismissChatIme()
                                 }
                                 if (request.isAgentSurface) {
-                                    AgentSurfaceCard(request, bounds, submit)
+                                    AgentSurfaceCard(request, form, submit)
                                 } else {
                                     DockedUserInputCard(
                                         request = request,
                                         inTimeline = true,
-                                        modifier = bounds,
+                                        modifier = form,
                                         expandSignal = jumpToPendingSignal,
                                         onSubmit = submit,
                                         onOpenBtw = {

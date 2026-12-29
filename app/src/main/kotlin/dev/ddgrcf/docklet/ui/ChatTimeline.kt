@@ -97,6 +97,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -251,6 +253,26 @@ internal fun latestReplyAvatarKey(
     }
     return null
 }
+
+// 位置随导航页存活。只有系统重建这一页时才需要用消息 key 恢复，主动退出后不写入历史。
+private class ChatViewport(val list: LazyListState, following: Boolean) {
+    var followBottom by mutableStateOf(following)
+}
+
+@Composable
+private fun rememberChatViewport(items: List<ChatItem>, total: Int): ChatViewport =
+    rememberSaveable(saver = listSaver<ChatViewport, Any>(
+        save = { viewport ->
+            val list = viewport.list
+            val first = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == list.firstVisibleItemIndex }
+            if (viewport.followBottom || first == null) emptyList()
+            else listOf(first.key, list.firstVisibleItemScrollOffset)
+        },
+        restore = { saved ->
+            val index = items.indexOfFirst { it.key == saved[0] }
+            if (index < 0) null else ChatViewport(LazyListState(index, saved[1] as Int), false)
+        },
+    )) { ChatViewport(LazyListState(total - 1, CHAT_END_OFFSET), true) }
 
 private data class ChatLayout(
     val index: Int,
@@ -423,9 +445,9 @@ internal fun ChatView(
     onLoadOlder: () -> Unit = {},
     onExpandTranscript: () -> Boolean = { false },
     modifier: Modifier = Modifier,
+    onTimelineDrag: () -> Unit = {},
     scrollToBottomSignal: Int = 0,
     sessionId: String = "",
-    chatEntry: Int = 0,
     precomputedTurns: List<ChatTurn>? = null,
     searchTarget: String? = null,
     jumpToAttachmentRequest: Triple<Int, Int, String>? = null,
@@ -584,12 +606,19 @@ internal fun ChatView(
     // 底部留白也是一个定位点，只有一条跨页长回复时也能固定它的下沿。
     val totalItems = chatItems.size + (if (pendingForm != null) 1 else 0) + 1
 
-    // 每次进页或切换对话时，第一次测量就从最新一项开始。页内翻阅不随新消息重置。
-    val listState = remember(sessionId, chatEntry, record?.bridgeId, record?.convId) {
-        LazyListState((totalItems - 1).coerceAtLeast(0), CHAT_END_OFFSET)
+    val viewport = androidx.compose.runtime.key(sessionId, record?.bridgeId, record?.convId) {
+        rememberChatViewport(chatItems, totalItems)
+    }
+    val listState = viewport.list
+    // 只监听主列表真正开始拖动，不把内层输入框、表单和 IME 的嵌套滚动当成收键盘手势。
+    val drag by rememberUpdatedState(onTimelineDrag)
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect {
+            if (it is androidx.compose.foundation.interaction.DragInteraction.Start) drag()
+        }
     }
     val scope = rememberCoroutineScope()
-    var followBottom by remember(listState) { mutableStateOf(true) }
+    var followBottom by viewport::followBottom
     val retainBody = !followBottom && hasLiveBody
     if (retainBody || followBottom) {
         SideEffect { pausedDraft = if (retainBody) incomingDraft else null }
@@ -612,7 +641,7 @@ internal fun ChatView(
     }
     var programmaticScrolling by remember(listState) { mutableStateOf(false) }
     var programmaticScrollJob by remember(listState) { mutableStateOf<Job?>(null) }
-    var allowBackfill by remember(listState) { mutableStateOf(false) }
+    var allowBackfill by remember(listState) { mutableStateOf(!followBottom) }
 
     // 同一助手轮追加消息或接上首段草稿时，列表行数可能不变。逐字输出仍按实测高度跟随。
     var lastTailSeq by remember(listState) { mutableStateOf(tail?.lastSeq) }
@@ -1668,6 +1697,7 @@ private fun InteractiveQuestionCard(
                         maxLines = 4,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .sessionEditor(keepVisible = true)
                             .testTag("interactive_question_custom_field"),
                     )
                 }

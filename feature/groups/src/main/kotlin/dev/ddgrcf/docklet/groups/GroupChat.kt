@@ -111,7 +111,7 @@ private fun Modifier.dismissGroupInputOnGesture(list: LazyListState, onDismiss: 
     }
     return pointerInput(focus, keyboard) {
         awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val down = awaitFirstDown(requireUnconsumed = true, pass = PointerEventPass.Main)
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Final)
                 val change = event.changes.singleOrNull()?.takeIf { it.id == down.id } ?: break

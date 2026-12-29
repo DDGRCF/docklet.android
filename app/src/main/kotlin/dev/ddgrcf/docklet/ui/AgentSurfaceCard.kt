@@ -112,7 +112,7 @@ private fun AgentField(request: RuntimeRequestUi, question: RuntimeQuestionUi) {
             value = request.custom[id].orEmpty(),
             onValueChange = { if (it.toByteArray().size <= 4096) request.custom[id] = it },
             label = { Text(question.question) },
-            modifier = Modifier.fillMaxWidth().testTag("agent_field_$id"),
+            modifier = Modifier.fillMaxWidth().sessionEditor(keepVisible = true).testTag("agent_field_$id"),
             maxLines = 4,
         )
         return

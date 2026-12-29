@@ -216,7 +216,10 @@ internal fun DesktopPreview(
             }
         }, inputBar = {
             activeReceiver?.let { receiver ->
-                DesktopKeyboard(receiver, sources.inputs and 4 != 0) { layout.keyboard = false }
+                val session = layout.keyboardSession ?: return@let
+                androidx.compose.runtime.key(receiver, session) {
+                    DesktopKeyboard(receiver, sources.inputs and 4 != 0, layout, session)
+                }
             }
         }) { toggle ->
             if (failure == null) {

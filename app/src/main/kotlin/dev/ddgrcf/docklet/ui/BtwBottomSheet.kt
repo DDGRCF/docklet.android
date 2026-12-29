@@ -784,6 +784,7 @@ private fun BtwComposerRow(
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 46.dp, max = 104.dp)
+                        .sessionEditor()
                         .onFocusChanged { focused = it.isFocused }
                         .testTag("btw_input_field"),
                 )
