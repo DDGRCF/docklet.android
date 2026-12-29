@@ -2,6 +2,7 @@ package dev.ddgrcf.docklet.ui
 
 import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.data.terminalReturn
+import dev.ddgrcf.docklet.data.WebPreviewTarget
 import dev.ddgrcf.docklet.i18n.tr
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarResult
@@ -360,10 +361,17 @@ fun SessionScreen(
         attachment = null
         vm.openFile(path, fromLink)
     }
-    val markdownLinkHandler = remember(workspaceContext?.cwd, fileBrowser.rootCwd, resumeCwd, notices, sessionOwner, context, sid) {
+    val workstationName by remember(vm, bridgeId) { vm.workstationName(bridgeId) }
+        .collectAsStateWithLifecycle(initialValue = null)
+    val station = workstationName ?: tr(R.string.docklet_workstation)
+    var webTarget by remember(bridgeId, sid, convId) { mutableStateOf<WebPreviewTarget?>(null) }
+    val markdownLinkHandler = remember(
+        workspaceContext?.cwd, fileBrowser.rootCwd, resumeCwd, notices, sessionOwner, context, bridgeId, sid, convId, station,
+    ) {
         MarkdownLinkHandler(
             workspaceCwd = workspaceContext?.cwd.orEmpty().ifBlank { fileBrowser.rootCwd }.ifBlank { resumeCwd },
             onOpenWorkspaceFile = { openWorkspaceFile(it, fromLink = true) },
+            webPreview = WebPreviewLauncher(station) { webTarget = it },
             onNotice = notices.show,
         )
     }
@@ -588,6 +596,9 @@ fun SessionScreen(
             DesktopPreview(bridgeId, layout, vm::desktopPreview) { preview = null }
         }, chat = chat)
         attachment?.let { source -> AttachmentPreview(source) { attachment = null } }
+        webTarget?.let { target ->
+            WebPreviewDialog(station, target, open = { vm.openWebPreview(bridgeId, target) }) { webTarget = null }
+        }
     }
 }
 

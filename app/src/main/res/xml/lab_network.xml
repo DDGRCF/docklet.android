@@ -2,6 +2,10 @@
     <base-config cleartextTrafficPermitted="false" />
     <domain-config cleartextTrafficPermitted="false">
         <domain includeSubdomains="false">192.168.4.86</domain>
+        <trust-anchors><certificates src="@raw/oms_lab" /></trust-anchors>
+    </domain-config>
+    <!-- 远程预览只在手机回环口收取 HTTP。跨设备链路仍使用加密会话。 -->
+    <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="false">127.0.0.1</domain>
         <trust-anchors><certificates src="@raw/oms_lab" /></trust-anchors>
     </domain-config>

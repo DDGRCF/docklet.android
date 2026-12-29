@@ -1635,4 +1635,19 @@
     <string name="docklet_preview_no_tables">没有可显示的普通表</string>
     <string name="docklet_preview_zip_limit">仅显示前 2,000 个条目</string>
     <string name="docklet_preview_not_supported_inline">此文件暂不支持应用内预览。</string>
+    <string name="web_preview_via">通过 %1$s 预览</string>
+    <string name="web_preview_details">连接详情</string>
+    <string name="web_preview_copy">复制网址</string>
+    <string name="web_preview_connecting">正在连接 %1$s…</string>
+    <string name="web_preview_offline">已断开 · %1$s</string>
+    <string name="web_preview_failed">无法打开预览</string>
+    <string name="web_preview_check">请确认 %1$s 在线、服务正在端口 %2$d 上运行，且 Bridge 配置中的 web_preview_ports 已允许此端口。</string>
+    <string name="web_preview_disconnected">预览已断开</string>
+    <string name="web_preview_resume">重新连接 %1$s 后可继续浏览。</string>
+    <string name="web_preview_relay">加密中继</string>
+    <string name="web_preview_address">访问地址</string>
+    <string name="web_preview_latency">建连往返延迟</string>
+    <string name="web_preview_ms">%1$d 毫秒</string>
+    <string name="web_preview_scope">仅转发此预览，不改变手机的 VPN 设置。</string>
+    <string name="web_preview_disconnect">断开连接</string>
 </resources>

@@ -8,6 +8,9 @@ import android.content.Context
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import dev.ddgrcf.docklet.ui.MarkdownLinkHandler
+import dev.ddgrcf.docklet.ui.MdSpan
+import dev.ddgrcf.docklet.ui.WebPreviewLauncher
+import dev.ddgrcf.docklet.ui.linkWebPreviews
 import dev.ddgrcf.docklet.ui.fileLinkPath
 import dev.ddgrcf.docklet.ui.isExternalLinkScheme
 import dev.ddgrcf.docklet.ui.linkScheme
@@ -38,6 +41,33 @@ class MarkdownLinkTest {
             if (intent.action == Intent.ACTION_VIEW) throw ActivityNotFoundException()
             super.startActivity(intent)
         }
+    }
+
+    @Test
+    fun onlySupportedLoopbackLinksInSessionsUseTheWorkstation() {
+        val opened = mutableListOf<String>()
+        val handler = MarkdownLinkHandler(webPreview = WebPreviewLauncher("Fedora") { opened += it.url })
+        val url = "http://localhost:5173/docs?q=abc#demo"
+        handler.open(context, url)
+        handler.open(context, "http://127.0.0.1:3000/")
+        assertEquals(listOf(url, "http://127.0.0.1:3000/"), opened)
+        assertNull(nextStartedActivity())
+        val external = "https://example.org/"
+        handler.open(context, external)
+        assertEquals(external, nextStartedActivity()?.dataString)
+        MarkdownLinkHandler().open(context, url)
+        assertEquals(url, nextStartedActivity()?.dataString)
+    }
+
+    @Test
+    fun bareWorkstationAddressPreservesPunctuationAndExistingMarkdown() {
+        val url = "http://localhost:5173/docs?q=abc#demo"
+        val markup = listOf(MdSpan(url, code = true), MdSpan(url, linkUrl = "https://example.org"))
+        assertEquals(markup, linkWebPreviews(markup))
+        val spans = linkWebPreviews(listOf(MdSpan("预览：$url。", bold = true)))
+        assertEquals(listOf("预览：", url, "。"), spans.map { it.text })
+        assertTrue(spans.all { it.bold })
+        assertEquals(listOf(url), spans.mapNotNull { it.linkUrl })
     }
 
     @Test

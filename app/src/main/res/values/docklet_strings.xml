@@ -1668,4 +1668,19 @@
     <string name="docklet_preview_no_tables">No ordinary tables to display</string>
     <string name="docklet_preview_zip_limit">Showing the first 2,000 entries</string>
     <string name="docklet_preview_not_supported_inline">In-app preview isn\'t supported for this file.</string>
+    <string name="web_preview_via">Preview via %1$s</string>
+    <string name="web_preview_details">Connection details</string>
+    <string name="web_preview_copy">Copy website URL</string>
+    <string name="web_preview_connecting">Connecting to %1$s…</string>
+    <string name="web_preview_offline">Disconnected · %1$s</string>
+    <string name="web_preview_failed">Could not open preview</string>
+    <string name="web_preview_check">Check that %1$s is online, the service is running on port %2$d, and web_preview_ports in the Bridge configuration allows this port.</string>
+    <string name="web_preview_disconnected">Preview disconnected</string>
+    <string name="web_preview_resume">Reconnect to %1$s to continue browsing.</string>
+    <string name="web_preview_relay">Encrypted relay</string>
+    <string name="web_preview_address">Website</string>
+    <string name="web_preview_latency">Connection latency</string>
+    <string name="web_preview_ms">%1$d ms</string>
+    <string name="web_preview_scope">Only this preview uses the tunnel. Your phone’s VPN settings stay the same.</string>
+    <string name="web_preview_disconnect">Disconnect</string>
 </resources>

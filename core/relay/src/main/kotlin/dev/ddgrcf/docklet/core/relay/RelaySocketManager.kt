@@ -6,6 +6,8 @@ import dev.ddgrcf.docklet.core.noise.NoiseSession
 import dev.ddgrcf.docklet.core.protocol.RpcClient
 import dev.ddgrcf.docklet.core.store.SecretStore
 import dev.ddgrcf.docklet.proto.v1.Frame
+import dev.ddgrcf.docklet.proto.v1.WebPreviewRequest
+import dev.ddgrcf.docklet.proto.v1.WebPreviewResponse
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -611,6 +613,25 @@ class RelaySocketManager(
     }
 
     suspend fun hello(bridgeId: String): Frame = readyRpc(bridgeId).hello()
+
+    /** 预览固定在已握手的 RPC 上，重连后不允许旧网页继续发起请求。 */
+    suspend fun webPreviewChannel(bridgeId: String): WebPreviewChannel {
+        val rpc = readyRpc(bridgeId)
+        check(rpc.hello().hello?.capabilities?.contains("web_preview_v1") == true)
+        return WebPreviewChannel(rpc) { rpcs[bridgeId] === rpc }
+    }
+
+    class WebPreviewChannel internal constructor(
+        private val rpc: RpcClient,
+        val active: () -> Boolean,
+    ) {
+        suspend fun exchange(request: WebPreviewRequest): WebPreviewResponse {
+            check(active())
+            return checkNotNull(rpc.request(10_000L) { id ->
+                Frame(id = id, web_preview = request)
+            }.web_preview_resp)
+        }
+    }
 
     suspend fun request(bridgeId: String, timeoutMs: Long = 60_000L, build: (Long) -> Frame): Frame =
         readyRpc(bridgeId).request(timeoutMs, build)

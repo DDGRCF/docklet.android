@@ -2894,6 +2894,11 @@ class SessionViewModel @Inject constructor(
         _slashCommands.value = merged.values.toList()
     }
 
+    internal fun workstationName(id: String) = secretStore.prefs.workstationName(id)
+
+    internal suspend fun openWebPreview(bridgeId: String, target: dev.ddgrcf.docklet.data.WebPreviewTarget) =
+        repo.openWebPreview(bridgeId, target)
+
     internal suspend fun desktopPreview(bridgeId: String, request: dev.ddgrcf.docklet.proto.v1.DesktopPreviewRequest) =
         repo.desktopPreview(bridgeId, request)
 

@@ -158,13 +158,25 @@ internal fun MarkdownBlocks(
     val codeFg = extras.codeText
     val linkColor = MaterialTheme.colorScheme.secondary
     val highlightBg = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+    val preview = LocalMarkdownLinkHandler.current?.webPreview
     Column(verticalArrangement = Arrangement.spacedBy(if (nested) 8.dp else 14.dp)) {
         blocks.forEach { block ->
             when (block) {
                 is MdBlock.Paragraph -> {
-                    val styled = remember(block.spans, codeBg, codeFg, linkColor, highlightBg, mediaLinkTargets, workspaceCwd, decorate) {
+                    val spans = remember(block.spans, preview != null) {
+                        if (preview == null) block.spans else linkWebPreviews(block.spans)
+                    }
+                    val target = remember(spans, preview != null) {
+                        if (preview != null) spans.singleOrNull()?.linkUrl?.let { dev.ddgrcf.docklet.data.WebPreviewTarget.parse(it) }
+                        else null
+                    }
+                    if (preview != null && target != null) {
+                        WebPreviewCard(preview, target)
+                        return@forEach
+                    }
+                    val styled = remember(spans, codeBg, codeFg, linkColor, highlightBg, mediaLinkTargets, workspaceCwd, decorate, onLinkClick) {
                         spansToAnnotatedString(
-                            block.spans, codeBg, codeFg, linkColor, highlightBg, onLinkClick,
+                            spans, codeBg, codeFg, linkColor, highlightBg, onLinkClick,
                             mediaLinkTargets = mediaLinkTargets,
                             workspaceCwd = workspaceCwd, decorate = decorate,
                         )

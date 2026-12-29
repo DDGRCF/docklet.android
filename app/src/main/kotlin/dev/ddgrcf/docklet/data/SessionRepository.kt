@@ -403,6 +403,13 @@ class SessionRepository @Inject constructor(
     suspend fun getCachedSession(bridgeId: String, sid: String): SessionEntity? =
         db.sessionDao().getOne(bridgeId, sid)
 
+    internal suspend fun openWebPreview(bridgeId: String, target: WebPreviewTarget): WebPreview {
+        val channel = socketManager.webPreviewChannel(bridgeId)
+        return WebPreviewTunnel.open(target, channel::exchange).also { preview ->
+            preview.watch { while (channel.active()) kotlinx.coroutines.delay(1_000) }
+        }
+    }
+
     internal suspend fun desktopPreview(
         bridgeId: String, request: dev.ddgrcf.docklet.proto.v1.DesktopPreviewRequest,
     ): dev.ddgrcf.docklet.proto.v1.DesktopPreviewResponse {

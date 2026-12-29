@@ -10,6 +10,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.runtime.staticCompositionLocalOf
 import dev.ddgrcf.docklet.data.UiPart
+import dev.ddgrcf.docklet.data.WebPreviewTarget
 import java.net.URI
 
 /**
@@ -136,20 +137,24 @@ internal fun mediaLinkTargetsFor(mediaParts: List<UiPart.Media>): Map<String, St
 }
 
 /**
- * Opens a link found in agent prose: workspace files through the bridge file viewer, http(s) and
- * mail/tel through another app, `docklet-media://` through [onOpenMediaLink], nothing else.
+ * 工作站会话可接管受支持的回环链接。普通网页仍交给外部应用。
  */
 internal class MarkdownLinkHandler(
     private val onNotice: ((String) -> Unit)? = null,
     private val workspaceCwd: String = "",
     private val onOpenWorkspaceFile: ((relPath: String) -> Unit)? = null,
     private val onOpenMediaLink: ((mediaId: String) -> Unit)? = null,
+    val webPreview: WebPreviewLauncher? = null,
 ) {
     private fun notifyUser(context: Context, text: String) = onNotice?.invoke(text) ?: toastShort(context, text)
 
     fun open(context: Context, rawUrl: String) {
         val url = rawUrl.trim()
         if (url.isEmpty()) return
+        if (webPreview != null) WebPreviewTarget.parse(url)?.let {
+            webPreview.open(it)
+            return
+        }
         when (val target = classifyLink(url, workspaceCwd)) {
             is LinkKind.InternalMedia -> onOpenMediaLink?.invoke(target.mediaId)
                 ?: notifyUser(context, tr(R.string.docklet_unable_to_locate_this_file))
