@@ -1544,7 +1544,6 @@
     <string name="docklet_view_diff_full_screen">全屏查看 Diff</string>
     <string name="docklet_view_directory">查看目录</string>
     <string name="docklet_view_download_progress">查看下载进度</string>
-    <string name="docklet_view_full_screen">全屏查看 ↗</string>
     <string name="docklet_view_history">查看历史</string>
     <string name="docklet_view_only">仅查看</string>
     <string name="docklet_view_original">查看原图</string>
@@ -1635,4 +1634,5 @@
     <string name="docklet_device_kind_phone">手机</string>
     <string name="docklet_preview_no_tables">没有可显示的普通表</string>
     <string name="docklet_preview_zip_limit">仅显示前 2,000 个条目</string>
+    <string name="docklet_preview_not_supported_inline">此文件暂不支持应用内预览。</string>
 </resources>

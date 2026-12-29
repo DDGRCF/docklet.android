@@ -160,7 +160,13 @@ internal fun FileHandoff(source: AttachmentSource, dismiss: () -> Unit, launchCh
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = tr(R.string.docklet_preview_not_supported_inline),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
                 val actions = listOf(
                     Triple(Icons.AutoMirrored.Rounded.OpenInNew, tr(R.string.docklet_open_with)) { open() },
                     Triple(Icons.Rounded.Download, tr(R.string.docklet_save_as)) { save() },

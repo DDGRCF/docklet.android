@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -164,7 +165,7 @@ internal fun DownloadSheet(store: Downloads, item: DownloadRow, dismiss: () -> U
         containerColor = MaterialTheme.colorScheme.surface,
     ) {
         SessionNoticeLayer {
-            Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
+            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -187,6 +188,7 @@ internal fun DownloadSheet(store: Downloads, item: DownloadRow, dismiss: () -> U
 @Composable
 private fun DownloadControls(store: Downloads, item: DownloadRow, expanded: Boolean = false) {
     val context = LocalContext.current
+    val view = LocalView.current
     val notifyUser = rememberSessionNotice()
     val p = item.progress
     val req = item.request
@@ -207,7 +209,11 @@ private fun DownloadControls(store: Downloads, item: DownloadRow, expanded: Bool
                 return@resolve
             }
             val source = AttachmentSource(local, req.name, mime)
-            if (share) source.share(context)?.let(notifyUser) else preview = source
+            when {
+                share -> source.share(context)?.let(notifyUser)
+                source.kind == PreviewKind.EXTERNAL -> source.external(context)?.let(notifyUser)
+                else -> preview = source
+            }
         }
     }
     val apk = isApkMedia(mime, req.name)
@@ -228,16 +234,42 @@ private fun DownloadControls(store: Downloads, item: DownloadRow, expanded: Bool
         else if (!expanded) Spacer(Modifier.height(8.dp))
         if (!expanded) return@Column
         if (item.record.uri.isNotEmpty()) {
+            val buttonShape = RoundedCornerShape(12.dp)
             Spacer(Modifier.height(16.dp))
-            Button({ launch(false) }, Modifier.fillMaxWidth()) {
+            Button(
+                onClick = {
+                    DockletHaptics.click(view)
+                    launch(false)
+                },
+                shape = buttonShape,
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 46.dp),
+            ) {
                 Text(if (apk) tr(R.string.docklet_install) else tr(R.string.docklet_open_file))
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton({ launch(true) }, Modifier.weight(1f)) { Text(tr(R.string.docklet_share)) }
-                OutlinedButton(saveAs, Modifier.weight(1f)) { Text(tr(R.string.docklet_save_as)) }
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        DockletHaptics.tick(view)
+                        launch(true)
+                    },
+                    shape = buttonShape,
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp),
+                ) { Text(tr(R.string.docklet_share)) }
+                OutlinedButton(
+                    onClick = {
+                        DockletHaptics.tick(view)
+                        saveAs()
+                    },
+                    shape = buttonShape,
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp),
+                ) { Text(tr(R.string.docklet_save_as)) }
             }
             if (apk) {
-                TextButton({ store.start(req) }, Modifier.fillMaxWidth()) { Text(tr(R.string.docklet_download_again)) }
+                TextButton({
+                    DockletHaptics.tick(view)
+                    store.start(req)
+                }, Modifier.fillMaxWidth()) { Text(tr(R.string.docklet_download_again)) }
             }
             return@Column
         }

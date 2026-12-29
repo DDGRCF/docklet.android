@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -234,10 +235,65 @@ internal fun DocumentThumbnail(lang: String, code: String, open: () -> Unit) {
         } else {
             DocumentSnapshot(code, svg, visible, tr(R.string.docklet_tap_for_full_preview))
         }
-        Surface(Modifier.align(Alignment.BottomEnd).padding(8.dp), shape = RoundedCornerShape(8.dp),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = .92f), tonalElevation = 2.dp) {
-            Text(tr(R.string.docklet_view_full_screen), Modifier.padding(horizontal = 10.dp, vertical = 5.dp), style = MaterialTheme.typography.labelSmall)
+        PreviewFullscreenBadge(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(8.dp),
+        )
+    }
+}
+
+@Composable
+internal fun PreviewFullscreenBadge(
+    onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val extras = DockletThemeExtras.colors
+    val view = LocalView.current
+    val shape = RoundedCornerShape(8.dp)
+    val bg = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
+    val border = BorderStroke(0.5.dp, extras.hairline)
+    val content: @Composable () -> Unit = {
+        Row(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Fullscreen,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(14.dp),
+            )
+            Text(
+                text = tr(R.string.docklet_full_screen_preview),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
+    }
+    if (onClick != null) {
+        Surface(
+            onClick = {
+                DockletHaptics.tick(view)
+                onClick()
+            },
+            modifier = modifier,
+            shape = shape,
+            color = bg,
+            border = border,
+            shadowElevation = 1.dp,
+            content = content,
+        )
+    } else {
+        Surface(
+            modifier = modifier,
+            shape = shape,
+            color = bg,
+            border = border,
+            shadowElevation = 1.dp,
+            content = content,
+        )
     }
 }
 
