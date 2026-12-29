@@ -59,6 +59,20 @@ class DecisionSettingsTest {
         check(test.getUnclippedBoundsInRoot().bottom < manage.getUnclippedBoundsInRoot().top)
     }
 
+    @Test fun defaultDownloadUsesThePinnedHuggingFaceModel() {
+        val requests = mutableListOf<String>()
+        compose.setContent {
+            DockletTheme(darkTheme = false) {
+                DecisionDownloadSheet(dismiss = {}, install = { requests.add(it) })
+            }
+        }
+        compose.mainClock.advanceTimeBy(600)
+        compose.onNodeWithText(tr(R.string.decision_official)).assertIsSelected()
+        check(requests.isEmpty())
+        compose.onNodeWithText(tr(R.string.decision_start)).performClick()
+        compose.runOnIdle { check(requests == listOf(decisionRelease.url)) }
+    }
+
     @Test fun downloadOnlyStartsAfterConfirmingTheChosenSource() {
         val requests = mutableListOf<String>()
         compose.setContent {

@@ -18,7 +18,7 @@ internal class DecisionTokens(model: File) {
 
     init {
         model.inputStream().use { input ->
-            input.channel.position(684146688L)
+            input.channel.position(683507712L)
             val size = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
             while (size.hasRemaining()) check(input.channel.read(size) > 0)
             check(size.getLong(0) == 12807982L)
@@ -99,9 +99,9 @@ internal class DecisionTokens(model: File) {
         return n
     }
 
-    // 最长的意图题模板及控制符占 365 个位置，另留出解码与边界余量。
+    // 首尾标记各一个，另留控制符和解码余量。
     fun fits(state: String): Boolean {
-        var remaining = DECISION_CONTEXT - 365 - 4
+        var remaining = DECISION_CONTEXT - 2 - 4
         for (piece in pieces.findAll(Normalizer.normalize(state, Normalizer.Form.NFC))) {
             remaining -= count(piece.value)
             if (remaining < 0) return false

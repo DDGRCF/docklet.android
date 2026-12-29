@@ -11,8 +11,9 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class DecisionTokensTest {
     @Test fun bundledMergesMatchTheTrainingWindow() {
-        val file = File("../../training/runs/d3-lite-social/litert-int4/d3.litertlm")
+        val file = File("../../training/runs/d3-dual/litert-int4/d3.litertlm")
         assumeTrue("需要本地量化的最终权重", file.isFile)
+        assertEquals(decisionRelease.bytes, file.length())
         val tokens = DecisionTokens(file)
         val prompt = DecisionPrompt(File("src/test/resources/decision/questions.json").readText(), tokens::fits)
         val me = DecisionMember("codex", "cat", "curious", "idle")
@@ -29,10 +30,10 @@ class DecisionTokensTest {
         assertTrue(short.turns.single().text.endsWith("你好🐾"))
         assertEquals(short, prompt.window(short))
         // 对照固定版本 tokenizer.json，以下中文短句各为 5 个 token。
-        val chinese = "今天终于搞定啦！".repeat(15)
-        assertTrue(tokens.fits(chinese + "1234"))
-        assertFalse(tokens.fits(chinese + "12345"))
-        assertTrue(tokens.fits("1".repeat(79)))
-        assertFalse(tokens.fits("1".repeat(80)))
+        val chinese = "今天终于搞定啦！".repeat(24)
+        assertTrue(tokens.fits(chinese + "12"))
+        assertFalse(tokens.fits(chinese + "123"))
+        assertTrue(tokens.fits("1".repeat(122)))
+        assertFalse(tokens.fits("1".repeat(123)))
     }
 }

@@ -14,7 +14,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
-/** 单选输出直接对应动作，具体身体适配沿用 AvatarDirector 的 bodyAction。 */
+/** 意图分类结果直接对应动作，具体身体适配沿用 AvatarDirector 的 bodyAction。 */
 internal val decisionClips = mapOf(
     "listen" to "peek", "ack" to "nod", "clarify" to "confused",
     "ponder" to "thinking", "search" to "search", "insight" to "surprised",

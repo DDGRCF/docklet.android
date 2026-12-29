@@ -8,7 +8,7 @@
     <string name="decision_switch">React to conversations</string>
     <string name="decision_privacy">Choose reactions on this device for individual and group chats. No chat data is uploaded or saved separately.</string>
     <string name="decision_model">Model management</string>
-    <string name="decision_name">Docklet D3 Lite Social</string>
+    <string name="decision_name">Docklet D3 Lite Social Dual</string>
     <string name="decision_details">LiteRT-LM · 24 reactions · Up to 8 messages\nNeeds extra cache space.</string>
     <string name="decision_source">LiteRT-LM · %1$s</string>
     <string name="decision_download">Download</string>
@@ -31,10 +31,10 @@
     <string name="decision_delete_title">Delete local model files?</string>
     <string name="decision_delete_note">Disables reactions and clears downloaded files. Chat history stays on this device.</string>
     <string name="decision_manage">Manage</string>
-    <string name="decision_install">Download Docklet D3 Lite Social</string>
+    <string name="decision_install">Download Docklet D3 Lite Social Dual</string>
     <string name="decision_official">Official</string>
     <string name="decision_address">Model URL</string>
-    <string name="decision_url_note">Use a direct HTTPS link to the D3 Lite Social file. Allow extra space for the engine cache.</string>
+    <string name="decision_url_note">Use a direct HTTPS link to the D3 Lite Social Dual file. Allow extra space for the engine cache.</string>
     <string name="decision_start">Download now</string>
     <string name="decision_general">General</string>
     <string name="decision_runtime">Runtime status</string>

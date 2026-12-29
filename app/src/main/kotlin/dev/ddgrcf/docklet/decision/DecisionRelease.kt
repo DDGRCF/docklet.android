@@ -13,7 +13,7 @@ internal data class DecisionRelease(val bytes: Long, val sha256: String, val rev
 }
 
 internal val decisionRelease = DecisionRelease(
-    revision = "215ec6fdf79db2e4abadc74a76d650b6d5f81d6e",
-    bytes = 687767577L,
-    sha256 = "7d14f9cd163af4bc03204739713215a3fdb80aa21b567834fc3c04f870a77f6c",
+    revision = "f5d030977a912d24c2a72aeb360de5d3bb61cb04",
+    bytes = 687128601L,
+    sha256 = "fe57f2e3e3bef895b93c4d0d6b202a074ac70cc648285a1ecad31eea2ab1d270",
 )
