@@ -97,6 +97,17 @@ class MarkdownAstTest {
     }
 
     @Test
+    fun previewKeepsMultilineSourceAndOnlyClosesOnAMatchingFence() {
+        val page = "<pre>first\n\n  third</pre>\n<script>const s = `a\n\nb`</script>"
+        val open = "~~~~html-preview\n$page"
+        val partial = blocks(streamingMarkdown("$open\n~~~")).single() as MdBlock.Code
+        assertTrue(!partial.closed)
+        val complete = blocks(streamingMarkdown("$open\n~~~~")).single() as MdBlock.Code
+        assertTrue(complete.closed)
+        assertEquals(page, complete.code)
+    }
+
+    @Test
     fun unclosedFenceStillRendersItsContent() {
         val block = blocks("```py\nprint(1)").single()
         assertTrue("$block", block is MdBlock.Code)

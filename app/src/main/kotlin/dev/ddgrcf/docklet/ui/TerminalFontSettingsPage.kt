@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -28,7 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,6 +53,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -160,7 +162,11 @@ internal fun TerminalFontSettingsPage(
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("${"%.1f".format(Locale.US, fontSize)}", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        text = "${"%.1f".format(Locale.US, fontSize)} sp",
+                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = FontFamily.Monospace),
+                        modifier = Modifier.widthIn(min = 56.dp),
+                    )
                     Spacer(Modifier.width(12.dp))
                     Slider(
                         value = fontSize,
@@ -198,7 +204,7 @@ internal fun TerminalFontSettingsPage(
                                 onNotify(tr(R.string.docklet_deleted, font.displayName))
                             }) {
                                 Icon(
-                                    Icons.Rounded.Delete,
+                                    Icons.Rounded.DeleteOutline,
                                     contentDescription = tr(R.string.docklet_delete_3, font.displayName),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp),
@@ -249,6 +255,7 @@ internal fun TerminalFontSettingsPage(
                         onValueChange = { url = it },
                         label = { Text(tr(R.string.docklet_direct_font_url_https)) },
                         singleLine = true,
+                        shape = SettingsTokens.ControlShape,
                         modifier = Modifier.fillMaxWidth(),
                         trailingIcon = {
                             val clipboard = LocalClipboardManager.current

@@ -37,7 +37,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -109,13 +108,13 @@ fun ConnectionStatusPill(
     modifier: Modifier = Modifier,
 ) {
     val extras = DockletThemeExtras.colors
-    val icon: ImageVector
+    val icon: ImageVector?
     val tint: Color
     val label: String
     when (state) {
         ConnectionState.CONNECTED -> {
-            icon = Icons.Rounded.CloudDone
-            tint = extras.success
+            icon = null
+            tint = extras.runningDot
             label = tr(R.string.docklet_connected)
         }
         ConnectionState.CONNECTING -> {
@@ -131,16 +130,29 @@ fun ConnectionStatusPill(
     }
 
     Row(
-        modifier = modifier.padding(horizontal = if (compact) 4.dp else 6.dp, vertical = 4.dp),
+        modifier = modifier
+            .then(
+                if (compact) Modifier.semantics(mergeDescendants = true) { contentDescription = label }
+                else Modifier,
+            )
+            .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = if (compact) label else null,
-            tint = tint,
-            modifier = Modifier.size(16.dp),
-        )
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(15.dp),
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .background(tint, CircleShape),
+            )
+        }
         if (!compact) {
             Text(
                 text = label,
@@ -266,19 +278,29 @@ fun EmptyStateView(
     onAction: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    val extras = DockletThemeExtras.colors
     Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 24.dp, vertical = 40.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(32.dp),
-        )
-        Spacer(Modifier.height(12.dp))
+        Surface(
+            modifier = Modifier.size(52.dp),
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(0.75.dp, extras.hairline),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,
@@ -292,8 +314,12 @@ fun EmptyStateView(
             textAlign = TextAlign.Center,
         )
         if (!actionLabel.isNullOrBlank() && onAction != null) {
-            Spacer(Modifier.height(16.dp))
-            FilledTonalButton(onClick = onAction) {
+            Spacer(Modifier.height(18.dp))
+            FilledTonalButton(
+                onClick = onAction,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+            ) {
                 Text(actionLabel)
             }
         }

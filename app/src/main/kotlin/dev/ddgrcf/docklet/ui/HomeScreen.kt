@@ -206,7 +206,11 @@ fun HomeContent(
                             DockletHaptics.tick(view)
                             onOpenSettings()
                         }) {
-                            Icon(Icons.Rounded.Settings, contentDescription = tr(R.string.docklet_settings))
+                            Icon(
+                                Icons.Rounded.Settings,
+                                contentDescription = tr(R.string.docklet_settings),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     },
                 )
@@ -214,24 +218,27 @@ fun HomeContent(
             }
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = {
-                    DockletHaptics.click(view)
-                    onOpenPair()
-                },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                elevation = FloatingActionButtonDefaults.elevation(
-                    defaultElevation = 1.dp,
-                    pressedElevation = 2.dp,
-                    focusedElevation = 1.dp,
-                    hoveredElevation = 2.dp,
-                ),
-                icon = {
-                    Icon(Icons.Rounded.QrCodeScanner, contentDescription = null)
-                },
-                text = { Text(tr(R.string.docklet_add_computer)) },
-            )
+            if (pairedBridges.isNotEmpty() || unpairedBridges.isNotEmpty()) {
+                ExtendedFloatingActionButton(
+                    onClick = {
+                        DockletHaptics.click(view)
+                        onOpenPair()
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    elevation = FloatingActionButtonDefaults.elevation(
+                        defaultElevation = 1.dp,
+                        pressedElevation = 2.dp,
+                        focusedElevation = 1.dp,
+                        hoveredElevation = 2.dp,
+                    ),
+                    icon = {
+                        Icon(Icons.Rounded.QrCodeScanner, contentDescription = null)
+                    },
+                    text = { Text(tr(R.string.docklet_add_computer)) },
+                )
+            }
         },
     ) { padding ->
         Column(

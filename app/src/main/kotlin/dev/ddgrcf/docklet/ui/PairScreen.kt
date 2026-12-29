@@ -29,6 +29,12 @@ import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import java.util.concurrent.TimeUnit
 import com.google.zxing.common.GlobalHistogramBinarizer
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
@@ -43,13 +49,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -60,6 +67,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -78,6 +86,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.StrokeCap
@@ -87,8 +96,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -118,15 +130,84 @@ fun PairScreen(
     val paired by vm.pairedSuccess.collectAsStateWithLifecycle()
     val login by vm.loginPrompt.collectAsStateWithLifecycle()
     login?.let { prompt ->
+        val colors = MaterialTheme.colorScheme
+        val extras = DockletThemeExtras.colors
         androidx.compose.material3.AlertDialog(
+            containerColor = colors.surface,
+            shape = RoundedCornerShape(18.dp),
             onDismissRequest = vm::cancelLogin,
             title = { Text(tr(if (prompt.firstLogin) R.string.pair_allow_title else R.string.pair_link_title)) },
-            text = { Text(tr(if (prompt.firstLogin) R.string.pair_allow_detail else R.string.pair_link_detail, prompt.name, prompt.code, prompt.fingerprint)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = tr(if (prompt.firstLogin) R.string.pair_allow_detail else R.string.pair_link_detail),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = colors.surfaceContainerLow,
+                        border = BorderStroke(0.75.dp, extras.hairline),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = tr(R.string.pair_verification_code),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.onSurfaceVariant,
+                            )
+                            Text(
+                                text = prompt.code,
+                                style = MaterialTheme.typography.headlineSmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 2.sp,
+                                ),
+                                color = colors.primary,
+                            )
+                            HairlineDivider()
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = prompt.name,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                    color = colors.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                )
+                                Text(
+                                    text = prompt.fingerprint,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
             confirmButton = {
-                Button(onClick = vm::confirmLogin) { Text(tr(if (prompt.firstLogin) R.string.pair_allow_action else R.string.pair_link_action)) }
+                Button(
+                    onClick = vm::confirmLogin,
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text(tr(if (prompt.firstLogin) R.string.pair_allow_action else R.string.pair_link_action))
+                }
             },
             dismissButton = {
-                OutlinedButton(onClick = vm::cancelLogin) { Text(tr(R.string.docklet_cancel)) }
+                OutlinedButton(
+                    onClick = vm::cancelLogin,
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text(tr(R.string.docklet_cancel))
+                }
             },
         )
     }
@@ -246,7 +327,7 @@ fun PairContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(320.dp)
-                        .clip(RoundedCornerShape(24.dp)),
+                        .clip(RoundedCornerShape(18.dp)),
                 ) {
                     QrScannerView(
                         canScan = !busy && !paired && !scanPaused,
@@ -260,16 +341,21 @@ fun PairContent(
                     )
                     ScannerOverlay(
                         accentColor = MaterialTheme.colorScheme.primary,
+                        scanning = !busy && !paired && !scanPaused,
                         modifier = Modifier.fillMaxSize(),
                     )
                     if (scanPaused && !busy && !paired) {
-                        Button(onClick = { scanPaused = false }, modifier = Modifier.align(Alignment.Center)) {
+                        Button(
+                            onClick = { scanPaused = false },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.align(Alignment.Center),
+                        ) {
                             Text(tr(R.string.pair_scan_again))
                         }
                     }
                     Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = Color.Black.copy(alpha = 0.6f),
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color.Black.copy(alpha = 0.62f),
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
@@ -279,7 +365,7 @@ fun PairContent(
                             style = MaterialTheme.typography.labelMedium,
                             color = Color.White,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         )
                     }
                 }
@@ -298,70 +384,112 @@ fun PairContent(
                         copiedCmd = false
                     }
                 }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(0.75.dp, extras.hairline),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(tr(R.string.docklet_how_do_i_generate_a_qr), style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        tr(R.string.docklet_run_docklet_bridge_enroll_in_the),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = extras.codeBg,
-                        border = BorderStroke(0.5.dp, extras.codeBorder),
-                        modifier = Modifier.fillMaxWidth(),
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 12.dp, end = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                        Text(tr(R.string.docklet_how_do_i_generate_a_qr), style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            tr(R.string.docklet_run_docklet_bridge_enroll_in_the),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = extras.codeBg,
+                            border = BorderStroke(0.5.dp, extras.codeBorder),
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text(
-                                text = "~/.local/bin/docklet setup",
-                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                                color = extras.codeText,
+                            Row(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .padding(vertical = 10.dp),
-                            )
-                            IconButton(
-                                onClick = {
-                                    clipboard.setText(AnnotatedString("~/.local/bin/docklet setup"))
-                                    DockletHaptics.tick(view)
-                                    copiedCmd = true
-                                },
+                                    .fillMaxWidth()
+                                    .padding(start = 12.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(
-                                    imageVector = if (copiedCmd) Icons.Rounded.Check else ActionIcons.Copy,
-                                    contentDescription = tr(if (copiedCmd) R.string.docklet_copied else R.string.docklet_copy),
-                                    modifier = Modifier.size(17.dp),
-                                    tint = if (copiedCmd) extras.runningDot else MaterialTheme.colorScheme.onSurfaceVariant,
+                                Text(
+                                    text = "~/.local/bin/docklet setup",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                    color = extras.codeText,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(vertical = 10.dp),
                                 )
+                                IconButton(
+                                    onClick = {
+                                        clipboard.setText(AnnotatedString("~/.local/bin/docklet setup"))
+                                        DockletHaptics.tick(view)
+                                        copiedCmd = true
+                                    },
+                                ) {
+                                    Icon(
+                                        imageVector = if (copiedCmd) Icons.Rounded.Check else ActionIcons.Copy,
+                                        contentDescription = tr(if (copiedCmd) R.string.docklet_copied else R.string.docklet_copy),
+                                        modifier = Modifier.size(17.dp),
+                                        tint = if (copiedCmd) extras.runningDot else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
                     }
                 }
             } else {
+                val extras = DockletThemeExtras.colors
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 40.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    OutlinedButton(
+                    Surface(
+                        modifier = Modifier.size(52.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(0.75.dp, extras.hairline),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.PhotoCamera,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        text = tr(R.string.pair_camera_permission_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = tr(R.string.pair_camera_permission_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.widthIn(max = 280.dp),
+                    )
+                    Spacer(Modifier.height(22.dp))
+                    Button(
                         onClick = { permLauncher.launch(Manifest.permission.CAMERA) },
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp),
+                            .widthIn(max = 280.dp)
+                            .defaultMinSize(minHeight = 46.dp),
                     ) {
                         Text(tr(R.string.docklet_grant_camera_permission_to_scan))
                     }
-                    OutlinedButton(
+                    Spacer(Modifier.height(6.dp))
+                    TextButton(
                         onClick = {
                             val intent = Intent(
                                 Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -369,17 +497,8 @@ fun PairContent(
                             )
                             runCatching { context.startActivity(intent) }
                         },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp),
+                        modifier = Modifier.defaultMinSize(minHeight = 44.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.size(6.dp))
                         Text(tr(R.string.docklet_enable_camera_permission_in_system_settings))
                     }
                 }
@@ -391,8 +510,21 @@ fun PairContent(
 @Composable
 private fun ScannerOverlay(
     accentColor: Color,
+    scanning: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val scanProgress = if (scanning) {
+        rememberInfiniteTransition(label = "qr_scan_line").animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2200, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "qr_scan_progress",
+        ).value
+    } else 0.5f
+
     Canvas(
         modifier = modifier.graphicsLayer {
             compositingStrategy = CompositingStrategy.Offscreen
@@ -403,7 +535,7 @@ private fun ScannerOverlay(
         val boxSize = size.minDimension * 0.64f
         val left = (size.width - boxSize) / 2f
         val top = (size.height - boxSize) / 2f
-        val radius = 20.dp.toPx()
+        val radius = 18.dp.toPx()
 
         drawRoundRect(
             color = Color.Transparent,
@@ -413,10 +545,27 @@ private fun ScannerOverlay(
             blendMode = BlendMode.Clear,
         )
 
-        val cornerLen = 26.dp.toPx()
-        val stroke = 3.5.dp.toPx()
+        val cornerLen = 24.dp.toPx()
+        val stroke = 3.dp.toPx()
         val right = left + boxSize
         val bottom = top + boxSize
+
+        if (scanning) {
+            val padX = 12.dp.toPx()
+            val padY = 14.dp.toPx()
+            val lineY = top + padY + (boxSize - padY * 2f) * scanProgress
+            drawLine(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(Color.Transparent, accentColor.copy(alpha = 0.9f), Color.Transparent),
+                    startX = left + padX,
+                    endX = right - padX,
+                ),
+                start = Offset(left + padX, lineY),
+                end = Offset(right - padX, lineY),
+                strokeWidth = 1.75.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
+        }
 
         drawLine(accentColor, Offset(left, top + radius), Offset(left, top + radius + cornerLen), stroke, StrokeCap.Round)
         drawLine(accentColor, Offset(left + radius, top), Offset(left + radius + cornerLen, top), stroke, StrokeCap.Round)

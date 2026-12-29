@@ -2,6 +2,7 @@ package dev.ddgrcf.docklet.ui
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -21,6 +22,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -29,6 +31,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.i18n.tr
 import dev.ddgrcf.docklet.proto.v1.*
+import dev.ddgrcf.docklet.ui.theme.DockletThemeExtras
 import dev.ddgrcf.docklet.vm.formatUserFacingError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -149,15 +152,56 @@ private fun DesktopBrowser(actions: DesktopActions, dismiss: () -> Unit, visible
             return@Column
         }
         val matches = rows.matchingDesktop(query)
-        val hint = when {
-            rows.isEmpty() -> R.string.desktop_empty
-            matches.isEmpty() -> R.string.desktop_no_match
-            else -> R.string.desktop_hint
-        }
         val colors = MaterialTheme.colorScheme
-        Text(error ?: tr(hint), Modifier.padding(vertical = 12.dp),
-            style = MaterialTheme.typography.bodySmall, color = if (error != null) colors.error else colors.onSurfaceVariant)
-        if (matches.isEmpty()) return@Column
+        if (error != null) {
+            Box(Modifier.padding(top = 12.dp)) {
+                ErrorBanner(
+                    message = error!!,
+                    actionLabel = tr(R.string.docklet_retry),
+                    onAction = { refresh++ },
+                )
+            }
+            if (matches.isEmpty()) return@Column
+        } else if (matches.isEmpty()) {
+            val hint = if (rows.isEmpty()) R.string.desktop_empty else R.string.desktop_no_match
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Surface(
+                    modifier = Modifier.size(44.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = colors.surfaceContainerLow,
+                    border = BorderStroke(0.75.dp, DockletThemeExtras.colors.hairline),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = ProjectIcons.Desktop,
+                            contentDescription = null,
+                            tint = colors.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = tr(hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            return@Column
+        } else {
+            Text(
+                tr(R.string.desktop_hint),
+                Modifier.padding(vertical = 12.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
+        }
         LazyColumn(state = list, modifier = Modifier.testTag("desktop_candidates")) {
             items(matches, key = { it.token }) { candidate ->
                 val entry = candidate.entry ?: return@items

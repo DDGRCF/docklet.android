@@ -44,6 +44,7 @@ internal fun WorkstationGroups(
 ) {
     val identities = LocalAgentIdentities.current ?: rememberAgentIdentities(bridge)
     val avatars = remember(bridge, identities) { WorkstationGroupAvatars(bridge, identities) }
+    val htmlSession = rememberHtmlSession(bridge)
     AgentGroups(
         bridge, request = { command ->
             val response = request(command)
@@ -51,7 +52,7 @@ internal fun WorkstationGroups(
             projects.accept(response, identities, listing = command.action == "list")
             response
         }, avatars = avatars,
-        messages = WorkstationGroupMessages,
+        messages = remember(htmlSession) { WorkstationGroupMessages(htmlSession) },
         layout = GroupLayout(SessionHeaderHeight, ProjectInset, ProjectIconSlot, ProjectGap, DockletThemeExtras.colors.hairline),
         action = { running, ready, send, stop ->
             ComposerTrailingControls(
@@ -70,7 +71,7 @@ internal fun WorkstationGroups(
     )
 }
 
-private object WorkstationGroupMessages : GroupMessages {
+private class WorkstationGroupMessages(private val htmlSession: HtmlSession) : GroupMessages {
     override suspend fun scrollToEnd(list: LazyListState, lastIndex: Int) = smoothScrollToListEnd(list, lastIndex)
 
     @Composable
@@ -89,7 +90,7 @@ private object WorkstationGroupMessages : GroupMessages {
         val clipboard = LocalClipboard.current
         CompositionLocalProvider(LocalMarkdownInlineText provides annotate) {
             MarkdownContent(
-                md = text, textColor = MaterialTheme.colorScheme.onBackground, cacheDocument = false,
+                htmlSession = htmlSession, md = text, textColor = MaterialTheme.colorScheme.onBackground, cacheDocument = false,
                 onCopyCode = { code ->
                     scope.launch {
                         clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(tr(R.string.docklet_code), code)))

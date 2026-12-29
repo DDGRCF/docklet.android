@@ -593,6 +593,7 @@ fun SessionScreen(
         LocalDownloads provides sessionDownloads,
         LocalSessionNotices provides notices,
         LocalMarkdownLinkHandler provides markdownLinkHandler,
+        LocalHtmlSession provides rememberHtmlSession(bridgeId, avatarSession),
     ) {
         DesktopHost(preview, preview = { layout ->
             DesktopPreview(bridgeId, layout, vm::desktopPreview) { preview = null }

@@ -1646,17 +1646,24 @@
     <string name="docklet_reasoning_off">Off</string>
     <string name="pair_scan_again">Scan again</string>
     <string name="pair_allow_title">Allow this computer to sign in?</string>
-    <string name="pair_allow_detail">Computer: %1$s\nCode: %2$s\nFingerprint: %3$s\n\nOnly continue if you initiated setup on this computer and the code and fingerprint match. This signs the computer in to your account and pairs it with this phone.</string>
+    <string name="pair_allow_detail">Only continue if you initiated setup on this computer and the code and fingerprint match. This signs the computer in to your account and pairs it with this phone.</string>
     <string name="pair_allow_action">Sign in and pair</string>
     <string name="pair_wrong_relay">Different relay. Check the relay on the phone and computer.</string>
     <string name="pair_wait_online">Authorized. Waiting for the computer to come online…</string>
     <string name="pair_online_timeout">Computer did not respond. Check Bridge and run setup again.</string>
     <string name="pair_expired">Code expired or already used. Run setup again.</string>
     <string name="pair_link_title">Pair this computer?</string>
-    <string name="pair_link_detail">Computer: %1$s\nCode: %2$s\nFingerprint: %3$s\n\nCheck these details against your own terminal.</string>
+    <string name="pair_link_detail">Make sure these details match your computer terminal before continuing.</string>
     <string name="pair_link_action">Pair</string>
     <string name="pair_demo_recognized">Recognized %1$s. Pairing is disabled in demo mode.</string>
     <string name="docklet_login_e2e_badge">E2E encrypted</string>
     <string name="docklet_login_headline">Your workstation,\nalways in reach.</string>
     <string name="docklet_login_subtitle">Chat with your workstation AI agents, approve actions, and view live screens from your phone.</string>
+    <string name="pair_verification_code">Verification code</string>
+    <string name="pair_camera_permission_title">Camera access required</string>
+    <string name="pair_camera_permission_subtitle">Used only to scan the pairing QR code on your computer.</string>
+    <string name="docklet_relay_url">Relay URL</string>
+    <string name="docklet_device_id">Device ID</string>
+    <string name="docklet_device_kind_computer">Computer</string>
+    <string name="docklet_device_kind_phone">Phone</string>
 </resources>

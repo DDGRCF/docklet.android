@@ -77,6 +77,7 @@ internal fun MarkdownContent(
     onLinkClick: ((String) -> Unit)? = null,
     mediaLinkTargets: Map<String, String> = emptyMap(),
     workspaceCwd: String = "",
+    htmlSession: HtmlSession? = null,
     cacheDocument: Boolean = true,
 ) {
     val blocks = remember(md, cacheDocument) {
@@ -103,6 +104,7 @@ internal fun MarkdownContent(
                 onLinkClick = click,
                 mediaLinkTargets = mediaLinkTargets,
                 workspaceCwd = workspaceCwd,
+                htmlSession = htmlSession,
             )
         }
     } else {
@@ -114,6 +116,7 @@ internal fun MarkdownContent(
             onLinkClick = click,
             mediaLinkTargets = mediaLinkTargets,
             workspaceCwd = workspaceCwd,
+            htmlSession = htmlSession,
         )
     }
 }
@@ -147,6 +150,7 @@ internal fun MarkdownBlocks(
     onLinkClick: ((String) -> Unit)? = null,
     mediaLinkTargets: Map<String, String> = emptyMap(),
     workspaceCwd: String = "",
+    htmlSession: HtmlSession? = null,
 ) {
     val decorate = LocalMarkdownInlineText.current
     val extras = DockletThemeExtras.colors
@@ -205,7 +209,11 @@ internal fun MarkdownBlocks(
                         )
                     }
                 }
-                is MdBlock.Code -> CodeBlockCard(
+                is MdBlock.Code -> if (htmlSession != null && block.lang.equals("html-preview", true)) {
+                    androidx.compose.foundation.text.selection.DisableSelection {
+                        HtmlPreviewCard(htmlSession, block) { onCopyCode(block.code) }
+                    }
+                } else CodeBlockCard(
                     lang = block.lang,
                     code = block.code,
                     onCopy = { onCopyCode(block.code) },
@@ -233,6 +241,7 @@ internal fun MarkdownBlocks(
                         onLinkClick = onLinkClick,
                         mediaLinkTargets = mediaLinkTargets,
                         workspaceCwd = workspaceCwd,
+                        htmlSession = htmlSession,
                     )
                 }
                 is MdBlock.Bullets -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

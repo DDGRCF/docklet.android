@@ -1613,17 +1613,24 @@
     <string name="docklet_reasoning_off">关闭</string>
     <string name="pair_scan_again">重新扫码</string>
     <string name="pair_allow_title">允许这台电脑登录吗？</string>
-    <string name="pair_allow_detail">电脑：%1$s\n核对码：%2$s\n指纹：%3$s\n\n仅当你在这台电脑上发起配对且核对码和指纹一致时继续。确认后，这台电脑会登录你的账号并与手机配对。</string>
+    <string name="pair_allow_detail">仅当你在这台电脑上发起配对且核对码和指纹一致时继续。确认后，这台电脑会登录你的账号并与手机配对。</string>
     <string name="pair_allow_action">登录并配对</string>
     <string name="pair_wrong_relay">手机与电脑的中继地址不同，请核对后再扫码。</string>
     <string name="pair_wait_online">已授权，正在等待电脑上线…</string>
     <string name="pair_online_timeout">电脑没有响应，请检查 Bridge 状态后重新运行 setup。</string>
     <string name="pair_expired">二维码已过期或已使用，请重新运行 setup。</string>
     <string name="pair_link_title">配对这台电脑吗？</string>
-    <string name="pair_link_detail">电脑：%1$s\n核对码：%2$s\n指纹：%3$s\n\n请确认以上信息与自己电脑上的终端一致。</string>
+    <string name="pair_link_detail">请确认下方信息与你电脑终端显示的内容一致。</string>
     <string name="pair_link_action">确认配对</string>
     <string name="pair_demo_recognized">已识别电脑 %1$s。演示模式不会发起配对。</string>
     <string name="docklet_login_e2e_badge">E2E 加密</string>
     <string name="docklet_login_headline">你的工作站，\n随身在线。</string>
     <string name="docklet_login_subtitle">随时在手机上与电脑里的 AI Agent 对话、审批改动并查看实时画面。</string>
+    <string name="pair_verification_code">配对核对码</string>
+    <string name="pair_camera_permission_title">需要相机权限扫描二维码</string>
+    <string name="pair_camera_permission_subtitle">仅用于扫描电脑终端显示的配对二维码，不会保存画面。</string>
+    <string name="docklet_relay_url">中继服务器</string>
+    <string name="docklet_device_id">设备编号</string>
+    <string name="docklet_device_kind_computer">电脑</string>
+    <string name="docklet_device_kind_phone">手机</string>
 </resources>

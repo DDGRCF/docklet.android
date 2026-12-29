@@ -2015,7 +2015,7 @@ class AppUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("已注册设备").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("bridge · 离线").assertIsDisplayed()
+        composeRule.onNodeWithText("电脑 · 离线").assertIsDisplayed()
     }
 
     @Test

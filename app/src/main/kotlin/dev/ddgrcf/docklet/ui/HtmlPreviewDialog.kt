@@ -116,15 +116,17 @@ internal fun HtmlPreviewDialog(
     onCopy: () -> Unit,
     onDismiss: () -> Unit,
     downloadAction: (@Composable () -> Unit)? = null,
+    initialSource: Boolean = false,
+    liveContent: (@Composable () -> Unit)? = null,
 ) {
     val extras = DockletThemeExtras.colors
     val svgMode = remember(lang, code) { isSvgBlock(lang, code) }
     val dark = extras.isDark
     val structured = lang in setOf("md", "json", "csv", "tsv")
-    var source by remember { mutableStateOf(false) }
+    var source by remember { mutableStateOf(initialSource) }
     var reloadGen by remember { mutableIntStateOf(0) }
     val document by produceState("", code, svgMode, dark, structured) {
-        if (!structured) value = withContext(Dispatchers.Default) {
+        if (!structured && liveContent == null) value = withContext(Dispatchers.Default) {
             offlineDocument(buildSandboxedHtmlDocument(code, svgMode, dark))
         }
     }
@@ -197,6 +199,7 @@ internal fun HtmlPreviewDialog(
                     HorizontalDivider(thickness = 0.5.dp, color = extras.hairline)
                     when {
                         source -> DocumentSource(code)
+                        liveContent != null -> liveContent()
                         structured -> StructuredPreview(lang, code)
                         document.isNotEmpty() -> androidx.compose.runtime.key(document, reloadGen) {
                             AndroidView(

@@ -32,6 +32,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
+import kotlin.math.roundToInt
 
 internal fun documentType(name: String, mime: String = ""): String? =
     when (val ext = name.substringAfterLast('.', "").lowercase()) {
@@ -108,11 +109,16 @@ internal fun offlineWebView(context: Context, interactive: Boolean, dark: Boolea
 internal val fullPreviewCount = mutableIntStateOf(0)
 private val snapshotLock = Mutex()
 
+internal fun documentSnapshotKey(
+    source: String, svg: Boolean, dark: Boolean, width: Int, height: Int, adaptive: Boolean,
+) = "doc:$adaptive:$svg:$dark:$width:$height:${UUID.nameUUIDFromBytes(source.toByteArray())}"
+
 private suspend fun capture(
     context: Context, source: String, svg: Boolean, dark: Boolean, width: Int, height: Int,
+    adaptive: Boolean,
 ): ImageBitmap? {
     val key = withContext(Dispatchers.Default) {
-        "doc:$svg:$dark:$width:$height:${UUID.nameUUIDFromBytes(source.toByteArray())}"
+        documentSnapshotKey(source, svg, dark, width, height, adaptive)
     }
     RenderCaches.getBitmap(key)?.let { return it }
     delay(280)
@@ -125,15 +131,33 @@ private suspend fun capture(
         val view = offlineWebView(context, false, dark) { loaded.complete(Unit) }
         try {
             view.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
-            view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
-            view.layout(0, 0, width, height)
+            val widthSpec = View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY)
+            val heightSpec = View.MeasureSpec.makeMeasureSpec(height,
+                if (adaptive) View.MeasureSpec.AT_MOST else View.MeasureSpec.EXACTLY)
+            view.measure(widthSpec, heightSpec)
+            val initialHeight = if (adaptive) (48 * context.resources.displayMetrics.density).roundToInt() else height
+            view.layout(0, 0, width, initialHeight.coerceIn(1, height))
             view.loadDataWithBaseURL("about:blank", html, "text/html", "UTF-8", null)
             withTimeoutOrNull(3000) {
                 loaded.await()
-                delay(100)
-                val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                view.draw(Canvas(bitmap))
+                if (adaptive) {
+                    // 离屏 WebView 没有父布局来处理加载后的 requestLayout，手动完成一次测量。
+                    delay(60)
+                    view.forceLayout()
+                    view.measure(widthSpec, heightSpec)
+                    val measured = view.measuredHeight.takeIf { it > 0 }
+                        ?: (view.contentHeight * context.resources.displayMetrics.density).roundToInt()
+                    view.layout(0, 0, width, measured.coerceAtLeast(initialHeight).coerceAtMost(height))
+                }
+                delay(if (adaptive) 40 else 100)
+                // 页面按卡片的真实宽度排版，只有截图按比例缩小，避免窄屏文字换行错位。
+                val scale = minOf(1f, 1080f / width, 800f / view.height)
+                val bitmap = Bitmap.createBitmap(
+                    (width * scale).roundToInt().coerceAtLeast(1),
+                    (view.height * scale).roundToInt().coerceAtLeast(1),
+                    Bitmap.Config.ARGB_8888,
+                )
+                view.draw(Canvas(bitmap).apply { scale(scale, scale) })
                 bitmap.asImageBitmap().also { RenderCaches.putBitmap(key, it) }
             }
         } finally {
@@ -144,18 +168,52 @@ private suspend fun capture(
 }
 
 @Composable
-internal fun DocumentThumbnail(lang: String, code: String, open: () -> Unit) {
+internal fun BoxWithConstraintsScope.DocumentSnapshot(
+    code: String, svg: Boolean, visible: Boolean, hint: String,
+    onMeasured: ((Int) -> Unit)? = null,
+) {
     val context = LocalContext.current
     val dark = DockletThemeExtras.colors.isDark
-    val svg = remember(lang, code) { isSvgBlock(lang, code) }
     val inspect = LocalInspectionMode.current
+    val adaptive = onMeasured != null
+    val width = if (adaptive) constraints.maxWidth.coerceAtLeast(1) else constraints.maxWidth.coerceIn(1, 1080)
+    val height = if (adaptive) constraints.maxHeight.coerceAtLeast(1) else (width * constraints.maxHeight.toFloat() /
+        constraints.maxWidth.coerceAtLeast(1)).toInt().coerceIn(1, 800)
+    val paused = !visible || fullPreviewCount.intValue > 0
+    val bitmap by produceState<ImageBitmap?>(null, code, svg, dark, width to height, paused) {
+        if (paused) return@produceState
+        value = null
+        if (!inspect && code.length <= 512 * 1024) {
+            try {
+                value = withContext(Dispatchers.Main.immediate) {
+                    capture(context, code, svg, dark, width, height, adaptive)
+                }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: RuntimeException) {
+                // 系统 WebView 不可用时保留全屏和源码入口。
+            }
+        }
+    }
+    val image = bitmap
+    if (image != null) {
+        if (onMeasured != null) LaunchedEffect(image, width) {
+            onMeasured((image.height.toFloat() * width / image.width).roundToInt())
+        }
+        Image(image, tr(R.string.docklet_document_preview), Modifier.fillMaxSize(),
+            alignment = Alignment.TopCenter,
+            contentScale = if (adaptive) ContentScale.FillWidth else ContentScale.FillBounds)
+    } else Text(hint, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+internal fun DocumentThumbnail(lang: String, code: String, open: () -> Unit) {
+    val svg = remember(lang, code) { isSvgBlock(lang, code) }
     var visible by remember { mutableStateOf(false) }
     BoxWithConstraints(
         Modifier.fillMaxWidth().height(208.dp).onVisibilityChanged(minFractionVisible = 0.05f) { visible = it }.clipToBounds().clickable(onClickLabel = tr(R.string.docklet_full_screen_preview), onClick = open).testTag("document_thumbnail"),
         contentAlignment = Alignment.Center,
     ) {
-        val width = constraints.maxWidth.coerceIn(1, 1080)
-        val height = (width * constraints.maxHeight.toFloat() / constraints.maxWidth.coerceAtLeast(1)).toInt().coerceIn(1, 800)
         if (lang in setOf("md", "json", "csv", "tsv")) {
             // Keep the thumbnail passive. Nested links and code actions belong to the full viewer.
             val excerpt by produceState(androidx.compose.ui.text.AnnotatedString(""), lang, code, visible) {
@@ -170,23 +228,7 @@ internal fun DocumentThumbnail(lang: String, code: String, open: () -> Unit) {
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
         } else {
-            val paused = !visible || fullPreviewCount.intValue > 0
-            val bitmap by produceState<ImageBitmap?>(null, code, svg, dark, width to height, paused) {
-                if (paused) return@produceState
-                value = null
-                if (!inspect && code.length <= 512 * 1024) {
-                    try {
-                        value = capture(context, code, svg, dark, width, height)
-                    } catch (cancel: CancellationException) {
-                        throw cancel
-                    } catch (_: RuntimeException) {
-                        // 系统 WebView 不可用时保留全屏和源码入口。
-                    }
-                }
-            }
-            val image = bitmap
-            if (image != null) Image(image, tr(R.string.docklet_document_preview), Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
-            else Text(tr(R.string.docklet_tap_for_full_preview), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            DocumentSnapshot(code, svg, visible, tr(R.string.docklet_tap_for_full_preview))
         }
         Surface(Modifier.align(Alignment.BottomEnd).padding(8.dp), shape = RoundedCornerShape(8.dp),
             color = MaterialTheme.colorScheme.surface.copy(alpha = .92f), tonalElevation = 2.dp) {

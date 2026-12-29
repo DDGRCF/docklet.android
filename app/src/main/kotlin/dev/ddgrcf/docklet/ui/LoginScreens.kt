@@ -140,27 +140,27 @@ fun LoginContent(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(haloTint, Color.Transparent),
-                        center = Offset(520f, 160f),
-                        radius = 860f,
-                    ),
-                )
                 .padding(padding)
                 .imePadding(),
         ) {
             val minViewportHeight = maxHeight
-            // 顶部极淡渐变点阵，营造画报空间纵深感
+            // 顶部居中径向光晕 + 极淡渐变点阵，按画布比例自适应不同分辨率
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(minViewportHeight * 0.48f),
+                    .height(minViewportHeight * 0.56f),
             ) {
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(haloTint, Color.Transparent),
+                        center = Offset(size.width * 0.5f, size.height * 0.22f),
+                        radius = size.maxDimension * 0.68f,
+                    ),
+                )
                 val step = 18.dp.toPx()
                 val radius = 1.dp.toPx()
                 val cols = (size.width / step).toInt()
-                val rows = (size.height / step).toInt()
+                val rows = (size.height * 0.86f / step).toInt()
                 for (r in 0..rows) {
                     val fade = (1f - r.toFloat() / rows.coerceAtLeast(1)).coerceIn(0f, 1f)
                     val alpha = dotTint.alpha * fade * fade
@@ -591,13 +591,14 @@ fun TotpContent(
 }
 
 @Composable
-private fun OtpDigitsInput(
+internal fun OtpDigitsInput(
     value: String,
     onValueChange: (String) -> Unit,
     onDone: () -> Unit = {},
 ) {
     var focused by remember { mutableStateOf(false) }
     val extras = DockletThemeExtras.colors
+    val colors = MaterialTheme.colorScheme
 
     BasicTextField(
         value = value,
@@ -608,7 +609,7 @@ private fun OtpDigitsInput(
             imeAction = ImeAction.Done,
         ),
         keyboardActions = KeyboardActions(onDone = { onDone() }),
-        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        cursorBrush = SolidColor(colors.primary),
         modifier = Modifier
             .fillMaxWidth()
             .onFocusChanged { focused = it.isFocused },
@@ -623,14 +624,14 @@ private fun OtpDigitsInput(
                     Surface(
                         modifier = Modifier
                             .weight(1f)
-                            .defaultMinSize(minHeight = 54.dp),
+                            .defaultMinSize(minHeight = 52.dp),
                         shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        color = if (isCurrent) colors.surface else colors.surfaceContainerLow,
                         border = BorderStroke(
                             width = if (isCurrent) 2.dp else 1.dp,
                             color = when {
-                                isCurrent -> MaterialTheme.colorScheme.primary
-                                char.isNotEmpty() -> MaterialTheme.colorScheme.outline
+                                isCurrent -> colors.primary
+                                char.isNotEmpty() -> colors.primary.copy(alpha = 0.45f)
                                 else -> extras.hairline
                             },
                         ),
@@ -642,6 +643,7 @@ private fun OtpDigitsInput(
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.Bold,
                                 ),
+                                color = colors.onSurface,
                             )
                         }
                     }

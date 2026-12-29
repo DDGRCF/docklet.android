@@ -1312,6 +1312,7 @@ private fun ModernAssistantTurn(
             } else {
                 MarkdownContent(
                     md = mergedMd,
+                    htmlSession = LocalHtmlSession.current,
                     textColor = MaterialTheme.colorScheme.onBackground,
                     onCopyCode = { code -> onCopyText(code, tr(R.string.docklet_code)) },
                     workspaceCwd = workspaceCwd,
@@ -1321,9 +1322,10 @@ private fun ModernAssistantTurn(
         }
 
         if (activeDraft != null && activeDraft.active && liveText.isNotBlank() && liveText != plainText) {
-            val renderedMd = remember(liveText) { "${liveText.trimEnd('\n')} ▍" }
+            val renderedMd = remember(liveText) { streamingMarkdown(liveText) }
             MarkdownContent(
                 md = renderedMd,
+                htmlSession = LocalHtmlSession.current,
                 textColor = MaterialTheme.colorScheme.onBackground,
                 onCopyCode = { code -> onCopyText(code, tr(R.string.docklet_code)) },
                 workspaceCwd = workspaceCwd,
@@ -1772,10 +1774,11 @@ private fun StreamingAssistantTurn(
         if (visibleText.isNotBlank()) {
             val renderedMd = remember(visibleText, activeDraft.active) {
                 val clean = visibleText.trimEnd('\n')
-                if (activeDraft.active && clean.isNotEmpty()) "$clean ▍" else clean
+                if (activeDraft.active) streamingMarkdown(clean) else clean
             }
             MarkdownContent(
                 md = renderedMd,
+                htmlSession = LocalHtmlSession.current,
                 textColor = MaterialTheme.colorScheme.onBackground,
                 onCopyCode = { code -> onCopyText(code, tr(R.string.docklet_code)) },
             )
@@ -2582,6 +2585,7 @@ private fun BtwAsideCard(
             if (answer.isNotBlank()) {
                 MarkdownContent(
                     md = answer,
+                    htmlSession = LocalHtmlSession.current,
                     textColor = MaterialTheme.colorScheme.onSurface,
                     onCopyCode = onCopyCode,
                 )

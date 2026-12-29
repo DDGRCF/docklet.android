@@ -246,26 +246,50 @@ fun AgentGroups(
                         }
                     },
                     actions = {
+                        val iconTint = MaterialTheme.colorScheme.onSurfaceVariant
+                        val disabledTint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
                         if (!editing && room != null) {
                             IconButton({ openEditor(roles = true) }, enabled = !busy) {
-                                Icon(Icons.Outlined.Badge, tr(R.string.group_roles), Modifier.size(22.dp))
+                                Icon(
+                                    Icons.Outlined.Badge,
+                                    tr(R.string.group_roles),
+                                    Modifier.size(22.dp),
+                                    tint = if (!busy) iconTint else disabledTint,
+                                )
                             }
                         }
                         if (!editing && snapshot != null) {
                             if (room == null) {
-                                FilledTonalButton({ openEditor() }, enabled = !busy, modifier = Modifier.padding(end = 12.dp),
-                                    contentPadding = PaddingValues(horizontal = 14.dp)) {
-                                    Icon(Icons.Rounded.Add, tr(R.string.group_new), Modifier.size(19.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(tr(R.string.group_new_short))
+                                if (!snapshot?.groups.isNullOrEmpty()) {
+                                    FilledTonalButton(
+                                        onClick = { openEditor() },
+                                        enabled = !busy,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.padding(end = 12.dp),
+                                        contentPadding = PaddingValues(horizontal = 14.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.Add, tr(R.string.group_new), Modifier.size(18.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(tr(R.string.group_new_short))
+                                    }
                                 }
                             } else {
                                 val canEdit = !busy && room.run_id.isEmpty()
                                 IconButton({ openEditor(invite = true) }, enabled = canEdit) {
-                                    Icon(Icons.Outlined.PersonAdd, tr(R.string.group_invite_existing), Modifier.size(22.dp))
+                                    Icon(
+                                        Icons.Outlined.PersonAdd,
+                                        tr(R.string.group_invite_existing),
+                                        Modifier.size(22.dp),
+                                        tint = if (canEdit) iconTint else disabledTint,
+                                    )
                                 }
                                 IconButton({ openEditor() }, enabled = canEdit) {
-                                    Icon(Icons.Rounded.Tune, tr(R.string.group_edit), Modifier.size(22.dp))
+                                    Icon(
+                                        Icons.Rounded.Tune,
+                                        tr(R.string.group_edit),
+                                        Modifier.size(22.dp),
+                                        tint = if (canEdit) iconTint else disabledTint,
+                                    )
                                 }
                             }
                         }
@@ -311,12 +335,34 @@ fun AgentGroups(
                                 verticalArrangement = Arrangement.Center,
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
-                                Icon(Icons.Rounded.Forum, null, Modifier.size(32.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Spacer(Modifier.height(12.dp))
+                                Surface(
+                                    modifier = Modifier.size(52.dp),
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    border = BorderStroke(0.75.dp, layout.hairline),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            Icons.Rounded.Forum,
+                                            null,
+                                            Modifier.size(24.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(14.dp))
                                 Text(tr(R.string.group_empty), style = MaterialTheme.typography.titleMedium)
-                                Spacer(Modifier.height(16.dp))
-                                FilledTonalButton({ openEditor() }) { Text(tr(R.string.group_new)) }
+                                Spacer(Modifier.height(18.dp))
+                                FilledTonalButton(
+                                    onClick = { openEditor() },
+                                    enabled = !busy,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Add, tr(R.string.group_new), Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(tr(R.string.group_new))
+                                }
                             }
                         }
                         val groups = snapshot?.groups.orEmpty().sortedByDescending { it.updated_unix_ms }

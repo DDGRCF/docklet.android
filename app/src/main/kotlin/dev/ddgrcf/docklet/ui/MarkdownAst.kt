@@ -39,7 +39,7 @@ internal data class MdSpan(
 internal sealed interface MdBlock {
     data class Paragraph(val spans: List<MdSpan>) : MdBlock
     data class Heading(val level: Int, val spans: List<MdSpan>) : MdBlock
-    data class Code(val lang: String, val code: String) : MdBlock
+    data class Code(val lang: String, val code: String, val closed: Boolean = true) : MdBlock
     data class Quote(val blocks: List<MdBlock>) : MdBlock
     data class Bullets(val items: List<MdListItem>) : MdBlock
     data class Table(
@@ -170,11 +170,20 @@ private fun emitCodeFence(node: ASTNode, text: CharSequence, out: MutableList<Md
     // silently dropping the code that used to disappear with the old renderer.
     val lang = rawLang.substringBefore(' ').trim().trim('{', '}')
     val inlineFirstLine = rawLang.substringAfter(' ', "").trim()
-    val content = node.children
-        .filter { it.type == MarkdownTokenTypes.CODE_FENCE_CONTENT }
-        .joinToString("\n") { it.getTextInNode(text).toString() }
-    val code = listOf(inlineFirstLine, content).filter { it.isNotEmpty() }.joinToString("\n")
-    out += MdBlock.Code(lang = lang, code = code.trimEnd('\n'))
+    // 逐个保留换行。合并非空行会改变 pre 元素和 JavaScript 多行字符串。
+    val code = buildString {
+        append(inlineFirstLine)
+        for (child in node.children) {
+            when (child.type) {
+                MarkdownTokenTypes.CODE_FENCE_CONTENT -> append(child.getTextInNode(text))
+                MarkdownTokenTypes.EOL -> append('\n')
+            }
+        }
+    }.removePrefix("\n").removeSuffix("\n")
+    out += MdBlock.Code(
+        lang = lang, code = code,
+        closed = node.children.any { it.type == MarkdownTokenTypes.CODE_FENCE_END },
+    )
 }
 
 private fun collectListItems(node: ASTNode, text: CharSequence, depth: Int, out: MutableList<MdListItem>) {
@@ -528,4 +537,13 @@ internal fun visitAttachmentMarkers(source: CharSequence, visit: (Int, Int, Stri
         }
     }
     walk(root)
+}
+
+// 光标紧跟结束围栏会使解析器把这一行也当成源码。
+internal fun streamingMarkdown(text: String): String {
+    val clean = text.trimEnd('\n')
+    if (clean.isEmpty()) return clean
+    val last = clean.substringAfterLast('\n').trim()
+    val fence = last.length >= 3 && (last.first() == '`' || last.first() == '~') && last.all { it == last.first() }
+    return if (fence) clean else "$clean ▍"
 }

@@ -144,6 +144,7 @@ internal fun AssistantTimeline(
             when (step) {
                 is TurnWorkStep.Prose -> MarkdownContent(
                     md = step.text,
+                    htmlSession = LocalHtmlSession.current,
                     textColor = MaterialTheme.colorScheme.onBackground,
                     onCopyCode = { code -> onCopyText(code, tr(R.string.docklet_code)) },
                 )

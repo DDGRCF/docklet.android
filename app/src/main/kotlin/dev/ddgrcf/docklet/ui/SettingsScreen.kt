@@ -34,7 +34,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FontDownload
@@ -43,7 +42,7 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Computer
-import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
@@ -58,7 +57,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -88,7 +86,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -617,22 +614,24 @@ private fun SettingsHomePage(
         }
 
         item {
+            val relayUrlLabel = tr(R.string.docklet_relay_url)
+            val deviceIdLabel = tr(R.string.docklet_device_id)
             SettingsSectionTitle(title = tr(R.string.docklet_account_and_security))
             SettingsGroupCard {
                 SettingsCopyRow(
                     icon = Icons.Rounded.Language,
-                    label = "Relay URL",
+                    label = relayUrlLabel,
                     value = relayUrl.ifBlank { tr(R.string.docklet_not_set) },
                     canCopy = relayUrl.isNotBlank(),
-                    onCopy = { onCopyValue("Relay URL", relayUrl) },
+                    onCopy = { onCopyValue(relayUrlLabel, relayUrl) },
                 )
                 SettingsRowDivider(insetWithIcon = true)
                 SettingsCopyRow(
                     icon = Icons.Rounded.PermDeviceInformation,
-                    label = "Device ID",
+                    label = deviceIdLabel,
                     value = deviceId.ifBlank { tr(R.string.docklet_not_registered) },
                     canCopy = deviceId.isNotBlank(),
-                    onCopy = { onCopyValue("Device ID", deviceId) },
+                    onCopy = { onCopyValue(deviceIdLabel, deviceId) },
                 )
                 SettingsRowDivider(insetWithIcon = true)
                 SettingsNavigationRow(
@@ -951,9 +950,14 @@ private fun DevicesSettingsPage(
                                         MaterialTheme.colorScheme.surfaceContainerLow
                                     },
                                 ) {
+                                    val kindLabel = when (dev.kind.lowercase()) {
+                                        "bridge" -> tr(R.string.docklet_device_kind_computer)
+                                        "phone", "android", "ios" -> tr(R.string.docklet_device_kind_phone)
+                                        else -> dev.kind
+                                    }
                                     Text(
                                         text = buildString {
-                                            append(dev.kind)
+                                            append(kindLabel)
                                             if (isSelf) append(tr(R.string.docklet_this_device))
                                             if (!dev.online) append(tr(R.string.docklet_offline_2))
                                         },
@@ -973,7 +977,7 @@ private fun DevicesSettingsPage(
                         }
                         IconButton(onClick = { onRevokeRequest(dev) }) {
                             Icon(
-                                imageVector = Icons.Rounded.Delete,
+                                imageVector = Icons.Rounded.DeleteOutline,
                                 contentDescription = tr(R.string.docklet_revoke, dev.name),
                                 tint = MaterialTheme.colorScheme.error,
                                 modifier = Modifier.size(20.dp),
@@ -1056,14 +1060,21 @@ private fun TotpSetupSheet(
                         )
                     }
                 }
-                OutlinedTextField(
+                Text(
+                    text = tr(R.string.docklet_enter_the_6_digit_authenticator_code),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OtpDigitsInput(
                     value = totpCode,
                     onValueChange = { raw -> totpCode = raw.filter { it.isDigit() }.take(6) },
-                    label = { Text(tr(R.string.docklet_enter_the_6_digit_authenticator_code)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    shape = SettingsTokens.ControlShape,
-                    modifier = Modifier.fillMaxWidth(),
+                    onDone = {
+                        if (totpCode.length == 6) {
+                            val submitted = totpCode
+                            totpCode = ""
+                            onConfirmTotp(submitted)
+                        }
+                    },
                 )
                 SettingsButton(
                     SettingsAction.Primary,
@@ -1072,7 +1083,7 @@ private fun TotpSetupSheet(
                         totpCode = ""
                         onConfirmTotp(submitted)
                     },
-                    enabled = totpCode.isNotBlank(),
+                    enabled = totpCode.length == 6,
                     modifier = Modifier
                         .fillMaxWidth(),
                 ) {

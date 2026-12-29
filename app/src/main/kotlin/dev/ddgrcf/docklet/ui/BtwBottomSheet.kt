@@ -445,6 +445,7 @@ private fun BtwTurnCard(
                     ) {
                         MarkdownContent(
                             md = turn.answer,
+                            htmlSession = LocalHtmlSession.current,
                             textColor = MaterialTheme.colorScheme.onSurface,
                             onCopyCode = { code -> onCopyText(code, tr(R.string.docklet_code)) },
                         )

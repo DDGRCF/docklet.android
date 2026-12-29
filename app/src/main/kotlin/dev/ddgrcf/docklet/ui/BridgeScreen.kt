@@ -740,11 +740,19 @@ internal fun BridgeContent(
                         },
                         actions = {
                             if (onOpenGroups != null) IconButton(onClick = onOpenGroups) {
-                                Icon(Icons.Rounded.Groups, tr(dev.ddgrcf.docklet.groups.R.string.group_title))
+                                Icon(
+                                    Icons.Rounded.Groups,
+                                    contentDescription = tr(dev.ddgrcf.docklet.groups.R.string.group_title),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                             if (tabIdx == 1 && (hasArchive || showArchived)) {
                                 IconButton({ showArchived = !showArchived }) {
-                                    Icon(if (showArchived) WorkspaceIcons.Unarchive else WorkspaceIcons.Archive, if (showArchived) tr(R.string.docklet_back_to_history) else tr(R.string.docklet_view_archive))
+                                    Icon(
+                                        imageVector = if (showArchived) WorkspaceIcons.Unarchive else WorkspaceIcons.Archive,
+                                        contentDescription = if (showArchived) tr(R.string.docklet_back_to_history) else tr(R.string.docklet_view_archive),
+                                        tint = if (showArchived) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                             }
                             IconButton({
