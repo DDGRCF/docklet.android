@@ -1092,7 +1092,7 @@ fun SessionContent(
 
     var searching by remember(sessionId, viewMode, chatEntry) { mutableStateOf(false) }
     var searchTarget by remember(sessionId, viewMode, chatEntry) { mutableStateOf<String?>(null) }
-    val useImmersiveTerminal = viewMode == SessionViewMode.TERMINAL && !isRpcSession
+    val useImmersiveTerminal = viewMode == SessionViewMode.TERMINAL
     Scaffold(
         containerColor = if (useImmersiveTerminal) TerminalCanvasBg else MaterialTheme.colorScheme.background,
         snackbarHost = {
@@ -1609,15 +1609,13 @@ fun SessionContent(
                     ) {
                         NativeTerminalPane(
                             sessionId = sessionId,
-                            tool = tool,
                             isRpcSession = isRpcSession,
                             terminalState = nativeTerminal,
                             ptyOutputEvents = ptyOutputEvents,
                             onSendPtyBytes = onSendPtyBytes,
                             onResizePty = onResizePty,
                             onToggleForceFit = onToggleTerminalForceFit,
-                            onSwitchToTerminal = onSwitchToNativeTerminal,
-                            onReturnToChat = if (structuredHistory && !isShellOnly) {
+                            onReturnToChat = if ((structuredHistory || isRpcSession) && !isShellOnly) {
                                 { onSetViewMode(SessionViewMode.CHAT) }
                             } else {
                                 null

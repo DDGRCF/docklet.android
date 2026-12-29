@@ -4,6 +4,9 @@ package dev.ddgrcf.docklet
 
 import dev.ddgrcf.docklet.ui.*
 import dev.ddgrcf.docklet.data.UiPart
+import dev.ddgrcf.docklet.data.bindRestoredConversation
+import dev.ddgrcf.docklet.proto.v1.Session
+import dev.ddgrcf.docklet.proto.v1.Conversation
 import dev.ddgrcf.docklet.data.historyExcerpt
 import dev.ddgrcf.docklet.core.store.HistoryEntity
 import dev.ddgrcf.docklet.core.store.SessionEntity
@@ -56,6 +59,32 @@ class HistoryFinderTest {
         assertTrue(moved.first().members.isEmpty())
         assertEquals(bound.single().members, moved.last().members)
         assertEquals(moved, listOf(first, moved.last()).bindSessions(listOf(active)).mapIndexed { i, p -> if (i == 0) p.copy(name = "B") else p })
+    }
+
+    @Test fun restoredEmptyConversationsKeepProjectWithoutFirstMessage() {
+        for (tool in listOf("codex", "claude", "pi", "omp", "opencode", "antigravity", "devin", "grok")) {
+            val closed = active.copy(tool = tool, live = false)
+            val folder = ConversationProject("project", "Work", setOf(closed.memberKey()))
+            val history = withPreviousHistory("b", emptyList(), listOf(closed)).single()
+            val result = Session(id = "new", tool = tool, live = true, cwd = "/")
+            val restored = result.bindRestoredConversation(tool, history.convId)
+            val current = closed.copy(live = true, sid = restored.id, convId = restored.conversation?.id)
+            val neighbor = current.copy(sid = "other", convId = "different")
+            val blocks = orderedBlocks(listOf(current, neighbor), listOf(folder),
+                mapOf(history.memberKey() to folder), ConversationOrder()) { false }
+            assertEquals(tool, listOf(current), blocks.single { it.folder == folder }.rows)
+            assertEquals(tool, listOf(neighbor), blocks.single { it.folder == null }.rows)
+            assertSame(restored, restored.bindRestoredConversation(tool, history.convId))
+            assertThrows(IllegalStateException::class.java) {
+                result.copy(conversation = Conversation(id = "different")).bindRestoredConversation(tool, history.convId)
+            }
+            assertThrows(IllegalStateException::class.java) {
+                restored.copy(tool = "other").bindRestoredConversation(tool, history.convId)
+            }
+            assertThrows(IllegalStateException::class.java) {
+                result.copy(conversation = Conversation(provider = "other")).bindRestoredConversation(tool, history.convId)
+            }
+        }
     }
 
     @Test fun highlightWholeDestinationOnlyForMerges() {

@@ -85,6 +85,8 @@ class SessionSubscriptionCoordinator @Inject constructor(
     // inside synchronized blocks; reconciliation itself is serialized on `mu`.
     private val mu = Any()
     private val applied = HashMap<String, Applied>()
+    private val _terminalFailures = kotlinx.coroutines.flow.MutableSharedFlow<ContentDemand>(extraBufferCapacity = 8)
+    internal val terminalFailures = _terminalFailures.asSharedFlow()
     private val _established =
         kotlinx.coroutines.flow.MutableSharedFlow<SubscriptionEstablished>(extraBufferCapacity = 32)
 
@@ -389,12 +391,18 @@ class SessionSubscriptionCoordinator @Inject constructor(
                     "streams=$desired afterSeq=$afterSeq ok=$ok (was $current) background=$isBackgroundNotify",
             )
             if (!ok) {
+                if (demand != null && Stream.STREAM_PTY in desired && contentDemands.value[key] == demand &&
+                    socketManager.connectionState.value == ConnectionState.CONNECTED
+                ) _terminalFailures.emit(demand)
                 retryForeground(demand)
                 ChatTrace.w("sub", "subscribe failed sid=$sid streams=$desired afterSeq=$afterSeq")
             }
             if (ok) {
                 synchronized(mu) { applied[key] = Applied(desired, convId, generation) }
-                _established.emit(SubscriptionEstablished(bridgeId, sid, convId, desired))
+                // 同一前台对话增减终端时，消息序号、流式草稿与审批仍连续。
+                if (!isTerminalViewChange(current, desired, convId, generation)) {
+                    _established.emit(SubscriptionEstablished(bridgeId, sid, convId, desired))
+                }
             }
         }
     }
@@ -473,4 +481,17 @@ internal fun shouldApplySubscription(
     return current.streams != desired ||
         current.convId != convId ||
         current.generation != generation
+}
+
+internal fun isTerminalViewChange(
+    current: SessionSubscriptionCoordinator.Applied?,
+    desired: List<Stream>,
+    convId: String,
+    generation: Long,
+): Boolean {
+    if (current == null || current.generation != generation || current.convId != convId) return false
+    val messages = listOf(Stream.STREAM_MESSAGES)
+    val terminal = listOf(Stream.STREAM_PTY, Stream.STREAM_MESSAGES)
+    return (current.streams == messages && desired == terminal) ||
+        (current.streams == terminal && desired == messages)
 }

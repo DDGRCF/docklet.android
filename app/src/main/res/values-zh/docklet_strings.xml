@@ -77,6 +77,7 @@
     <string name="docklet_approval_failed">审批操作失败：%1$s</string>
     <string name="docklet_approval_needed">%1$s待审批</string>
     <string name="docklet_approval_submitted">已提交审批…</string>
+    <string name="docklet_approval_use_card">请先在卡片中审批，输入的文字会保留</string>
     <string name="docklet_approvals_and_questions">审批与提问</string>
     <string name="docklet_archive_history">归档历史</string>
     <string name="docklet_archived">已归档</string>

@@ -92,6 +92,97 @@ class RuntimeRequestsTest {
         assertEquals(listOf(request, optional), state.pending.value)
     }
 
+    @Test fun desktopResolutionRemovesOnlyTheMatchingApproval() = runTest {
+        val state = RuntimeRequests(this)
+        val first = RuntimeRequestUi("first", RuntimeRequestKindUi.APPROVAL)
+        val other = first.copy(requestId = "other")
+        state.receive(first)
+        state.receive(other)
+        state.resolve(first.requestId)
+        assertEquals(listOf(other), state.pending.value)
+        assertNull(state.begin(first, false))
+        state.startSnapshot()
+        assertTrue(state.pending.value.isEmpty())
+        state.receive(other)
+        assertEquals(listOf(other), state.pending.value)
+    }
+
+    @Test fun desktopDecisionDuringDisconnectWinsOverLatePhoneFailure() = runTest {
+        val state = RuntimeRequests(this)
+        val approval = RuntimeRequestUi("permission", RuntimeRequestKindUi.APPROVAL)
+        state.receive(approval)
+        val attempt = checkNotNull(state.begin(approval, false))
+        // 桌面已处理。重连只重放仍待处理的请求，手机收不到旧请求的结束事件。
+        state.startSnapshot()
+        assertFalse(state.finish(attempt, success = false))
+        assertTrue(state.pending.value.isEmpty())
+    }
+
+    @Test fun replayedApprovalCanBeAnsweredBeforeOldAttemptReturns() = runTest {
+        val state = RuntimeRequests(this)
+        val approval = RuntimeRequestUi("permission", RuntimeRequestKindUi.APPROVAL)
+        state.receive(approval)
+        val attempt = checkNotNull(state.begin(approval, false))
+        state.startSnapshot()
+        val replay = approval.copy()
+        state.receive(replay)
+        assertEquals(listOf(replay), state.pending.value)
+        val retry = checkNotNull(state.begin(replay, false))
+        assertFalse(state.finish(attempt, success = false))
+        state.resolve(replay.requestId)
+        assertFalse(state.finish(retry, success = false))
+        assertTrue(state.pending.value.isEmpty())
+    }
+
+    @Test fun desktopAnswerDuringDisconnectCannotBeUndoneByOldPhoneFailure() = runTest {
+        val state = RuntimeRequests(this)
+        val question = request.copy(questions = listOf(RuntimeQuestionUi("q")))
+        state.receive(question)
+        question.custom["q"] = "已点提交"
+        val attempt = checkNotNull(state.begin(question, true))
+        state.startSnapshot()
+        assertFalse(state.finish(attempt, success = false))
+        assertTrue(state.answeredIds.value.isEmpty())
+        assertTrue(state.pending.value.isEmpty())
+        assertTrue(state.recoveredText.value.isEmpty())
+    }
+
+    @Test fun pendingQuestionAfterReconnectKeepsChoicesAndTextWithoutResending() = runTest {
+        val state = RuntimeRequests(this)
+        val question = request.copy(questions = listOf(
+            RuntimeQuestionUi("choice", options = listOf(RuntimeRequestOptionUi("a", "甲"))),
+            RuntimeQuestionUi("note"),
+        ))
+        state.receive(question)
+        question.selections["choice"] = setOf("a")
+        question.custom["note"] = "补充说明"
+        val attempt = checkNotNull(state.begin(question, true))
+        state.startSnapshot()
+        val replay = question.copy()
+        state.receive(replay)
+        assertEquals(listOf(replay), state.pending.value)
+        assertEquals("补充说明", replay.custom["note"])
+        assertEquals(setOf("a"), replay.selections["choice"])
+        val retry = checkNotNull(state.begin(replay, true))
+        assertFalse(state.finish(attempt, success = false))
+        assertTrue(state.isCurrent(retry))
+        state.resolve(replay.requestId)
+        assertTrue(state.pending.value.isEmpty())
+        assertTrue(state.recoveredText.value.isEmpty())
+    }
+
+    @Test fun desktopAnswerLeavesUnsubmittedPhoneTextAvailableForManualRecovery() = runTest {
+        val state = RuntimeRequests(this)
+        val question = request.copy(questions = listOf(RuntimeQuestionUi("q")))
+        state.receive(question)
+        question.custom["q"] = "未点提交"
+        state.resolve(question.requestId)
+        assertTrue(state.pending.value.isEmpty())
+        assertEquals("未点提交", state.recoveredText.value)
+        state.consumeRecovery()
+        assertTrue(state.recoveredText.value.isEmpty())
+    }
+
     @Test fun resolutionWinsOverLateTransportFailure() = runTest {
         val state = RuntimeRequests(this)
         state.receive(request)

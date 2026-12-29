@@ -4,6 +4,8 @@ import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.i18n.tr
 import dev.ddgrcf.docklet.core.protocol.RpcRemoteException
 import dev.ddgrcf.docklet.proto.v1.ErrorCode
+import dev.ddgrcf.docklet.proto.v1.Conversation
+import dev.ddgrcf.docklet.proto.v1.Session
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -33,4 +35,17 @@ internal class HistoryResumer {
             }
         }
     }
+}
+
+/** 恢复成功即绑定原对话，空会话没有首条消息可用来补齐编号。不能把新实例按临时 SID 分组。 */
+internal fun Session.bindRestoredConversation(expectedTool: String, requested: String): Session {
+    val current = conversation
+    val reported = current?.id.orEmpty()
+    val provider = current?.provider.orEmpty()
+    check(tool == expectedTool && tool.isNotBlank() && id.isNotBlank() && requested.isNotBlank() &&
+        (reported.isBlank() || reported == requested) &&
+        (provider.isBlank() || provider == tool)
+    ) { tr(R.string.docklet_the_returned_session_does_not_match) }
+    if (reported == requested) return this
+    return copy(conversation = Conversation(id = requested, provider = tool, resumable = true))
 }

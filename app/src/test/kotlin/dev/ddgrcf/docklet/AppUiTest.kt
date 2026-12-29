@@ -23,6 +23,7 @@ import dev.ddgrcf.docklet.ui.ToolIcon
 import dev.ddgrcf.docklet.ui.ToolVisuals
 import dev.ddgrcf.docklet.ui.DownloadRecord
 import dev.ddgrcf.docklet.ui.DownloadRequest
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -2491,8 +2492,8 @@ class AppUiTest {
         composeRule.setContent {
             DockletTheme(darkTheme = true) {
                 SessionContent(
-                    title = "codex rpc",
-                    tool = "codex",
+                    title = "Claude",
+                    tool = "claude",
                     structuredHistory = true,
                     isRpcSession = true,
                     live = true,
@@ -2524,6 +2525,75 @@ class AppUiTest {
         composeRule.onNode(hasSetTextAction()).performTextInput("改用单测命令")
         composeRule.onNodeWithContentDescription("发送").performClick()
         assertEquals(Triple("req-app-1", "decline", "改用单测命令"), calls.last())
+    }
+
+    @Test
+    fun desktopAnswersRetireCollapsedAndExpandedQuestionsWithoutSendingAgain() {
+        lateinit var requests: dev.ddgrcf.docklet.vm.session.RuntimeRequests
+        val first = RuntimeRequestUi(
+            requestId = "first", kind = RuntimeRequestKindUi.USER_INPUT,
+            questions = listOf(RuntimeQuestionUi("q", question = "第一条问题")),
+        )
+        val second = first.copy(requestId = "second", questions = listOf(RuntimeQuestionUi("q", question = "第二条问题")))
+        composeRule.setContent {
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            val state = androidx.compose.runtime.remember {
+                dev.ddgrcf.docklet.vm.session.RuntimeRequests(scope).also {
+                    requests = it
+                    it.receive(first)
+                    it.receive(second)
+                }
+            }
+            val pending by state.pending.collectAsState()
+            DockletTheme(darkTheme = false) {
+                SessionContent(
+                    title = "Codex", tool = "codex", structuredHistory = true, isRpcSession = true,
+                    live = true, connectionState = ConnectionState.CONNECTED,
+                    messages = emptyList(), pendingRuntimeRequests = pending,
+                    decodeParts = { emptyList() }, screenLines = emptyList(), screenRevision = 1L,
+                    toast = null, onClearToast = {}, onBack = {}, onFocusChanged = {}, onSendKey = {},
+                    onSendInput = { _, _ -> error("不能误发为普通消息") },
+                    onRespondUserInput = { _, _, _ -> error("电脑已答复，手机不能重复提交") },
+                )
+            }
+        }
+        composeRule.onNodeWithContentDescription("收起提问卡片").performClick()
+        composeRule.onNodeWithTag("pending_user_input_pill").assertIsDisplayed()
+        composeRule.runOnIdle { requests.resolve("first") }
+        composeRule.onNodeWithTag("pending_user_input_pill").assertDoesNotExist()
+        composeRule.onNodeWithTag("pending_user_input_card").assertIsDisplayed()
+        composeRule.onNodeWithText("第二条问题").assertExists()
+        composeRule.runOnIdle { requests.resolve("second") }
+        composeRule.onNodeWithTag("pending_user_input_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("pending_user_input_pill").assertDoesNotExist()
+    }
+
+    @Test
+    fun desktopResolutionClosesCardWithoutLosingComposerTextOrSubmittingIt() {
+        val approval = RuntimeRequestUi(
+            requestId = "p", kind = RuntimeRequestKindUi.APPROVAL, title = "需要确认",
+            approvalOptions = listOf(RuntimeRequestOptionUi("accept", "允许"), RuntimeRequestOptionUi("decline", "拒绝")),
+        )
+        var pending by mutableStateOf(listOf(approval))
+        composeRule.setContent {
+            DockletTheme(darkTheme = false) {
+                SessionContent(
+                    title = "Pi", tool = "pi", structuredHistory = true, isRpcSession = true,
+                    live = true, connectionState = ConnectionState.CONNECTED,
+                    messages = emptyList(), pendingRuntimeRequests = pending,
+                    decodeParts = { emptyList() }, screenLines = emptyList(), screenRevision = 1L,
+                    toast = null, onClearToast = {}, onBack = {}, onFocusChanged = {}, onSendKey = {},
+                    onSendInput = { _, _ -> error("审批期间不能误发为普通消息") },
+                    onRespondApproval = { _, _, _ -> error("不支持文字反馈的审批不能丢弃文字") },
+                )
+            }
+        }
+        composeRule.onNodeWithText("拒绝").assertExists()
+        composeRule.onNode(hasSetTextAction()).performTextInput("先保留这段话")
+        composeRule.onNodeWithContentDescription("发送").performClick()
+        composeRule.runOnIdle { pending = emptyList() }
+        composeRule.onNodeWithTag("pending_approval_card").assertDoesNotExist()
+        composeRule.onNodeWithText("先保留这段话").assertExists()
     }
 
     @Test

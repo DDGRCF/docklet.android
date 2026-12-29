@@ -20,6 +20,7 @@ internal class RuntimeRequests(private val scope: CoroutineScope, private val no
     private val recovered = MutableStateFlow("")
     val recoveredText = recovered.asStateFlow()
     private val replayDrafts = mutableMapOf<String, RuntimeRequestUi>()
+    private val replaySubmissions = mutableMapOf<String, RuntimeRequestUi>()
     private var endedText = ""
     fun consumeRecovery() {
         replayDrafts.clear()
@@ -27,20 +28,24 @@ internal class RuntimeRequests(private val scope: CoroutineScope, private val no
         recovered.value = ""
     }
 
-    // A new subscription starts with config and replays only still-pending requests.
-    // Retire old cards immediately so a missed cancellation cannot intercept a message.
+    // 新连接只重放仍待处理的请求。旧提交的回包不能恢复卡片或挡住重试。
     fun startSnapshot() {
         endedText = recovered.value
         replayDrafts.clear()
+        replaySubmissions.clear()
         for (request in waiting.value) {
-            deadlines.remove(request.requestId)?.cancel()
-            if (request.custom.isNotEmpty() || request.selections.isNotEmpty()) {
-                replayDrafts[request.requestId] = request
-            }
+            if (request.hasEdits()) replayDrafts[request.requestId] = request
         }
-        waiting.value = emptyList()
+        // 已点提交的文字可能已被接收。仅在同一问题重放时填回，不提示恢复为普通消息。
+        for ((id, submission) in sending) {
+            if (submission.request.hasEdits()) replaySubmissions[id] = submission.request
+        }
+        clearPending()
         publishRecovery()
     }
+
+    private fun RuntimeRequestUi.hasEdits() = custom.isNotEmpty() || selections.isNotEmpty()
+
     val pending = waiting.asStateFlow()
     val answeredIds = answered.asStateFlow()
 
@@ -51,8 +56,8 @@ internal class RuntimeRequests(private val scope: CoroutineScope, private val no
         if (active == request) return
         val old = active ?: replayDrafts.remove(id)?.also {
             if (it.questions != request.questions) recover(it) else publishRecovery()
-        }
-        if (old != null && old.questions == request.questions) {
+        } ?: replaySubmissions.remove(id)
+        if (old != null && old.kind == request.kind && old.questions == request.questions) {
             request.custom.putAll(old.custom)
             request.selections.putAll(old.selections)
         }
@@ -125,6 +130,7 @@ internal class RuntimeRequests(private val scope: CoroutineScope, private val no
     }
 
     fun resolve(id: String, rejected: Boolean = false) {
+        replaySubmissions.remove(id)
         val inFlight = sending.remove(id)?.request
         val request = waiting.value.firstOrNull { it.requestId == id }
             ?: inFlight?.takeIf { rejected }
@@ -137,6 +143,11 @@ internal class RuntimeRequests(private val scope: CoroutineScope, private val no
 
     fun reset() {
         consumeRecovery()
+        replaySubmissions.clear()
+        clearPending()
+    }
+
+    private fun clearPending() {
         deadlines.values.forEach { it.cancel() }
         deadlines.clear()
         timers.values.forEach { it.cancel() }

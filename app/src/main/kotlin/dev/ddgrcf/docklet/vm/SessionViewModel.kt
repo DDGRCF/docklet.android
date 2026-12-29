@@ -639,16 +639,9 @@ class SessionViewModel @Inject constructor(
         structuredHistory: Boolean,
         livePty: Boolean,
         viewMode: SessionViewMode = _viewMode.value,
-    ): List<Stream> = when {
-        repo.isRpcSession(bridgeId, sid) -> listOf(Stream.STREAM_MESSAGES)
-        viewMode == SessionViewMode.TERMINAL -> {
-            if (structuredHistory) listOf(Stream.STREAM_PTY, Stream.STREAM_MESSAGES)
-            else listOf(Stream.STREAM_PTY)
-        }
-        structuredHistory && livePty -> listOf(Stream.STREAM_SCREEN, Stream.STREAM_MESSAGES)
-        structuredHistory -> listOf(Stream.STREAM_MESSAGES)
-        else -> listOf(Stream.STREAM_PTY)
-    }
+    ): List<Stream> = sessionStreams(
+        tool, _isRpcSession.value || repo.isRpcSession(bridgeId, sid), structuredHistory, livePty, viewMode,
+    )
 
     fun setLivePtyStreamEnabled(enabled: Boolean) {
         if (previewingHistory) return
@@ -669,10 +662,8 @@ class SessionViewModel @Inject constructor(
         if (_viewMode.value == effective) return
         _ptyOutputEvents.resetReplayCache()
         _viewMode.value = effective
-        if (effective == SessionViewMode.TERMINAL) {
-            lastSentPtyResize = null
-            _nativeTerminal.update { it.copy(error = null) }
-        }
+        lastSentPtyResize = null
+        _nativeTerminal.update { NativeTerminalState(forceFitPhone = it.forceFitPhone) }
         if (bridgeId.isNotBlank() && sid.isNotBlank() && !sid.startsWith("_resume_")) {
             coordinator.setContentDemand(
                 bridgeId,
@@ -696,7 +687,7 @@ class SessionViewModel @Inject constructor(
 
     fun resizePty(cols: Int, rows: Int, force: Boolean = _nativeTerminal.value.forceFitPhone) {
         if (bridgeId.isBlank() || sid.isBlank() || cols < 20 || rows < 8) return
-        if (sid.startsWith("_resume_") || _isRpcSession.value) return
+        if (sid.startsWith("_resume_") || _viewMode.value != SessionViewMode.TERMINAL) return
         val key = Triple(cols, rows, force)
         if (lastSentPtyResize == key) return
         lastSentPtyResize = key
@@ -717,14 +708,7 @@ class SessionViewModel @Inject constructor(
         }
     }
 
-    /**
-     * Whether this session is mid-turn right now.
-     *
-     * Switching transport (terminal <-> streaming) is a process hand-over, so both
-     * directions kill the running agent. There is no single authority for "busy"
-     * across the two modes: a streaming session reports it in its config, a terminal
-     * session only through recent output, so both signals are consulted.
-     */
+    // 只有需要交接进程的工具才检查当前轮次和近期终端输出。
     private fun isTurnInFlight(): Boolean {
         if (_streamingDraft.value.active) return true
         if (_sessionConfig.value?.isRunning == true) return true
@@ -763,9 +747,9 @@ class SessionViewModel @Inject constructor(
             return
         }
         if (_switchingMode.value != null || _nativeTerminal.value.switchingToTerminal) return
-        // Switching transport restarts the agent process, so a turn in flight cannot be
-        // hand-over mid-stream. Queue the switch instead and execute it once the turn settles.
-        if (isTurnInFlight()) {
+        val shared = supportsLiveTerminal(tool)
+        val owner = activeJob
+        if (!shared && isTurnInFlight()) {
             if (_pendingTerminalSwitch.value) {
                 cancelPendingTerminalSwitch()
                 return
@@ -802,9 +786,16 @@ class SessionViewModel @Inject constructor(
             runCatchingNonCancel {
                 repo.switchToTerminal(currentBridgeId, currentSid, cols, rows)
             }.onSuccess { sess ->
+                if (owner !== activeJob || owner?.isActive != true || sid != currentSid || bridgeId != currentBridgeId) return@onSuccess
                 _switchingMode.value = null
                 _nativeTerminal.update { it.copy(switchingToTerminal = false) }
-                if (sess != null) {
+                if (shared) {
+                    if (sess.matchesTerminalView(currentSid, tool, _activeConvId.value)) {
+                        setViewMode(SessionViewMode.TERMINAL)
+                    } else {
+                        _toast.value = tr(R.string.docklet_failed_to_switch_to_terminal)
+                    }
+                } else if (sess != null) {
                     repo.unmarkRpcSession(currentBridgeId, sess.id)
                     _toast.value = tr(R.string.docklet_switched_to_terminal)
                     onReady(
@@ -819,6 +810,7 @@ class SessionViewModel @Inject constructor(
                     _toast.value = tr(R.string.docklet_failed_to_switch_to_terminal_no)
                 }
             }.onFailure { err ->
+                if (owner !== activeJob || owner?.isActive != true || sid != currentSid || bridgeId != currentBridgeId) return@onFailure
                 val msg = formatUserFacingError(err, tr(R.string.docklet_failed_to_switch_to_terminal))
                 _switchingMode.value = null
                 _nativeTerminal.update { it.copy(switchingToTerminal = false, error = msg) }
@@ -1238,6 +1230,9 @@ class SessionViewModel @Inject constructor(
                             refreshWorkspaceContext(includeDiff = false)
                         }
                         hadConnectedOnce = true
+                    } else if (_viewMode.value == SessionViewMode.TERMINAL) {
+                        lastSentPtyResize = null
+                        _nativeTerminal.update { it.copy(streamConnected = false) }
                     }
                 }
             }
@@ -1285,11 +1280,17 @@ class SessionViewModel @Inject constructor(
         tool: String,
         structuredHistory: Boolean,
     ) = launch {
-        // A re-subscribe (reconnect, bridge restart, conversation switch) starts a new
-        // generation on the bridge: event_seq and draft revisions restart from the
-        // beginning. Keeping the old baselines made every event of the new generation
-        // look stale, so the screen froze until the counter passed the old high-water
-        // mark — and only re-entering the session reset it.
+        launch {
+            coordinator.terminalFailures.collect { demand ->
+                if (demand.bridgeId == bridgeId && demand.sid == this@SessionViewModel.sid &&
+                    _isRpcSession.value && _viewMode.value == SessionViewMode.TERMINAL
+                ) {
+                    setViewMode(SessionViewMode.CHAT)
+                    _toast.value = tr(R.string.docklet_failed_to_switch_to_terminal)
+                }
+            }
+        }
+        // 重连和重新进入对话需要重置事件基线。只增减 PTY 时沿用当前消息订阅。
         launch {
             coordinator.established.collect { est ->
                 if (est.bridgeId != bridgeId || est.sid != this@SessionViewModel.sid) return@collect
@@ -1342,6 +1343,10 @@ class SessionViewModel @Inject constructor(
                 }
                 _lastEventMs.value = System.currentTimeMillis()
                 val evSeq = se.event_seq
+                // 同一连接按序交付，单纯切换视图不重置序号。重连首帧可能先于订阅成功回调，
+                // 共享终端也可能先于配置送达，不能让旧游标丢掉新连接的待办快照。
+                val startsSnapshot = evSeq == 1L && (se.config_updated != null || se.pty_output != null)
+                if (startsSnapshot && cursor.sequence > 0L) resetEvents()
                 val previous = cursor.sequence
                 when (cursor.event(evSeq)) {
                     SubscriptionCursor.Event.STALE -> {
@@ -1354,6 +1359,7 @@ class SessionViewModel @Inject constructor(
                     }
                     SubscriptionCursor.Event.ACCEPT -> Unit
                 }
+                if (startsSnapshot) requests.startSnapshot()
                 ChatTrace.d(
                     "vm.event",
                     "event sid=${se.session_id} conv=${_activeConvId.value} seq=$evSeq " +
@@ -1362,7 +1368,13 @@ class SessionViewModel @Inject constructor(
                 )
                 when {
                     se.pty_output != null -> {
+                        if (_viewMode.value != SessionViewMode.TERMINAL) return@collect
                         val po = se.pty_output!!
+                        if (_isRpcSession.value && po.reset && po.data_.size == 0) {
+                            setViewMode(SessionViewMode.CHAT)
+                            return@collect
+                        }
+                        if (po.reset) lastSentPtyResize = null
                         _nativeTerminal.update { cur ->
                             cur.copy(
                                 remoteCols = if (po.cols > 0) po.cols else cur.remoteCols,
@@ -1464,7 +1476,6 @@ class SessionViewModel @Inject constructor(
                         streaming.submit(d.active, d.text, d.thinking, d.status, d.model)
                     }
                     se.config_updated != null -> {
-                        if (evSeq == 1L) requests.startSnapshot()
                         val rawCfg = se.config_updated!!
                         val cfg = rawCfg.toUi()
                         val nowMs = System.currentTimeMillis()
@@ -1695,7 +1706,8 @@ class SessionViewModel @Inject constructor(
         if (!queue && submit && normalized.isNotBlank()) {
             val pendingApproval = pendingRuntimeRequests.value.firstOrNull { it.kind == RuntimeRequestKindUi.APPROVAL }
             if (pendingApproval != null) {
-                respondApproval(pendingApproval.requestId, "decline", normalized)
+                if (pendingApproval.acceptsDeclineFeedback(tool)) respondApproval(pendingApproval.requestId, "decline", normalized)
+                else _toast.value = tr(R.string.docklet_approval_use_card)
                 return
             }
             val pendingUserInput = pendingRuntimeRequests.value.firstOrNull { it.kind == RuntimeRequestKindUi.USER_INPUT && it.blocking }

@@ -31,7 +31,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
         if (bridgeId.isBlank() || sid.isBlank()) return
 
         val requestId = intent.getStringExtra(EXTRA_REQUEST_ID).orEmpty()
-        val toolName = intent.getStringExtra(EXTRA_TOOL_NAME).orEmpty()
+        val notice = notifier.notice(bridgeId, sid, requestId)
         val questionId = intent.getStringExtra(EXTRA_QUESTION_ID).orEmpty()
         val agentTool = intent.getStringExtra(EXTRA_AGENT_TOOL).orEmpty()
         val notifId = intent.getIntExtra(EXTRA_NOTIF_ID, 0)
@@ -41,13 +41,9 @@ class NotificationActionReceiver : BroadcastReceiver() {
             try {
                 withTimeout(ACTION_TIMEOUT_MS) {
                     when (action) {
-                        ACTION_APPROVE_ONCE, ACTION_APPROVE_SESSION, ACTION_DECLINE -> {
+                        ACTION_APPROVE_ONCE, ACTION_DECLINE -> {
                             if (requestId.isBlank()) return@withTimeout
-                            val decision = when (action) {
-                                ACTION_APPROVE_ONCE -> "accept"
-                                ACTION_APPROVE_SESSION -> "acceptForSession"
-                                else -> "decline"
-                            }
+                            val decision = if (action == ACTION_APPROVE_ONCE) "accept" else "decline"
                             runCatching {
                                 repository.respondRuntimeRequest(
                                     bridgeId = bridgeId,
@@ -56,9 +52,15 @@ class NotificationActionReceiver : BroadcastReceiver() {
                                     decision = decision,
                                 )
                             }.onSuccess {
-                                notifier.onApprovalActionHandled(bridgeId, sid, requestId, decision, toolName)
+                                notifier.onRequestHandled(bridgeId, sid, requestId)
                             }.onFailure { err ->
+                                if (requestId.isNotBlank() && err.message in setOf("request not pending", "runtime session not found")) {
+                                    notifier.onRequestHandled(bridgeId, sid, requestId)
+                                    return@onFailure
+                                }
                                 notifier.onActionFailed(
+                                    requestId = requestId,
+                                    notice = notice,
                                     bridgeId = bridgeId,
                                     sid = sid,
                                     notifId = notifId,
@@ -74,7 +76,8 @@ class NotificationActionReceiver : BroadcastReceiver() {
                                 ?.toString()
                                 ?.trim()
                                 .orEmpty()
-                            if (replyText.isBlank()) return@withTimeout
+                            // 不完整的答题目标不能降级成普通聊天输入。
+                            if (replyText.isBlank() || requestId.isBlank() != questionId.isBlank()) return@withTimeout
                             val res = runCatching {
                                 if (requestId.isNotBlank() && questionId.isNotBlank()) {
                                     repository.respondRuntimeRequest(
@@ -99,12 +102,18 @@ class NotificationActionReceiver : BroadcastReceiver() {
                             }
                             res.onSuccess {
                                 if (requestId.isNotBlank() && questionId.isNotBlank()) {
-                                    notifier.onApprovalActionHandled(bridgeId, sid, requestId, "answered", toolName)
+                                    notifier.onRequestHandled(bridgeId, sid, requestId)
                                 } else {
                                     notifier.onInlineReplySent(bridgeId, sid, notifId)
                                 }
                             }.onFailure { err ->
+                                if (requestId.isNotBlank() && err.message in setOf("request not pending", "runtime session not found")) {
+                                    notifier.onRequestHandled(bridgeId, sid, requestId)
+                                    return@onFailure
+                                }
                                 notifier.onActionFailed(
+                                    requestId = requestId,
+                                    notice = notice,
                                     bridgeId = bridgeId,
                                     sid = sid,
                                     notifId = notifId,
@@ -130,7 +139,6 @@ class NotificationActionReceiver : BroadcastReceiver() {
         private val receiverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
         const val ACTION_APPROVE_ONCE = "dev.ddgrcf.docklet.action.APPROVE_ONCE"
-        const val ACTION_APPROVE_SESSION = "dev.ddgrcf.docklet.action.APPROVE_SESSION"
         const val ACTION_DECLINE = "dev.ddgrcf.docklet.action.DECLINE"
         const val ACTION_INLINE_REPLY = "dev.ddgrcf.docklet.action.INLINE_REPLY"
 
@@ -139,7 +147,6 @@ class NotificationActionReceiver : BroadcastReceiver() {
         const val EXTRA_BRIDGE_ID = "extra_bridge_id"
         const val EXTRA_SESSION_ID = "extra_session_id"
         const val EXTRA_REQUEST_ID = "extra_request_id"
-        const val EXTRA_TOOL_NAME = "extra_tool_name"
         const val EXTRA_QUESTION_ID = "extra_question_id"
         const val EXTRA_AGENT_TOOL = "extra_agent_tool"
         const val EXTRA_NOTIF_ID = "extra_notif_id"

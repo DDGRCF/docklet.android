@@ -19,6 +19,45 @@ import org.junit.Test
 @org.robolectric.annotation.Config(sdk = [30])
 class AgentEventNotifierTest {
     @Test
+    fun lateNotificationFailureCannotReplaceAResolvedOrReplayedQuestion() {
+        val registry = LiveSessionActivityRegistry()
+        val key = "b:s"
+        val question = RuntimeRequest(request_id = "q", kind = RuntimeRequestKind.RUNTIME_REQUEST_KIND_USER_INPUT)
+        registry.onRuntimeRequest(key, question)
+        registry.registerApprovalNotif(key, "q", 41)
+        val first = checkNotNull(registry.notice(key, "q"))
+        registry.startRequestSnapshot(key)
+        registry.onRuntimeRequest(key, question)
+        registry.registerApprovalNotif(key, "q", 41, deadlineMs = 100)
+        val replay = checkNotNull(registry.notice(key, "q"))
+        assertFalse(registry.canReportFailure(key, "q", first, 90))
+        assertTrue(registry.canReportFailure(key, "q", replay, 90))
+        assertFalse(registry.canReportFailure(key, "q", replay, 100))
+        registry.onRuntimeRequest(key, question.copy(resolved = true))
+        assertFalse(registry.canReportFailure(key, "q", replay, 90))
+    }
+
+    @Test
+    fun reconnectDropsOnlyOldRequestNotificationsForThisSession() {
+        val registry = LiveSessionActivityRegistry()
+        val approval = RuntimeRequest(request_id = "p", kind = RuntimeRequestKind.RUNTIME_REQUEST_KIND_APPROVAL)
+        for (key in listOf("b:s", "b:other")) {
+            registry.onConfigUpdated(key, true)
+            registry.onRuntimeRequest(key, approval)
+        }
+        registry.registerApprovalNotif("b:s", "p", 41)
+        registry.registerApprovalNotif("b:other", "p", 42)
+        assertEquals(listOf(41), registry.startRequestSnapshot("b:s"))
+        assertEquals(SessionActivityState.WORKING, registry.liveActivities.value["b:s"]?.state)
+        assertEquals(SessionActivityState.APPROVAL, registry.liveActivities.value["b:other"]?.state)
+        assertEquals(42, registry.removeApprovalNotif("b:other", "p"))
+        registry.onRuntimeRequest("b:s", approval)
+        assertEquals(SessionActivityState.APPROVAL, registry.liveActivities.value["b:s"]?.state)
+        registry.onRuntimeRequest("b:s", approval.copy(resolved = true))
+        assertEquals(SessionActivityState.WORKING, registry.liveActivities.value["b:s"]?.state)
+    }
+
+    @Test
     fun requestTitleShowsStatusWithoutLeakingOrRepeatingSession() {
         assertEquals("待回答 · 排查超时", eventTitle("待回答", "排查超时", "pi", true))
         assertEquals("待审批", eventTitle("待审批", "私密项目", "codex", false))
@@ -148,7 +187,7 @@ class AgentEventNotifierTest {
         registry.onConfigUpdated("b2:s", true)
         registry.onConfigUpdated("b1:s", true)
         registry.onRuntimeRequest("b1:s", RuntimeRequest(request_id = "r", kind = RuntimeRequestKind.RUNTIME_REQUEST_KIND_APPROVAL))
-        registry.registerApprovalNotif("b1:s", "r", 42, "edit")
+        registry.registerApprovalNotif("b1:s", "r", 42)
         assertEquals("1 待审批 · 1 运行中", registry.liveWorkSummary().countLabel())
         assertEquals(listOf(42), registry.seedFromSessions("b1", emptyList())["b1:s"])
         assertEquals("b2:s", registry.liveWorkSummary().primarySession?.key)
@@ -283,7 +322,7 @@ class AgentEventNotifierTest {
         )
         assertFalse(dupErr.enteredError)
 
-        // Two same-tool approvals in another session must resolve together on acceptForSession.
+        // 即使工具相同，也只按 Bridge 确认的请求编号移除。
         registry.seedFromSessions(
             "b1",
             listOf(
@@ -294,17 +333,20 @@ class AgentEventNotifierTest {
         val req1 = RuntimeRequest(request_id = "r1", kind = RuntimeRequestKind.RUNTIME_REQUEST_KIND_APPROVAL, tool_name = "command", title = "Run ls")
         val req2 = RuntimeRequest(request_id = "r2", kind = RuntimeRequestKind.RUNTIME_REQUEST_KIND_APPROVAL, tool_name = "command", title = "Run pwd")
         registry.onRuntimeRequest("b1:agy:2", req1)
-        registry.registerApprovalNotif("b1:agy:2", "r1", 2001, "command")
+        registry.registerApprovalNotif("b1:agy:2", "r1", 2001)
         registry.onRuntimeRequest("b1:agy:2", req2)
-        registry.registerApprovalNotif("b1:agy:2", "r2", 2002, "command")
+        registry.registerApprovalNotif("b1:agy:2", "r2", 2002)
 
         val summary = registry.liveWorkSummary()
         assertEquals(1, summary.approvalCount)
         assertEquals(1, summary.errorCount)
         assertEquals("b1:agy:2", summary.primarySession?.key)
 
-        val cancelled = registry.resolveApprovalsByAction("b1:agy:2", "r1", "acceptForSession", "command")
-        assertEquals(setOf(2001, 2002), cancelled.toSet())
+        registry.onRuntimeRequest("b1:agy:2", req1.copy(resolved = true))
+        assertEquals(2001, registry.removeApprovalNotif("b1:agy:2", "r1"))
+        assertEquals(SessionActivityState.APPROVAL, registry.liveActivities.value["b1:agy:2"]?.state)
+        assertEquals(2002, registry.removeApprovalNotif("b1:agy:2", "r2"))
+        registry.onRuntimeRequest("b1:agy:2", req2.copy(resolved = true))
         assertEquals(SessionActivityState.WORKING, registry.liveActivities.value["b1:agy:2"]?.state)
     }
 

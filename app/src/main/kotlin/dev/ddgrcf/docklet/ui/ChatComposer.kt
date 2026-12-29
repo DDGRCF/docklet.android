@@ -450,6 +450,10 @@ internal fun SessionComposer(
                 onCompactSession(focus)
             }
             payload.isNotEmpty() && pendingApproval != null -> {
+                if (!pendingApproval.acceptsDeclineFeedback(tool)) {
+                    notifyUser(tr(R.string.docklet_approval_use_card))
+                    return
+                }
                 onRespondApproval(pendingApproval.requestId, "decline", payload)
                 livePtySlashMode = false
                 onClearQuote()
@@ -828,11 +832,11 @@ internal fun SessionComposer(
                                 }
                             },
                             placeholder = {
-                                val pendingApprovalNow = pendingRuntimeRequests.any { it.kind == RuntimeRequestKindUi.APPROVAL }
                                 val pendingInputNow = topUserInput?.blocking == true
                                 Text(
                                     text = when {
-                                        pendingApprovalNow -> tr(R.string.docklet_enter_feedback_to_reject_and_guide)
+                                        topApproval?.acceptsDeclineFeedback(tool) == true -> tr(R.string.docklet_enter_feedback_to_reject_and_guide)
+                                        topApproval != null -> tr(R.string.docklet_approval_use_card)
                                         pendingInputNow && topUserInput.composerQuestion() == null -> tr(R.string.docklet_answer_in_the_card)
                                         pendingInputNow -> tr(R.string.docklet_type_a_direct_answer_to_the)
                                         isRunning -> tr(R.string.docklet_add_more_instructions)

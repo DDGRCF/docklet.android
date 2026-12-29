@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.FitScreen
@@ -157,14 +158,12 @@ private class TerminalStickyModifiers : ModifierManager {
 @Composable
 internal fun NativeTerminalPane(
     sessionId: String,
-    tool: String,
     isRpcSession: Boolean,
     terminalState: NativeTerminalState,
     ptyOutputEvents: SharedFlow<PtyOutputChunk>?,
     onSendPtyBytes: (ByteArray) -> Unit,
     onResizePty: (cols: Int, rows: Int, force: Boolean) -> Unit,
     onToggleForceFit: (phoneCols: Int, phoneRows: Int) -> Unit,
-    onSwitchToTerminal: (cols: Int, rows: Int) -> Unit,
     onReturnToChat: (() -> Unit)? = null,
     onCopyToast: (String) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -176,30 +175,8 @@ internal fun NativeTerminalPane(
     val view = LocalView.current
     val uriHandler = LocalUriHandler.current
 
-    if (isRpcSession) {
-        Box(
-            modifier = modifier
-                .fillMaxSize()
-                .background(TerminalCanvasBg),
-            contentAlignment = Alignment.Center,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = DarkColorScheme.primary,
-                )
-                Text(
-                    text = tr(R.string.docklet_switching_terminal),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TerminalKeyFg,
-                )
-            }
-        }
-        return
+    if (isRpcSession && onReturnToChat != null) {
+        BackHandler(onBack = onReturnToChat)
     }
 
     val modifiers = remember(sessionId) { TerminalStickyModifiers() }
@@ -390,6 +367,7 @@ internal fun NativeTerminalPane(
             .testTag("native_terminal_pane"),
     ) {
         TerminalStatusStrip(
+            onReturnToChat = onReturnToChat.takeIf { isRpcSession },
             terminalState = terminalState,
             displayCols = if (useDesktopFixedSize) terminalState.remoteCols else measuredPhoneCols,
             displayRows = if (useDesktopFixedSize) terminalState.remoteRows else measuredPhoneRows,
@@ -644,6 +622,7 @@ internal fun NativeTerminalPane(
 
 @Composable
 private fun TerminalStatusStrip(
+    onReturnToChat: (() -> Unit)?,
     terminalState: NativeTerminalState,
     displayCols: Int,
     displayRows: Int,
@@ -666,6 +645,13 @@ private fun TerminalStatusStrip(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (onReturnToChat != null) {
+                    TerminalKeyIconCap(
+                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = tr(R.string.docklet_back_to_chat),
+                        onClick = onReturnToChat,
+                    )
+                }
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = TerminalSurfaceElevated,
@@ -685,6 +671,8 @@ private fun TerminalStatusStrip(
                         Text(
                             text = if (useDesktopFixedSize) {
                                 tr(R.string.docklet_desktop, displayCols, displayRows)
+                            } else if (onReturnToChat != null) {
+                                "${displayCols}×${displayRows}"
                             } else {
                                 "tmux ${displayCols}×${displayRows}"
                             },

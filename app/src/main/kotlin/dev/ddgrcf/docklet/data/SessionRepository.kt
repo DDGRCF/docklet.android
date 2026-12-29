@@ -831,7 +831,9 @@ class SessionRepository @Inject constructor(
                 ),
             )
         }
-        val sess = resp.session_started?.session
+        val sess = resp.session_started?.session?.let { started ->
+            if (resumeConvId.isNotBlank()) started.bindRestoredConversation(tool, resumeConvId) else started
+        }
         if (sess != null) {
             updateSession(bridgeId, sess)
             if (sess.backend == Backend.BACKEND_RPC && forkFrom.isEmpty() && resumeConvId.isBlank() && sourceTerminalId.isBlank() && !attachExisting) {
@@ -886,7 +888,8 @@ class SessionRepository @Inject constructor(
             )
         }
         val sess = resp.switch_to_terminal_resp?.session
-        if (sess != null) {
+        // 共享视图不改变 RPC 会话。避免切换回执覆盖并发到达的标题和活动状态。
+        if (sess != null && sess.backend != Backend.BACKEND_RPC) {
             updateSession(bridgeId, sess)
         }
         return sess

@@ -277,6 +277,10 @@ data class RuntimeRequestUi(
     internal val selections = androidx.compose.runtime.mutableStateMapOf<String, Set<String>>()
     internal val custom = androidx.compose.runtime.mutableStateMapOf<String, String>()
 
+    // 目前只有 Claude 的权限答复可携带拒绝原因。
+    internal fun acceptsDeclineFeedback(tool: String) =
+        kind == RuntimeRequestKindUi.APPROVAL && tool == "claude" && approvalOptions.any { it.id == "decline" }
+
     internal fun answers() = questions.map { q ->
         RuntimeAnswerInput(q.id, selections[q.id].orEmpty().toList(), custom[q.id].orEmpty())
     }

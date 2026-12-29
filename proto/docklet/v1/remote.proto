@@ -1278,6 +1278,7 @@ message PtyOutput {
   // True when a desktop client (outside docklet-bridge) is also attached to this mux session.
   bool attached_locally = 4;
   // True on the initial attach snapshot/burst so the client resets its terminal state cleanly.
+  // RPC 终端退出时发送空的 reset 帧。只有终端结束，聊天仍在运行。
   bool reset = 5;
 }
 
@@ -1301,6 +1302,7 @@ message SwitchToTerminalRequest {
   uint32 rows = 3;
 }
 
+// 共享终端沿用原 RPC 会话和编号。客户端在原订阅上同时请求 PTY 和消息。
 message SwitchToTerminalResponse {
   Session session = 1;
 }

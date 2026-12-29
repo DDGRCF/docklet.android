@@ -108,6 +108,7 @@ internal data class LiveWorkSummary(
  * - approval resolved elsewhere / session closed -> matching notification cancelled + summary updated
  */
 internal class LiveSessionActivityRegistry {
+    class RequestNotice(val id: Int, val deadlineMs: Long?)
     private data class PendingInput(val summary: String, val blocking: Boolean)
 
     private class SessionWatch(
@@ -124,8 +125,7 @@ internal class LiveSessionActivityRegistry {
         var lastReplyPreview: String = "",
         var groupManaged: Boolean = false,
         var turnStartedMs: Long = 0L,
-        val approvalNotifIds: MutableMap<String, Int> = mutableMapOf(),
-        val approvalToolNames: MutableMap<String, String> = mutableMapOf(),
+        val notices: MutableMap<String, RequestNotice> = mutableMapOf(),
         val pendingApprovals: LinkedHashMap<String, String> = LinkedHashMap(),
         val pendingInputs: LinkedHashMap<String, PendingInput> = LinkedHashMap(),
         var tasks: SessionTasks? = null,
@@ -158,7 +158,7 @@ internal class LiveSessionActivityRegistry {
                 (before.convId.isNotBlank() && conversation.isNotBlank() && before.convId != conversation)
             )) {
             watches.remove(key)
-            replaced(before.approvalNotifIds.values.toList())
+            replaced(before.notices.values.map { it.id })
         }
         return watchLocked(key).apply {
             if (session.instance_id.isNotBlank()) instanceId = session.instance_id
@@ -270,7 +270,7 @@ internal class LiveSessionActivityRegistry {
                 }
             }
             val stale = watches.keys.filter { it.startsWith(prefix) && it !in liveKeys }
-            stale.associateWithTo(removed) { watches.remove(it)?.approvalNotifIds?.values.orEmpty().toList() }
+            stale.associateWithTo(removed) { watches.remove(it)?.notices?.values.orEmpty().map { notice -> notice.id } }
             publishActivitiesLocked()
             return removed
         }
@@ -409,13 +409,27 @@ internal class LiveSessionActivityRegistry {
         }
     }
 
+    // 重连没有离线期间的结束事件。仅清理本会话的待办，随后由快照逐条恢复。
+    fun startRequestSnapshot(key: String): List<Int> = synchronized(mu) {
+        val w = watches[key] ?: return emptyList()
+        val stale = w.notices.values.map { it.id }
+        w.notices.clear()
+        w.pendingApprovals.clear()
+        w.pendingInputs.clear()
+        if (w.baseState == SessionActivityState.APPROVAL || w.baseState == SessionActivityState.INPUT) {
+            w.baseState = if (w.running == true) SessionActivityState.WORKING else SessionActivityState.IDLE
+            w.statusText = ""
+        }
+        publishActivitiesLocked()
+        stale
+    }
+
     fun onRuntimeRequest(key: String, req: RuntimeRequest) {
         synchronized(mu) {
-            val w = watchLocked(key)
+            val w = if (req.resolved) watches[key] ?: return else watchLocked(key)
             if (req.resolved) {
                 w.pendingApprovals.remove(req.request_id)
                 w.pendingInputs.remove(req.request_id)
-                w.approvalToolNames.remove(req.request_id)
                 if (w.pendingApprovals.isEmpty() && w.baseState == SessionActivityState.APPROVAL) {
                     w.baseState = if (w.running == true) SessionActivityState.WORKING else SessionActivityState.IDLE
                 }
@@ -436,9 +450,6 @@ internal class LiveSessionActivityRegistry {
                 } else {
                     w.pendingInputs[req.request_id] = PendingInput(summary, req.toUi().blocking)
                 }
-                if (req.tool_name.isNotBlank()) {
-                    w.approvalToolNames[req.request_id] = req.tool_name
-                }
                 w.sinceMs = System.currentTimeMillis()
             }
             publishActivitiesLocked()
@@ -446,7 +457,7 @@ internal class LiveSessionActivityRegistry {
     }
 
     fun onClosed(key: String): List<Int> = synchronized(mu) {
-        val ids = watches.remove(key)?.approvalNotifIds?.values?.toList() ?: emptyList()
+        val ids = watches.remove(key)?.notices?.values?.map { it.id } ?: emptyList()
         publishActivitiesLocked()
         ids
     }
@@ -472,45 +483,23 @@ internal class LiveSessionActivityRegistry {
         (w?.title.orEmpty()) to (w?.tool.orEmpty())
     }
 
-    fun registerApprovalNotif(key: String, requestId: String, notifId: Int, toolName: String = ""): String = synchronized(mu) {
-        val w = watchLocked(key)
-        w.approvalNotifIds[requestId] = notifId
-        if (toolName.isNotBlank()) {
-            w.approvalToolNames[requestId] = toolName
-        }
-        w.tool
+    fun registerApprovalNotif(key: String, requestId: String, notifId: Int, deadlineMs: Long? = null) = synchronized(mu) {
+        watchLocked(key).notices[requestId] = RequestNotice(notifId, deadlineMs)
+    }
+
+    fun notice(key: String, requestId: String) = synchronized(mu) { watches[key]?.notices?.get(requestId) }
+
+    // 重连会使用相同的通知编号。只有原请求仍在等待、且通知未重建时才显示其失败。
+    fun canReportFailure(key: String, requestId: String, notice: RequestNotice?, now: Long): Boolean = synchronized(mu) {
+        val w = watches[key] ?: return false
+        notice != null && w.notices[requestId] === notice &&
+            (requestId in w.pendingInputs || requestId in w.pendingApprovals) &&
+            (notice.deadlineMs == null || now < notice.deadlineMs)
     }
 
     fun removeApprovalNotif(key: String, requestId: String): Int? = synchronized(mu) {
-        watches[key]?.approvalNotifIds?.remove(requestId)
+        watches[key]?.notices?.remove(requestId)?.id
     }
-
-    fun resolveApprovalsByAction(key: String, requestId: String, decision: String, toolName: String): List<Int> =
-        synchronized(mu) {
-            val w = watches[key] ?: return emptyList()
-            val targetIds = LinkedHashSet<String>()
-            targetIds += requestId
-            if (decision == "acceptForSession" && toolName.isNotBlank()) {
-                for ((id, tn) in w.approvalToolNames) {
-                    if (tn == toolName) targetIds += id
-                }
-            }
-            val cancelledNotifs = ArrayList<Int>(targetIds.size)
-            for (id in targetIds) {
-                w.pendingApprovals.remove(id)
-                w.pendingInputs.remove(id)
-                w.approvalToolNames.remove(id)
-                w.approvalNotifIds.remove(id)?.let { cancelledNotifs += it }
-            }
-            if (w.pendingApprovals.isEmpty() && w.baseState == SessionActivityState.APPROVAL) {
-                w.baseState = if (w.running == true) SessionActivityState.WORKING else SessionActivityState.IDLE
-            }
-            if (w.pendingInputs.isEmpty() && w.baseState == SessionActivityState.INPUT) {
-                w.baseState = if (w.running == true) SessionActivityState.WORKING else SessionActivityState.IDLE
-            }
-            publishActivitiesLocked()
-            cancelledNotifs
-        }
 
     fun liveWorkSummary(): LiveWorkSummary = synchronized(mu) {
         var working = 0
@@ -614,6 +603,14 @@ class AgentEventNotifier @Inject constructor(
         val sid = se.session_id
         if (sid.isBlank()) return
         val key = key(bridgeId, sid)
+        if (se.event_seq == 1L) {
+            val stale = registry.startRequestSnapshot(key)
+            context.getSystemService(NotificationManager::class.java)?.let { nm ->
+                stale.forEach { nm.cancel(it) }
+                nm.cancel(offlineRequestId(key))
+                if (stale.isNotEmpty()) updateGroupSummary(nm)
+            }
+        }
 
         when {
             se.updated != null -> {
@@ -674,19 +671,13 @@ class AgentEventNotifier @Inject constructor(
         updateGroupSummary(nm)
     }
 
-    internal fun onApprovalActionHandled(
-        bridgeId: String,
-        sid: String,
-        requestId: String,
-        decision: String,
-        toolName: String,
-    ) {
+    internal fun notice(bridgeId: String, sid: String, requestId: String) =
+        registry.notice(key(bridgeId, sid), requestId)
+
+    internal fun onRequestHandled(bridgeId: String, sid: String, requestId: String) {
         val key = key(bridgeId, sid)
-        val cancelledIds = registry.resolveApprovalsByAction(key, requestId, decision, toolName)
-        val nm = context.getSystemService(NotificationManager::class.java) ?: return
-        val fallbackId = approvalNotifId(key, requestId)
-        (cancelledIds + fallbackId).distinct().forEach { nm.cancel(it) }
-        updateGroupSummary(nm)
+        registry.onRuntimeRequest(key, RuntimeRequest(request_id = requestId, resolved = true))
+        cancelApproval(key, requestId)
     }
 
     internal fun onInlineReplySent(bridgeId: String, sid: String, notifId: Int) {
@@ -702,6 +693,8 @@ class AgentEventNotifier @Inject constructor(
         notifId: Int,
         tool: String,
         errorText: String,
+        requestId: String,
+        notice: LiveSessionActivityRegistry.RequestNotice?,
     ) {
         if (!hasNotifyPermission() || notifId == 0) return
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
@@ -718,6 +711,9 @@ class AgentEventNotifier @Inject constructor(
             .setGroup(GROUP_DOCKLET)
             .setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
             .build()
+        if (requestId.isNotBlank() &&
+            !registry.canReportFailure(key(bridgeId, sid), requestId, notice, System.currentTimeMillis())
+        ) return
         nm.notify(notifId, notification)
         updateGroupSummary(nm)
     }
@@ -801,7 +797,6 @@ class AgentEventNotifier @Inject constructor(
         bridgeId: String,
         sid: String,
         requestId: String,
-        toolName: String,
         agentTool: String,
         notifId: Int,
     ): Notification.Action {
@@ -810,7 +805,6 @@ class AgentEventNotifier @Inject constructor(
             putExtra(NotificationActionReceiver.EXTRA_BRIDGE_ID, bridgeId)
             putExtra(NotificationActionReceiver.EXTRA_SESSION_ID, sid)
             putExtra(NotificationActionReceiver.EXTRA_REQUEST_ID, requestId)
-            putExtra(NotificationActionReceiver.EXTRA_TOOL_NAME, toolName)
             putExtra(NotificationActionReceiver.EXTRA_AGENT_TOOL, agentTool)
             putExtra(NotificationActionReceiver.EXTRA_NOTIF_ID, notifId)
         }
@@ -833,7 +827,6 @@ class AgentEventNotifier @Inject constructor(
         notifId: Int,
         requestId: String = "",
         questionId: String = "",
-        toolName: String = "",
     ): Notification.Action {
         val remoteInput = RemoteInput.Builder(NotificationActionReceiver.KEY_REPLY_TEXT)
             .setLabel(hint)
@@ -846,7 +839,6 @@ class AgentEventNotifier @Inject constructor(
             putExtra(NotificationActionReceiver.EXTRA_NOTIF_ID, notifId)
             if (requestId.isNotBlank()) putExtra(NotificationActionReceiver.EXTRA_REQUEST_ID, requestId)
             if (questionId.isNotBlank()) putExtra(NotificationActionReceiver.EXTRA_QUESTION_ID, questionId)
-            if (toolName.isNotBlank()) putExtra(NotificationActionReceiver.EXTRA_TOOL_NAME, toolName)
         }
         val pi = PendingIntent.getBroadcast(
             context,
@@ -942,7 +934,7 @@ class AgentEventNotifier @Inject constructor(
         val request = req.toUi()
         val remaining = request.deadlineMs?.minus(System.currentTimeMillis())
         if (remaining != null && remaining <= 0) return
-        registry.registerApprovalNotif(key, req.request_id, notifId, req.tool_name)
+        registry.registerApprovalNotif(key, req.request_id, notifId, request.deadlineMs)
         val bridgeName = prefs.bridgeNames.notificationHost(bridgeId)
         val subText = if (prefs.notifyPreview) NotificationVisuals.formatNotificationSubText(bridgeName, cwd) else bridgeName
         val isUserInput = req.kind == RuntimeRequestKind.RUNTIME_REQUEST_KIND_USER_INPUT
@@ -1005,7 +997,6 @@ class AgentEventNotifier @Inject constructor(
                         notifId = notifId,
                         requestId = req.request_id,
                         questionId = firstQ.id,
-                        toolName = req.tool_name,
                     ),
                 )
             }
@@ -1045,7 +1036,6 @@ class AgentEventNotifier @Inject constructor(
                         bridgeId = bridgeId,
                         sid = sid,
                         requestId = req.request_id,
-                        toolName = req.tool_name,
                         agentTool = tool,
                         notifId = notifId,
                     ),
