@@ -3,6 +3,7 @@ package dev.ddgrcf.docklet
 import dev.ddgrcf.docklet.data.SessionSubscriptionCoordinator.Applied
 import dev.ddgrcf.docklet.data.isTerminalViewChange
 import dev.ddgrcf.docklet.data.terminalReturn
+import dev.ddgrcf.docklet.data.matchesTerminalHandoff
 import dev.ddgrcf.docklet.proto.v1.Backend
 import dev.ddgrcf.docklet.proto.v1.Conversation
 import dev.ddgrcf.docklet.proto.v1.Session
@@ -66,7 +67,7 @@ class TerminalViewTest {
 
     @Test fun managedTerminalsRequireAnExplicitReturnToTheSameConversation() {
         for (tool in listOf("antigravity", "opencode", "claude", "omp", "devin", "grok")) {
-            val handoff = requireNotNull(terminalReturn(tool, "term", "thread"))
+            val handoff = requireNotNull(terminalReturn(tool, "term", "thread", Backend.BACKEND_TMUX))
             assertEquals("terminal_return_v1", handoff.capability)
             assertEquals("term", handoff.sid)
             assertEquals("thread", handoff.conversation)
@@ -79,18 +80,33 @@ class TerminalViewTest {
             assertFalse(handoff.accepts(rpc.copy(backend = Backend.BACKEND_TMUX)))
             assertFalse(handoff.accepts(rpc.copy(conversation = null)))
             assertFalse(handoff.accepts(rpc.copy(conversation = Conversation(id = "other"))))
-            assertNull(terminalReturn(tool, "desktop:term", "thread"))
-            assertNull(terminalReturn(tool, "term", "_pending_term"))
-            assertNull(terminalReturn(tool, "term", ""))
+            assertNull(terminalReturn(tool, "desktop:term", "thread", Backend.BACKEND_TMUX))
+            assertNull(terminalReturn(tool, "term", "_pending_term", Backend.BACKEND_TMUX))
+            assertNull(terminalReturn(tool, "term", "", Backend.BACKEND_TMUX))
         }
-        assertEquals("antigravity", terminalReturn("agy", "term", "id")?.tool)
-        assertNull(terminalReturn("codex", "term", "id"))
-        assertNull(terminalReturn("shell", "term", "id"))
-        val pi = requireNotNull(terminalReturn("pi", "term", "old"))
+        assertEquals("antigravity", terminalReturn("agy", "term", "id", Backend.BACKEND_TMUX)?.tool)
+        assertNull(terminalReturn("codex", "term", "id", Backend.BACKEND_TMUX))
+        assertNull(terminalReturn("shell", "term", "id", Backend.BACKEND_TMUX))
+        val pi = requireNotNull(terminalReturn("pi", "term", "old", Backend.BACKEND_TMUX))
         assertEquals("", pi.conversation)
         assertEquals("pi_terminal_return_v1", pi.capability)
         assertTrue(pi.accepts(Session(id = "new", tool = "pi", live = true, backend = Backend.BACKEND_RPC,
             conversation = Conversation(id = "current"))))
+    }
+
+    @Test fun codexUsesTheReportedTerminalBackendAndKeepsTheConversation() {
+        val terminal = Session(id = "new", tool = "codex", live = true, backend = Backend.BACKEND_CONPTY,
+            conversation = Conversation(id = "thread"))
+        assertTrue(terminal.matchesTerminalHandoff("old", "codex", "thread"))
+        assertFalse(terminal.matchesTerminalHandoff("new", "codex", "thread"))
+        assertFalse(terminal.matchesTerminalHandoff("old", "codex", "other"))
+        assertFalse(terminal.copy(backend = Backend.BACKEND_TMUX).matchesTerminalHandoff("old", "codex", "thread"))
+        assertFalse(terminal.copy(live = false).matchesTerminalHandoff("old", "codex", "thread"))
+        val offer = requireNotNull(terminalReturn("codex", "new", "thread", terminal.backend))
+        assertTrue(offer.accepts(terminal.copy(id = "rpc", backend = Backend.BACKEND_RPC)))
+        assertNull(terminalReturn("codex", "new", "thread", null))
+        assertNull(terminalReturn("codex", "new", "thread", Backend.BACKEND_RPC))
+        assertNull(terminalReturn("codex", "new", "_pending_new", Backend.BACKEND_CONPTY))
     }
 
     @Test fun onlySameForegroundConversationKeepsTheEventCursor() {

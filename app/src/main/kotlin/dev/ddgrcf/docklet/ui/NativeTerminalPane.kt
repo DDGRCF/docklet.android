@@ -316,7 +316,7 @@ internal fun NativeTerminalPane(
                     suppressEmulatorResize.set(false)
                 }
                 // If the initial server snapshot arrived at fallback 80x24 while phone dimensions
-                // are already known, immediately push the phone dimensions so tmux fills the screen.
+                // are already known, immediately push the phone dimensions so the terminal fills the screen.
                 if (
                     !latestUseDesktopFixedSize &&
                     hasMeasuredPhoneSize &&
@@ -671,10 +671,8 @@ private fun TerminalStatusStrip(
                         Text(
                             text = if (useDesktopFixedSize) {
                                 tr(R.string.docklet_desktop, displayCols, displayRows)
-                            } else if (onReturnToChat != null) {
-                                "${displayCols}×${displayRows}"
                             } else {
-                                "tmux ${displayCols}×${displayRows}"
+                                "${displayCols}×${displayRows}"
                             },
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = FontFamily.Monospace,
@@ -955,7 +953,7 @@ private fun TerminalKeyIconCap(
 }
 
 /**
- * Encodes SGR 1006 mouse wheel escape sequences so full-screen tmux/TUI sessions
+ * Encodes SGR 1006 mouse wheel escape sequences so full-screen TUI sessions
  * scroll smoothly on touch drag even when libvterm's local scrollback is empty.
  */
 internal fun buildSgrWheelSequence(wheelUp: Boolean, steps: Int = 1): ByteArray {

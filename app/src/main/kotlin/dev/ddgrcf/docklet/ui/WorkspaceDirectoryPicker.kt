@@ -1,5 +1,6 @@
 package dev.ddgrcf.docklet.ui
 
+import dev.ddgrcf.docklet.data.hostPath
 import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.i18n.tr
 import androidx.activity.compose.BackHandler
@@ -76,9 +77,9 @@ private data class HostBreadcrumbSegment(
 )
 
 private fun buildHostBreadcrumbs(currentPath: String, homePath: String): List<HostBreadcrumbSegment> {
-    val cleanCurrent = currentPath.trimEnd('/').ifEmpty { currentPath }
+    val cleanCurrent = currentPath.hostPath().trimEnd('/').ifEmpty { currentPath }
     if (cleanCurrent.isBlank()) return emptyList()
-    val cleanHome = homePath.trimEnd('/')
+    val cleanHome = homePath.hostPath().trimEnd('/')
     if (cleanHome.isNotEmpty() && (cleanCurrent == cleanHome || cleanCurrent.startsWith("$cleanHome/"))) {
         val out = mutableListOf(HostBreadcrumbSegment("~", cleanHome, clickable = cleanCurrent != cleanHome))
         val rel = cleanCurrent.removePrefix(cleanHome).trimStart('/')
@@ -131,9 +132,9 @@ fun WorkspaceDirectoryPickerDialog(
         }
     }
     val existingCwds = remember(existingWorkspaces) {
-        existingWorkspaces.map { it.cwd.trimEnd('/') }.toSet()
+        existingWorkspaces.map { it.cwd.hostPath().trimEnd('/') }.toSet()
     }
-    val cleanCurrent = state.currentPath.trimEnd('/')
+    val cleanCurrent = state.currentPath.hostPath().trimEnd('/')
     val currentAlreadyWorkspace = cleanCurrent.isNotEmpty() && cleanCurrent in existingCwds
 
     Dialog(
@@ -202,7 +203,7 @@ fun WorkspaceDirectoryPickerDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (state.homePath.isNotBlank() && cleanCurrent != state.homePath.trimEnd('/')) {
+                        if (state.homePath.isNotBlank() && cleanCurrent != state.homePath.hostPath().trimEnd('/')) {
                             IconButton(onClick = { onBrowseDir(state.homePath) }, enabled = !state.busy) {
                                 Icon(Icons.Rounded.Home, tr(R.string.docklet_return_to_home_directory),
                                     Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)

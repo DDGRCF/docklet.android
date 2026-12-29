@@ -186,11 +186,8 @@ class SessionRepository @Inject constructor(
         }
     }
 
-    fun unmarkRpcSession(bridgeId: String, sid: String) {
-        if (bridgeId.isNotBlank() && sid.isNotBlank()) {
-            sessionBackends["$bridgeId:$sid"] = Backend.BACKEND_TMUX
-        }
-    }
+    internal fun knownBackend(bridgeId: String, sid: String): Backend? =
+        sessionBackends["$bridgeId:$sid"]
 
     fun notifySessionOpened(bridgeId: String, sid: String) {
         notifier.onSessionOpened(bridgeId, sid)
@@ -388,9 +385,6 @@ class SessionRepository @Inject constructor(
             }
         }
     }
-
-    private fun normalizeToolKey(tool: String): String =
-        tool.trim().lowercase().let { if (it == "agy") "antigravity" else it }
 
     suspend fun getCachedSession(bridgeId: String, sid: String): SessionEntity? =
         db.sessionDao().getOne(bridgeId, sid)
@@ -777,7 +771,7 @@ class SessionRepository @Inject constructor(
         require(forkFrom.isEmpty() || (tool == "codex" && !attachExisting && !preferMux && resumeConvId.isEmpty() && sourceTerminalId.isEmpty()))
         val handoff = if (sourceTerminalId.isNotEmpty()) {
             require(!attachExisting && !preferMux)
-            val target = requireNotNull(terminalReturn(tool, sourceTerminalId, resumeConvId))
+            val target = requireNotNull(terminalReturn(tool, sourceTerminalId, resumeConvId, knownBackend(bridgeId, sourceTerminalId)))
             require(target.conversation == resumeConvId && target.tool == tool)
             check(target.capability in socketManager.hello(bridgeId).capabilities) {
                 tr(R.string.docklet_update_rust_bridge_first_your_current)
@@ -845,6 +839,8 @@ class SessionRepository @Inject constructor(
     suspend fun switchToTerminal(
         bridgeId: String,
         sid: String,
+        tool: String,
+        conversation: String,
         cols: Int = 0,
         rows: Int = 0,
     ): Session? {
@@ -861,6 +857,9 @@ class SessionRepository @Inject constructor(
         val sess = resp.switch_to_terminal_resp?.session
         // 共享视图不改变 RPC 会话。避免切换回执覆盖并发到达的标题和活动状态。
         if (sess != null && sess.backend != Backend.BACKEND_RPC) {
+            check(sess.matchesTerminalHandoff(sid, tool, conversation)) {
+                tr(R.string.docklet_the_returned_session_does_not_match)
+            }
             updateSession(bridgeId, sess)
         }
         return sess

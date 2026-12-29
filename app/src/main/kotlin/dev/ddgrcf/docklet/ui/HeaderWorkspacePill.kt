@@ -1,5 +1,6 @@
 package dev.ddgrcf.docklet.ui
 
+import dev.ddgrcf.docklet.data.hostLeaf
 import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.i18n.quantity
 import dev.ddgrcf.docklet.i18n.tr
@@ -40,7 +41,7 @@ internal fun HeaderWorkspacePill(
     tasks: TaskOverview? = null,
 ) {
     val colors = MaterialTheme.colorScheme
-    val directory = workspaceContext?.cwd.orEmpty().trimEnd('/').substringAfterLast('/')
+    val directory = workspaceContext?.cwd.orEmpty().hostLeaf()
         .ifBlank { if (workspaceContext?.cwd == "/") "/" else "" }
     val branch = workspaceContext?.gitBranch.orEmpty()
     val changes = workspaceContext?.changedFiles?.size ?: 0

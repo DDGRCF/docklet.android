@@ -1,5 +1,7 @@
 package dev.ddgrcf.docklet.ui
 
+import dev.ddgrcf.docklet.data.absoluteHostPath
+import dev.ddgrcf.docklet.data.hasDriveRoot
 import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.i18n.tr
 import android.content.Context
@@ -56,15 +58,11 @@ data class DownloadRow(
 
 // 进程重启或从历史恢复时 sid 会改变，工作站和绝对路径才标识链接目标。
 internal fun DownloadRequest.workspaceTarget(): String? {
-    val absolute = when {
-        path.isBlank() -> return null
-        path.startsWith('/') -> path
-        cwd.startsWith('/') -> "${cwd.trimEnd('/')}/$path"
-        else -> return null
-    }
+    val absolute = absoluteHostPath(path, cwd) ?: return null
     // 工作站路径可能包含符号链接，不能在手机上折叠 ".."。
     if ("//" !in absolute && "/./" !in absolute) return absolute
-    return absolute.split('/').filter { it.isNotEmpty() && it != "." }.joinToString("/", prefix = "/")
+    val prefix = if (absolute.hasDriveRoot()) "" else "/"
+    return absolute.split('/').filter { it.isNotEmpty() && it != "." }.joinToString("/", prefix = prefix)
 }
 
 internal fun DownloadRequest.matchesLink(other: DownloadRequest): Boolean {

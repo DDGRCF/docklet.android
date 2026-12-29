@@ -1,6 +1,7 @@
 // 2026-12-22 历史定位、组合筛选、最近查看和日期快速滚动。
 package dev.ddgrcf.docklet.ui
 
+import dev.ddgrcf.docklet.data.hostLeaf
 import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.i18n.tr
 import android.content.Context
@@ -135,7 +136,7 @@ internal fun HistoryFilters(
             group, listOf("" to tr(R.string.docklet_all_projects)) + projects.map { it.id to it.name }, onGroup)
         HistoryMenu(dates.find { it.first == days.toString() }?.second ?: tr(R.string.docklet_date), Icons.Rounded.DateRange,
             if (days == 0) "" else days.toString(), dates) { onDays(it.toIntOrNull() ?: 0) }
-        HistoryMenu(if (project.isEmpty()) tr(R.string.docklet_directory) else project.trimEnd('/').substringAfterLast('/').ifBlank { "/" },
+        HistoryMenu(if (project.isEmpty()) tr(R.string.docklet_directory) else project.hostLeaf().ifBlank { "/" },
             FolderIcon, project, listOf("" to tr(R.string.docklet_all_directories)) + directories, onProject)
         HistoryMenu(if (tool.isEmpty()) tr(R.string.docklet_tool) else ToolVisuals.label(tool), Icons.Rounded.Layers,
             tool, listOf("" to tr(R.string.docklet_all_tools)) + tools, onTool)

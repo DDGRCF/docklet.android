@@ -51,6 +51,9 @@ internal fun Session.bindRestoredConversation(expectedTool: String, requested: S
     return copy(conversation = Conversation(id = requested, provider = tool, resumable = true))
 }
 
+internal fun normalizeToolKey(tool: String): String =
+    tool.trim().lowercase().let { if (it == "agy") "antigravity" else it }
+
 /** 只交接由 Bridge 从聊天启动的终端。Pi 的真实对话号由终端扩展报告。 */
 internal data class TerminalReturn(val tool: String, val sid: String, val conversation: String) {
     val capability get() = if (tool == "pi") "pi_terminal_return_v1" else "terminal_return_v1"
@@ -63,13 +66,24 @@ internal data class TerminalReturn(val tool: String, val sid: String, val conver
     }
 }
 
-internal fun terminalReturn(tool: String, sid: String, conversation: String): TerminalReturn? {
+internal fun terminalReturn(tool: String, sid: String, conversation: String, backend: Backend?): TerminalReturn? {
+    if (backend == Backend.BACKEND_RPC) return null
     if (sid.isBlank() || sid.startsWith("desktop:") || sid.startsWith("_resume_")) return null
     if (tool == "pi") return TerminalReturn(tool, sid, "")
     if (conversation.isBlank() || conversation.startsWith("_pending_")) return null
     return when (tool) {
+        "codex" -> if (backend == Backend.BACKEND_CONPTY) TerminalReturn(tool, sid, conversation) else null
         "agy" -> TerminalReturn("antigravity", sid, conversation)
         "antigravity", "opencode", "devin", "grok", "claude", "omp" -> TerminalReturn(tool, sid, conversation)
         else -> null
     }
+}
+
+/** 新终端由工作站分配 SID。Codex 只有 ConPTY 独占交接可以更换 SID，且必须绑定原对话。 */
+internal fun Session.matchesTerminalHandoff(sourceSid: String, sourceTool: String, sourceConv: String): Boolean {
+    if (!live || id.isBlank() || id == sourceSid || normalizeToolKey(tool) != normalizeToolKey(sourceTool)) return false
+    if (backend != Backend.BACKEND_CONPTY && backend != Backend.BACKEND_TMUX && backend != Backend.BACKEND_ZELLIJ) return false
+    if (normalizeToolKey(tool) != "codex") return true
+    val bound = conversation?.id?.takeIf { it.isNotBlank() } ?: return false
+    return backend == Backend.BACKEND_CONPTY && bound == sourceConv && !bound.startsWith("_pending_")
 }

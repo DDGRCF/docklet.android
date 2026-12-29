@@ -1,5 +1,6 @@
 package dev.ddgrcf.docklet.ui
 
+import dev.ddgrcf.docklet.data.hostLeaf
 import dev.ddgrcf.docklet.core.store.HistoryEntity
 import dev.ddgrcf.docklet.core.store.SessionEntity
 import dev.ddgrcf.docklet.data.SessionLiveActivity
@@ -52,7 +53,7 @@ internal fun historyGroups(entries: List<HistoryEntity>, searching: Boolean = fa
 /** 有效的实时标题优先。工具名和工作目录是 Bridge 启动时的占位文字。 */
 internal fun conversationTitle(live: String?, past: HistoryEntity): String {
     val name = live?.trim().orEmpty()
-    val dir = past.cwd.substringAfterLast('/')
+    val dir = past.cwd.hostLeaf()
     val placeholder = name == past.tool || name == "${past.tool} · $dir"
     return name.takeUnless { it.isBlank() || placeholder }
         ?: past.title?.trim()?.takeIf { it.isNotEmpty() }

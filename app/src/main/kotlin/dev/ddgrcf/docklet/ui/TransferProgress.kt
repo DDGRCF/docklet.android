@@ -1,5 +1,7 @@
 package dev.ddgrcf.docklet.ui
 
+import dev.ddgrcf.docklet.data.absoluteHostPath
+import dev.ddgrcf.docklet.data.hostPath
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
@@ -264,23 +266,17 @@ internal fun fileDownloadMatchesTurn(
 ): Boolean {
     if (!download.active && download.error == null) return false
     val absolute = absoluteDownloadPath(download.relPath, workspaceCwd) ?: return false
-    return absolute in turnMediaPaths || absolute in downloadLinks(turnText, workspaceCwd)
+    return turnMediaPaths.any { it.hostPath() == absolute } || absolute in downloadLinks(turnText, workspaceCwd)
 }
 
 internal fun absoluteDownloadPath(path: String, cwd: String): String? {
-    val rel = path.trim()
-    return when {
-        rel.isEmpty() -> null
-        rel.startsWith('/') -> rel
-        cwd.isBlank() -> null
-        else -> cwd.trimEnd('/') + "/" + rel
-    }
+    return absoluteHostPath(path.trim(), cwd)
 }
 
 internal fun downloadLinks(text: String, workspaceCwd: String): Sequence<String> =
     localDownloadLink.findAll(text).mapNotNull {
         when (val target = classifyLink(it.value, workspaceCwd)) {
-            is LinkKind.WorkspaceFile -> workspaceCwd.trimEnd('/') + "/" + target.relPath
+            is LinkKind.WorkspaceFile -> absoluteHostPath(target.relPath, workspaceCwd)
             is LinkKind.AbsoluteFile -> target.absPath
             else -> null
         }

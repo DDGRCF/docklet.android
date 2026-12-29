@@ -3,6 +3,7 @@ package dev.ddgrcf.docklet.vm
 import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.data.withMetadataFrom
 import dev.ddgrcf.docklet.data.terminalReturn
+import dev.ddgrcf.docklet.proto.v1.Backend
 import dev.ddgrcf.docklet.proto.v1.SessionConfig
 import dev.ddgrcf.docklet.i18n.quantity
 import dev.ddgrcf.docklet.i18n.tr
@@ -202,8 +203,9 @@ class SessionViewModel @Inject constructor(
     fun consumeRecoveredAnswer() = requests.consumeRecovery()
     val answeredRuntimeRequestIds = requests.answeredIds
 
-    private val _isRpcSession = MutableStateFlow(false)
-    val isRpcSession: StateFlow<Boolean> = _isRpcSession.asStateFlow()
+    private val _sessionBackend = MutableStateFlow<Backend?>(null)
+    internal val sessionBackend = _sessionBackend.asStateFlow()
+    private val rpcSession: Boolean get() = _sessionBackend.value == Backend.BACKEND_RPC
 
     private val _previewOwner = MutableStateFlow<String?>(null)
     val previewOwner = _previewOwner.asStateFlow()
@@ -588,7 +590,7 @@ class SessionViewModel @Inject constructor(
             !sid.startsWith("_resume_")
         ) {
             repo.markRpcSession(bridgeId, sid)
-            _isRpcSession.value = true
+            _sessionBackend.value = Backend.BACKEND_RPC
         }
         _sessionConfig.value = incoming.resolveQuota(tool, _sessionConfig.value?.quota, latestToolQuota)
         if (incoming.isRunning && !_streamingDraft.value.active && !_compactingInFlight.value && !isCompactingTail()) {
@@ -624,7 +626,7 @@ class SessionViewModel @Inject constructor(
         livePty: Boolean,
         viewMode: SessionViewMode = _viewMode.value,
     ): List<Stream> = sessionStreams(
-        tool, _isRpcSession.value || repo.isRpcSession(bridgeId, sid), structuredHistory, livePty, viewMode,
+        tool, rpcSession || repo.isRpcSession(bridgeId, sid), structuredHistory, livePty, viewMode,
     )
 
     fun setLivePtyStreamEnabled(enabled: Boolean) {
@@ -715,7 +717,7 @@ class SessionViewModel @Inject constructor(
             _toast.value = tr(R.string.docklet_session_is_not_ready_cannot_switch)
             return
         }
-        if (!_isRpcSession.value) {
+        if (!rpcSession) {
             pendingTerminalSwitchJob?.cancel()
             pendingTerminalSwitchJob = null
             _pendingTerminalSwitch.value = false
@@ -723,9 +725,11 @@ class SessionViewModel @Inject constructor(
             return
         }
         if (_switchingMode.value != null || _nativeTerminal.value.switchingToTerminal) return
-        val shared = supportsLiveTerminal(tool)
+        val currentTool = tool
+        val currentConversation = _activeConvId.value.ifBlank { convId }
+        val mayShare = supportsLiveTerminal(currentTool)
         val owner = activeJob
-        if (!shared && currentHandoffBlocker() != null) {
+        if (!mayShare && currentHandoffBlocker() != null) {
             if (_pendingTerminalSwitch.value) {
                 cancelPendingTerminalSwitch()
                 return
@@ -735,9 +739,9 @@ class SessionViewModel @Inject constructor(
             pendingTerminalSwitchJob?.cancel()
             pendingTerminalSwitchJob = viewModelScope.launch {
                 val idleFlow = combine(
-                    _streamingDraft, _sessionConfig, pendingRuntimeRequests, _isRpcSession,
-                ) { draft, cfg, pending, rpc ->
-                    !rpc || handoffBlocker(draft, cfg, pending) == null
+                    _streamingDraft, _sessionConfig, pendingRuntimeRequests, _sessionBackend,
+                ) { draft, cfg, pending, backend ->
+                    backend != Backend.BACKEND_RPC || handoffBlocker(draft, cfg, pending) == null
                 }
                 while (true) {
                     idleFlow.first { it }
@@ -747,7 +751,7 @@ class SessionViewModel @Inject constructor(
                         _pendingTerminalSwitch.value = false
                         return@launch
                     }
-                    if (!_isRpcSession.value || currentHandoffBlocker() == null) break
+                    if (!rpcSession || currentHandoffBlocker() == null) break
                 }
                 _pendingTerminalSwitch.value = false
                 pendingTerminalSwitchJob = null
@@ -762,19 +766,19 @@ class SessionViewModel @Inject constructor(
             _switchingMode.value = "terminal"
             _nativeTerminal.update { it.copy(switchingToTerminal = true, error = null) }
             runCatchingNonCancel {
-                repo.switchToTerminal(currentBridgeId, currentSid, cols, rows)
+                repo.switchToTerminal(currentBridgeId, currentSid, currentTool, currentConversation, cols, rows)
             }.onSuccess { sess ->
                 if (owner !== activeJob || owner?.isActive != true || sid != currentSid || bridgeId != currentBridgeId) return@onSuccess
                 _switchingMode.value = null
                 _nativeTerminal.update { it.copy(switchingToTerminal = false) }
-                if (shared) {
-                    if (sess.matchesTerminalView(currentSid, tool, _activeConvId.value)) {
+                // 以工作站回执决定共享原窗口或切到新终端，不能从工具名推断操作系统。
+                if (sess?.backend == Backend.BACKEND_RPC) {
+                    if (mayShare && sess.matchesTerminalView(currentSid, tool, _activeConvId.value)) {
                         setViewMode(SessionViewMode.TERMINAL)
                     } else {
                         _toast.value = tr(R.string.docklet_failed_to_switch_to_terminal)
                     }
                 } else if (sess != null) {
-                    repo.unmarkRpcSession(currentBridgeId, sess.id)
                     _toast.value = tr(R.string.docklet_switched_to_terminal)
                     onReady(
                         sess.id,
@@ -929,7 +933,7 @@ class SessionViewModel @Inject constructor(
         browser.reset()
         _turnStartedMs.value = null
         _lastEventMs.value = 0L
-        _isRpcSession.value = repo.isRpcSession(bridgeId, sid)
+        _sessionBackend.value = repo.knownBackend(bridgeId, sid)
         _switchingMode.value = null
         pendingTerminalSwitchJob?.cancel()
         pendingTerminalSwitchJob = null
@@ -1053,11 +1057,7 @@ class SessionViewModel @Inject constructor(
                     val self = list.firstOrNull { it.sid == this@SessionViewModel.sid }
                     self?.title?.takeIf { it.isNotBlank() }?.let { _nativeTitle.value = it }
                     if (self != null && !sid.startsWith("_resume_")) {
-                        repo.knownIsRpcSession(bridgeId, sid)?.let { rpc ->
-                            if (_isRpcSession.value != rpc) {
-                                _isRpcSession.value = rpc
-                            }
-                        }
+                        repo.knownBackend(bridgeId, sid)?.let { _sessionBackend.value = it }
                     }
                     self?.cwd?.takeIf { it.isNotBlank() }?.let { cwd ->
                         if (sessionCwd != cwd) {
@@ -1121,7 +1121,7 @@ class SessionViewModel @Inject constructor(
                 resumeError = null
                 this@SessionViewModel.sid = sess.id
                 launch { publishWorkPhase(bridgeId, sess.id, tool) }
-                _isRpcSession.value = repo.isRpcSession(bridgeId, sess.id)
+                _sessionBackend.value = sess.backend
                 dev.ddgrcf.docklet.nav.ActiveSessionTracker.enter(bridgeId, sess.id)
                 repo.notifySessionOpened(bridgeId, sess.id)
                 coordinator.setContentDemand(
@@ -1168,7 +1168,7 @@ class SessionViewModel @Inject constructor(
 
             if (!pendingResume) {
                 dev.ddgrcf.docklet.nav.ActiveSessionTracker.enter(bridgeId, sid)
-                if (_isRpcSession.value) launch { refreshSessionConfig(false) }
+                if (rpcSession) launch { refreshSessionConfig(false) }
             }
             launch {
                 var hadConnectedOnce = false
@@ -1257,7 +1257,7 @@ class SessionViewModel @Inject constructor(
         launch {
             coordinator.terminalFailures.collect { demand ->
                 if (demand.bridgeId == bridgeId && demand.sid == this@SessionViewModel.sid &&
-                    _isRpcSession.value && _viewMode.value == SessionViewMode.TERMINAL
+                    rpcSession && _viewMode.value == SessionViewMode.TERMINAL
                 ) {
                     setViewMode(SessionViewMode.CHAT)
                     _toast.value = tr(R.string.docklet_failed_to_switch_to_terminal)
@@ -1344,7 +1344,7 @@ class SessionViewModel @Inject constructor(
                     se.pty_output != null -> {
                         if (_viewMode.value != SessionViewMode.TERMINAL) return@collect
                         val po = se.pty_output!!
-                        if (_isRpcSession.value && po.reset && po.data_.size == 0) {
+                        if (rpcSession && po.reset && po.data_.size == 0) {
                             setViewMode(SessionViewMode.CHAT)
                             return@collect
                         }
@@ -1660,7 +1660,7 @@ class SessionViewModel @Inject constructor(
 
     private fun delivery(submit: Boolean, queue: Boolean): String = when {
         queue -> "queue"
-        submit && _isRpcSession.value && _sessionConfig.value?.supportsSteer == true -> "steer"
+        submit && rpcSession && _sessionConfig.value?.supportsSteer == true -> "steer"
         else -> ""
     }
 
@@ -1978,7 +1978,7 @@ class SessionViewModel @Inject constructor(
             _toast.value = tr(R.string.docklet_context_already_compacted_no_need_to)
             return
         }
-        val isRpc = _isRpcSession.value
+        val isRpc = rpcSession
         _compactingInFlight.value = true
         compactSawRunning = false
         compactGuardUntilMs = System.currentTimeMillis() + 5_000L
@@ -2036,7 +2036,7 @@ class SessionViewModel @Inject constructor(
         }
         // Native RPC sessions report exact turn completion via StreamingDraft.active / config_updated.isRunning;
         // never prematurely dismiss live streaming when intermediate assistant text/tools commit.
-        if (_isRpcSession.value) {
+        if (rpcSession) {
             return
         }
         val tail = msgs.lastOrNull() ?: return
@@ -2088,13 +2088,13 @@ class SessionViewModel @Inject constructor(
             // A committed text segment can end before the agent finishes the turn.
             val cleared = StreamingMessageState(model = model.ifBlank { prev.model })
             val config = _sessionConfig.value
-            _streamingDraft.value = if (_isRpcSession.value && config?.isRunning == true &&
+            _streamingDraft.value = if (rpcSession && config?.isRunning == true &&
                 pendingRuntimeRequests.value.isEmpty() && !_compactingInFlight.value && !isCompactingTail()
             ) reconcileDraftWithRunningConfig(cleared, config) else cleared
             updateTurnClockAndContext()
             return
         }
-        if (!_isRpcSession.value) {
+        if (!rpcSession) {
             val trimmed = text.trim()
             val committedText = lastCommittedTurnAssistantText
             if (committedText != null && thinking.isBlank()) {
@@ -2238,7 +2238,7 @@ class SessionViewModel @Inject constructor(
         if (_switchingMode.value != null) {
             return
         }
-        if (_isRpcSession.value) {
+        if (rpcSession) {
             if (_viewMode.value == SessionViewMode.TERMINAL) {
                 setViewMode(SessionViewMode.CHAT)
             }
@@ -2257,7 +2257,7 @@ class SessionViewModel @Inject constructor(
         }
         val currentBridgeId = bridgeId
         val owner = activeJob
-        val handoff = terminalReturn(tool, sid, _activeConvId.value.ifBlank { convId })
+        val handoff = terminalReturn(tool, sid, _activeConvId.value.ifBlank { convId }, _sessionBackend.value)
         val cwd = sessionCwd.ifBlank { _workspaceContext.value?.cwd.orEmpty() }
         if (currentBridgeId.isBlank() || handoff == null || cwd.isBlank()) {
             _toast.value = tr(R.string.docklet_getting_session_information_try_again_shortly)
@@ -2281,7 +2281,6 @@ class SessionViewModel @Inject constructor(
                     if (!current()) return@onSuccess
                     _switchingMode.value = null
                     if (sess != null) {
-                        repo.markRpcSession(currentBridgeId, sess.id)
                         _toast.value = tr(R.string.docklet_switched_to_streaming)
                         onReady(
                             sess.id,
@@ -2405,7 +2404,7 @@ class SessionViewModel @Inject constructor(
         val target = sid
         val current = _sessionConfig.value ?: return
         if (bid.isBlank() || target.isBlank() || current.sessionId != target ||
-            !_isRpcSession.value || _sessionClosed.value || previewingHistory ||
+            !rpcSession || _sessionClosed.value || previewingHistory ||
             _switchingMode.value != null || _changingAccess.value ||
             mode == current.runtimeMode || mode !in current.accessModes(tool)
         ) return
@@ -2446,7 +2445,7 @@ class SessionViewModel @Inject constructor(
         val session = sid
         val bid = bridgeId
         val cid = _activeConvId.value
-        if (maintenanceJob?.isActive == true || !_isRpcSession.value || cid.isBlank() || cid.startsWith("_pending_")) return
+        if (maintenanceJob?.isActive == true || !rpcSession || cid.isBlank() || cid.startsWith("_pending_")) return
         maintenanceJob = viewModelScope.launch {
             _maintenance.value = _maintenance.value.copy(checking = true, error = "")
             val result = runCatchingNonCancel {
@@ -2461,7 +2460,7 @@ class SessionViewModel @Inject constructor(
     }
 
     fun restartAgent(target: String) {
-        if (_switchingMode.value != null || _changingAccess.value || !_isRpcSession.value) return
+        if (_switchingMode.value != null || _changingAccess.value || !rpcSession) return
         val session = sid
         val bid = bridgeId
         val cid = _activeConvId.value
@@ -2640,7 +2639,7 @@ class SessionViewModel @Inject constructor(
     suspend fun refreshCurrentQuota() {
         val bid = bridgeId
         val current = sid
-        if (bid.isBlank() || current.isBlank() || current.startsWith("_resume_") || !_isRpcSession.value ||
+        if (bid.isBlank() || current.isBlank() || current.startsWith("_resume_") || !rpcSession ||
             _sessionConfigRefreshing.value || selectionJob?.isActive == true) return
         runCatchingNonCancel { readCurrentConfig(bid, current) }
             .onSuccess { cfg ->
@@ -2854,7 +2853,7 @@ class SessionViewModel @Inject constructor(
                 source = src,
             )
         }
-        if (_isRpcSession.value) {
+        if (rpcSession) {
             _slashCommands.value = mapped
             return
         }

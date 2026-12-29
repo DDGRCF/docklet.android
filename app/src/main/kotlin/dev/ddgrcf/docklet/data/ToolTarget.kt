@@ -20,7 +20,7 @@ enum class ToolActivityKind {
 
 internal fun toolActionName(raw: String, obj: JsonObject?): String {
     val path = (obj?.get("filePath") as? JsonPrimitive)?.contentOrNull
-    if (path != null && (raw == path || raw == path.substringAfterLast('/'))) {
+    if (path != null && (raw == path || raw == path.hostLeaf())) {
         return when {
             "oldString" in obj || "newString" in obj -> "edit"
             "content" in obj -> "write"
@@ -110,7 +110,7 @@ internal fun extractToolTarget(kind: ToolActivityKind, normName: String, obj: Js
                 ?: (obj?.get("paths") as? JsonArray)?.firstOrNull()?.let { (it as? JsonPrimitive)?.contentOrNull }
             val start = extractIntArg(obj, "StartLine", "start_line", "offset")
             val end = extractIntArg(obj, "EndLine", "end_line")
-            val base = p?.substringAfterLast('/')
+            val base = p?.hostLeaf()
             when {
                 base != null && start != null && end != null -> "$base · L$start-$end"
                 base != null && start != null -> "$base · L$start"
@@ -121,7 +121,7 @@ internal fun extractToolTarget(kind: ToolActivityKind, normName: String, obj: Js
         ToolActivityKind.EDIT -> {
             val p = extractStringArg(obj, "path", "Path", "file_path", "filePath", "TargetFile", "file")
                 ?: (obj?.get("edits") as? JsonArray)?.mapNotNull { el ->
-                    extractStringArg(el as? JsonObject, "path")?.substringAfterLast('/')
+                    extractStringArg(el as? JsonObject, "path")?.hostLeaf()
                 }?.distinct()?.take(2)?.joinToString(", ")
                 ?: (extractStringArg(obj, "patch", "diff") ?: rawInput)
                     .lineSequence()
@@ -134,14 +134,14 @@ internal fun extractToolTarget(kind: ToolActivityKind, normName: String, obj: Js
                             else -> null
                         }
                     }
-            p?.substringAfterLast('/')
+            p?.hostLeaf()
         }
         ToolActivityKind.SEARCH -> {
             extractStringArg(obj, "pattern", "query", "Query", "Pattern", "glob", "toolSummary")
                 ?: (obj?.get("queries") as? JsonArray)?.firstOrNull()?.let { el ->
                     extractStringArg(el as? JsonObject, "pattern")
                 }
-                ?: extractStringArg(obj, "path", "SearchPath", "DirectoryPath")?.substringAfterLast('/')
+                ?: extractStringArg(obj, "path", "SearchPath", "DirectoryPath")?.hostLeaf()
         }
         ToolActivityKind.WEB -> extractStringArg(obj, "query", "url", "Url")
         ToolActivityKind.AGENT -> when (normName) {

@@ -1,5 +1,6 @@
 package dev.ddgrcf.docklet.ui
 
+import dev.ddgrcf.docklet.data.hostLeaf
 import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.i18n.quantity
 import dev.ddgrcf.docklet.i18n.tr
@@ -1621,7 +1622,7 @@ internal fun rankSingleChatMentions(
     val hits = ArrayList<Scored>(liveAgents.size + files.size)
     for (agent in liveAgents) {
         val label = displayNameOf(agent)
-        val secondary = listOfNotNull(agent.tool, agent.title, agent.cwd.substringAfterLast('/')).joinToString(" ")
+        val secondary = listOfNotNull(agent.tool, agent.title, agent.cwd.hostLeaf()).joinToString(" ")
         val score = fuzzyMatchScore(label, secondary, needle)
         if (score >= 0) {
             hits.add(Scored(score, 0, label.length, label.lowercase(Locale.ROOT), ComposerMentionCandidate.Agent(agent, label)))
@@ -1727,7 +1728,7 @@ private fun UnifiedMentionAutocompleteSheet(
             itemsIndexed(candidates, key = { _, item -> item.stableKey }) { idx, item ->
                 when (item) {
                     is ComposerMentionCandidate.Agent -> {
-                        val leaf = item.session.cwd.substringAfterLast('/').takeIf { it.isNotBlank() }
+                        val leaf = item.session.cwd.hostLeaf().takeIf { it.isNotBlank() }
                         val meta = listOfNotNull(
                             item.session.tool.replaceFirstChar { it.uppercase() },
                             leaf,

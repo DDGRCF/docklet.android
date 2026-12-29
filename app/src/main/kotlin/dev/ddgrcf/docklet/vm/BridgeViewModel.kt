@@ -1,5 +1,6 @@
 package dev.ddgrcf.docklet.vm
 
+import dev.ddgrcf.docklet.data.hostLeaf
 import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.i18n.tr
 import androidx.lifecycle.ViewModel
@@ -317,7 +318,7 @@ class BridgeViewModel @Inject constructor(
                     rows = rows,
                 )
                 if (sess != null) {
-                    onStarted(sess.id, sess.title.ifBlank { tr(R.string.docklet_terminal_2, cwd.trimEnd('/').substringAfterLast('/')) })
+                    onStarted(sess.id, sess.title.ifBlank { tr(R.string.docklet_terminal_2, cwd.hostLeaf()) })
                 }
             }.onFailure { e ->
                 _error.value = formatUserFacingError(e, tr(R.string.docklet_failed_to_start_native_terminal))

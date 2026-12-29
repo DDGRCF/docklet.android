@@ -42,9 +42,25 @@ class LinkClassifyTest {
     }
 
     @Test
-    fun `classifies windows paths as unresolvable`() {
+    fun `does not reinterpret drive and network paths on Unix`() {
         assertEquals(LinkKind.UnresolvableLocal, classifyLink("C:\\Users\\r\\a.png", cwd))
         assertEquals(LinkKind.UnresolvableLocal, classifyLink("\\\\server\\share\\a.png", cwd))
+    }
+
+    @Test
+    fun `Windows drive and file URI resolve to the same workspace path`() {
+        val root = """C:\Users\张三\repo"""
+        val target = LinkKind.WorkspaceFile("docs/a b.png")
+        assertEquals(target, classifyLink("""c:\Users\张三\repo\docs\a b.png""", root))
+        assertEquals(target, classifyLink("file:///C:/Users/张三/repo/docs/a%20b.png", root))
+        assertEquals(target, classifyLink("""docs\a b.png""", root))
+        assertEquals(LinkKind.AbsoluteFile("D:/tmp/a.png"), classifyLink("D:/tmp/a.png", root))
+        assertEquals(LinkKind.AbsoluteFile("C:/Users/张三/repo2/a"), classifyLink("C:/Users/张三/repo2/a", root))
+        assertEquals("C:/Users/张三/repo/a", normalizeMediaKey("""c:\Users\张三\repo\a"""))
+        assertEquals("a", pathBasename("""c:\Users\张三\repo\a"""))
+        for (bad in listOf("""\\server\share\a""", "file://server/share/a", "C:relative", "file:///C:/repo/%2E%2E/x", "C:/repo/file:stream")) {
+            assertEquals(bad, LinkKind.UnresolvableLocal, classifyLink(bad, root))
+        }
     }
 
     @Test

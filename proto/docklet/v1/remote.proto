@@ -260,6 +260,7 @@ enum Backend {
   BACKEND_TMUX = 1;
   BACKEND_ZELLIJ = 2;
   BACKEND_RPC = 3;
+  BACKEND_CONPTY = 4;
 }
 
 // Provider-native conversation identity. Provider-private metadata

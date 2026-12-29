@@ -1,5 +1,7 @@
 package dev.ddgrcf.docklet.ui
 
+import dev.ddgrcf.docklet.data.hostPath
+import dev.ddgrcf.docklet.data.isHostAbsolute
 import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.i18n.quantity
 import dev.ddgrcf.docklet.i18n.tr
@@ -1049,8 +1051,8 @@ internal fun placeAssistantAttachments(parts: List<UiPart>): List<UiPart> {
             val card = media.singleOrNull {
                 when {
                     it.path.isBlank() -> it.name == pathBasename(path)
-                    path.startsWith('/') -> it.path == path
-                    else -> it.path == suffix || it.path.endsWith("/$suffix")
+                    path.isHostAbsolute() -> it.path.hostPath() == path
+                    else -> it.path.hostPath().let { actual -> actual == suffix || actual.endsWith("/$suffix") }
                 }
             } ?: return@visitAttachmentMarkers
             val first = placed.add(card)

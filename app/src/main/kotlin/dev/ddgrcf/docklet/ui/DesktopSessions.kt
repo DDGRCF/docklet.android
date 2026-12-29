@@ -1,5 +1,6 @@
 package dev.ddgrcf.docklet.ui
 
+import dev.ddgrcf.docklet.data.hostLeaf
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -102,7 +103,7 @@ private fun DesktopCandidate.label() = tr(when (mode) {
     else -> R.string.desktop_view
 })
 
-private fun HistoryEntry.caption() = title.ifBlank { cwd.substringAfterLast('/').ifBlank { tool } }
+private fun HistoryEntry.caption() = title.ifBlank { cwd.hostLeaf().ifBlank { tool } }
 
 internal fun List<DesktopCandidate>.matchingDesktop(query: String) = filter { item ->
     val entry = item.entry ?: return@filter false

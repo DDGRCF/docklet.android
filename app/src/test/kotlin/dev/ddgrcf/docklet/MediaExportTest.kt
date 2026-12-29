@@ -46,6 +46,14 @@ class MediaExportTest {
     }
 
     @Test
+    fun windowsDownloadBindsDriveAndWorkspaceAcrossTerminalSwitch() {
+        val req = DownloadRequest("bridge", "s", "report.pdf", path = "out/report.pdf", cwd = """C:\repo""")
+        val resumed = req.copy(session = "new", remoteSid = "new")
+        assertTrue(req.matchesLink(resumed.copy(path = """c:\repo\out\report.pdf""", cwd = "")))
+        assertFalse(req.matchesLink(resumed.copy(cwd = "D:/repo")))
+    }
+
+    @Test
     fun linkMatchesRestoredConversationButNeverAnotherWorkspaceFile() {
         val req = DownloadRequest("bridge", "s", "report.pdf", path = "out/report.pdf", cwd = "/repo/")
         val resumed = req.copy(session = "new", remoteSid = "new")

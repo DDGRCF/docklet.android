@@ -1,5 +1,6 @@
 package dev.ddgrcf.docklet.ui
 
+import dev.ddgrcf.docklet.data.hostLeaf
 import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.i18n.tr
 import androidx.compose.ui.input.pointer.pointerInput
@@ -1304,7 +1305,7 @@ internal fun HandoverBottomSheet(
                                         )
                                         Text(
                                             text = listOfNotNull(
-                                                sess.cwd.takeIf { it.isNotBlank() }?.substringAfterLast('/'),
+                                                sess.cwd.takeIf { it.isNotBlank() }?.hostLeaf(),
                                                 sess.sid.take(6),
                                             ).joinToString(" · "),
                                             style = MaterialTheme.typography.labelSmall

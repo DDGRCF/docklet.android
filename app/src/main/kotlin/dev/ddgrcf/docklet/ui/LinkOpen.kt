@@ -1,5 +1,9 @@
 package dev.ddgrcf.docklet.ui
 
+import dev.ddgrcf.docklet.data.hostLeaf
+import dev.ddgrcf.docklet.data.hostPath
+import dev.ddgrcf.docklet.data.hasDriveRoot
+import dev.ddgrcf.docklet.data.isHostAbsolute
 import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.i18n.tr
 import android.content.ActivityNotFoundException
@@ -44,10 +48,18 @@ internal fun isExternalLinkScheme(scheme: String?): Boolean = scheme in EXTERNAL
  * `build log.txt` resolves; a raw (unparseable) URL is used as-is.
  */
 internal fun fileLinkPath(rawUrl: String): String {
-    val fromUri = runCatching { URI(rawUrl.trim()).path }.getOrNull()
-    if (!fromUri.isNullOrBlank()) return fromUri
-    val rest = rawUrl.trim().removePrefix("file://")
-    return if (rest.startsWith("/")) rest else "/$rest"
+    val raw = rawUrl.trim()
+    val windows = raw.hasDriveRoot()
+    // java.net.URI 会把 C: 当成 scheme。先补本地 file 前缀再解码，并保留盘符。
+    val uriText = if (windows) "file:///" + raw.hostPath() else raw
+    val uri = runCatching { URI(uriText) }.getOrNull()
+    if (uri?.scheme.equals("file", ignoreCase = true) && !uri?.rawAuthority.isNullOrBlank() &&
+        !uri?.rawAuthority.equals("localhost", ignoreCase = true)
+    ) return ""
+    val path = uri?.path?.takeIf { it.isNotBlank() } ?: uriText.removePrefix("file://")
+    val drive = path.removePrefix("/")
+    if (drive.hasDriveRoot()) return drive.hostPath()
+    return if (path.startsWith('/')) path else "/$path"
 }
 
 /**
@@ -84,12 +96,16 @@ internal fun classifyLink(rawUrl: String, workspaceCwd: String): LinkKind {
         "http", "https", "mailto", "tel" -> LinkKind.Web
         "file" -> classifyPath(fileLinkPath(url), workspaceCwd)
         null -> {
-            val decoded = runCatching { URI(url).path }.getOrNull() ?: url
+            val rawPath = runCatching { URI(url).path }.getOrNull() ?: url
+            val windows = workspaceCwd.hostPath().hasDriveRoot()
+            val decoded = if (windows && !url.hasDriveRoot()) rawPath.replace('\\', '/') else rawPath
             when {
                 url.startsWith("//") && !url.startsWith("///") -> LinkKind.Web
+                decoded.startsWith("//") || decoded.any { it.isISOControl() } -> LinkKind.UnresolvableLocal
                 url.startsWith("www.", ignoreCase = true) -> LinkKind.Web
-                decoded.startsWith("/") -> classifyPath(decoded, workspaceCwd)
-                '\\' in decoded || ':' in decoded.substringBefore('/') ||
+                url.hasDriveRoot() -> classifyPath(fileLinkPath(url), workspaceCwd)
+                decoded.isHostAbsolute() -> classifyPath(decoded, workspaceCwd)
+                '\\' in decoded || ':' in decoded.substringBefore('/') || windows && ':' in decoded ||
                     decoded.split('/').any { it == ".." } -> LinkKind.UnresolvableLocal
                 decoded.isBlank() || decoded == "." -> LinkKind.Other
                 else -> LinkKind.WorkspaceFile(decoded.removePrefix("./"))
@@ -100,12 +116,16 @@ internal fun classifyLink(rawUrl: String, workspaceCwd: String): LinkKind {
 }
 
 private fun classifyPath(path: String, workspaceCwd: String): LinkKind {
-    val root = workspaceCwd.trim().trimEnd('/')
+    val root = workspaceCwd.trim().hostPath().trimEnd('/')
+    val target = path.hostPath()
+    if (!target.isHostAbsolute() || target.any { it.isISOControl() } ||
+        target.split('/').any { it == ".." } ||
+        target.hasDriveRoot() && (':' in target.drop(2) || root.isNotBlank() && !workspaceCwd.hostPath().hasDriveRoot())
+    ) return LinkKind.UnresolvableLocal
     return when {
-        path.isBlank() -> LinkKind.UnresolvableLocal
-        root.isNotEmpty() && path == root -> LinkKind.WorkspaceFile("")
-        root.isNotEmpty() && path.startsWith("$root/") -> LinkKind.WorkspaceFile(path.removePrefix("$root/"))
-        else -> LinkKind.AbsoluteFile(path)
+        root.isNotEmpty() && target == root -> LinkKind.WorkspaceFile("")
+        root.isNotEmpty() && target.startsWith("$root/") -> LinkKind.WorkspaceFile(target.removePrefix("$root/"))
+        else -> LinkKind.AbsoluteFile(target)
     }
 }
 
@@ -114,7 +134,7 @@ internal fun normalizeMediaKey(raw: String): String =
     fileLinkPath(raw).replace('\\', '/').trim().trimEnd('/')
 
 internal fun pathBasename(path: String): String =
-    path.replace('\\', '/').trimEnd('/').substringAfterLast('/')
+    path.hostLeaf()
 
 /**
  * basename -> mediaId for the turn's media parts whose name is unique within the turn.

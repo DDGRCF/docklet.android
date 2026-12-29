@@ -1,5 +1,6 @@
 package dev.ddgrcf.docklet.ui
 
+import dev.ddgrcf.docklet.data.isHostAbsolute
 import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.i18n.tr
 import org.intellij.markdown.MarkdownElementTypes
@@ -383,7 +384,7 @@ private fun collectInlineNode(node: ASTNode, text: CharSequence, style: MdStyle,
             val destination = link.imageDestination(text)
             val alt = link.children.firstOrNull { it.type == MarkdownElementTypes.LINK_TEXT }
                 ?.getTextInNode(text)?.toString()?.removeSurrounding("[", "]")?.trim().orEmpty()
-            val local = destination?.takeIf { it.startsWith("file://") || it.startsWith("/") }
+            val local = destination?.takeIf { it.startsWith("file://") || it.isHostAbsolute() }
             if (local != null) {
                 val url = if (local.startsWith("/")) "file://$local" else local
                 out += MdSpan(alt.ifBlank { pathBasename(normalizeMediaKey(url)) }, linkUrl = url)

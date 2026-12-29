@@ -2,6 +2,7 @@ package dev.ddgrcf.docklet.ui
 
 import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.data.terminalReturn
+import dev.ddgrcf.docklet.proto.v1.Backend
 import dev.ddgrcf.docklet.data.WebPreviewTarget
 import dev.ddgrcf.docklet.i18n.tr
 import androidx.compose.material3.SnackbarDuration
@@ -287,7 +288,8 @@ fun SessionScreen(
     val pendingRuntimeRequests by vm.pendingRuntimeRequests.collectAsStateWithLifecycle()
     val recoveredAnswer by vm.recoveredAnswer.collectAsStateWithLifecycle()
     val answeredRuntimeRequestIds by vm.answeredRuntimeRequestIds.collectAsStateWithLifecycle()
-    val isRpcSession by vm.isRpcSession.collectAsStateWithLifecycle()
+    val sessionBackend by vm.sessionBackend.collectAsStateWithLifecycle()
+    val isRpcSession = sessionBackend == Backend.BACKEND_RPC
     val historyRecord = if (historyOnly && convId.isNotBlank()) {
         remember(vm, bridgeId, tool, convId) { vm.historyEntry(bridgeId, tool, convId) }
             .collectAsStateWithLifecycle(initialValue = null).value
@@ -529,7 +531,7 @@ fun SessionScreen(
             onLoadMoreFile = vm::loadMoreFile,
             onCloseFileViewer = vm::closeFileViewer,
             onTakeOverAsRpc = if (!historyOnly && !sessionClosed && !isRpcSession &&
-                terminalReturn(tool, sid, activeConvId.ifBlank { convId }) != null
+                terminalReturn(tool, sid, activeConvId.ifBlank { convId }, sessionBackend) != null
             ) {
                 { vm.takeOverAsRpc(onOpenSession) }
             } else {
