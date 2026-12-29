@@ -2,6 +2,7 @@ package dev.ddgrcf.docklet
 
 import dev.ddgrcf.docklet.data.SessionSubscriptionCoordinator.Applied
 import dev.ddgrcf.docklet.data.isTerminalViewChange
+import dev.ddgrcf.docklet.data.terminalReturn
 import dev.ddgrcf.docklet.proto.v1.Backend
 import dev.ddgrcf.docklet.proto.v1.Conversation
 import dev.ddgrcf.docklet.proto.v1.Session
@@ -33,6 +34,35 @@ class TerminalViewTest {
             assertEquals(tool, terminal, sessionStreams(tool, false, true, false, TERMINAL))
         }
         assertEquals(listOf(Stream.STREAM_PTY), sessionStreams("shell", false, false, false, TERMINAL))
+    }
+
+    @Test fun managedTerminalsRequireAnExplicitReturnToTheSameConversation() {
+        for (tool in listOf("antigravity", "opencode", "claude", "omp", "devin", "grok")) {
+            val handoff = requireNotNull(terminalReturn(tool, "term", "thread"))
+            assertEquals("terminal_return_v1", handoff.capability)
+            assertEquals("term", handoff.sid)
+            assertEquals("thread", handoff.conversation)
+            val rpc = Session(id = "new", tool = tool, live = true, backend = Backend.BACKEND_RPC,
+                conversation = Conversation(id = "thread"))
+            assertTrue(handoff.accepts(rpc))
+            assertFalse(handoff.accepts(rpc.copy(id = "term")))
+            assertFalse(handoff.accepts(rpc.copy(tool = "pi")))
+            assertFalse(handoff.accepts(rpc.copy(live = false)))
+            assertFalse(handoff.accepts(rpc.copy(backend = Backend.BACKEND_TMUX)))
+            assertFalse(handoff.accepts(rpc.copy(conversation = null)))
+            assertFalse(handoff.accepts(rpc.copy(conversation = Conversation(id = "other"))))
+            assertNull(terminalReturn(tool, "desktop:term", "thread"))
+            assertNull(terminalReturn(tool, "term", "_pending_term"))
+            assertNull(terminalReturn(tool, "term", ""))
+        }
+        assertEquals("antigravity", terminalReturn("agy", "term", "id")?.tool)
+        assertNull(terminalReturn("codex", "term", "id"))
+        assertNull(terminalReturn("shell", "term", "id"))
+        val pi = requireNotNull(terminalReturn("pi", "term", "old"))
+        assertEquals("", pi.conversation)
+        assertEquals("pi_terminal_return_v1", pi.capability)
+        assertTrue(pi.accepts(Session(id = "new", tool = "pi", live = true, backend = Backend.BACKEND_RPC,
+            conversation = Conversation(id = "current"))))
     }
 
     @Test fun onlySameForegroundConversationKeepsTheEventCursor() {

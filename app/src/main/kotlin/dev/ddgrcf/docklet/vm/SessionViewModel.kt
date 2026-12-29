@@ -2,6 +2,7 @@ package dev.ddgrcf.docklet.vm
 
 import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.data.withMetadataFrom
+import dev.ddgrcf.docklet.data.terminalReturn
 import dev.ddgrcf.docklet.proto.v1.SessionConfig
 import dev.ddgrcf.docklet.i18n.quantity
 import dev.ddgrcf.docklet.i18n.tr
@@ -2282,33 +2283,34 @@ class SessionViewModel @Inject constructor(
             return
         }
         // Pi 由 Bridge 核对真实进程和忙闲。PTY 重绘不代表正在运行。
-        val fromPiTerminal = tool == "pi"
-        if (!fromPiTerminal && isTurnInFlight()) {
+        if (tool != "pi" && isTurnInFlight()) {
             _toast.value = tr(R.string.docklet_session_is_running_wait_for_this)
             return
         }
         val currentBridgeId = bridgeId
-        val sourceSid = sid
-        val currentConvId = if (fromPiTerminal) "" else convId
+        val owner = activeJob
+        val handoff = terminalReturn(tool, sid, _activeConvId.value.ifBlank { convId })
         val cwd = sessionCwd.ifBlank { _workspaceContext.value?.cwd.orEmpty() }
-        if (currentBridgeId.isBlank() || sourceSid.isBlank() || (!fromPiTerminal && currentConvId.isBlank()) || cwd.isBlank()) {
+        if (currentBridgeId.isBlank() || handoff == null || cwd.isBlank()) {
             _toast.value = tr(R.string.docklet_getting_session_information_try_again_shortly)
             return
         }
+        fun current() = owner === activeJob && owner?.isActive == true && bridgeId == currentBridgeId && sid == handoff.sid
+        _switchingMode.value = "rpc"
         viewModelScope.launch {
-            _switchingMode.value = "rpc"
             runCatchingNonCancel {
                 repo.startSession(
                     bridgeId = currentBridgeId,
-                    tool = tool,
+                    tool = handoff.tool,
                     cwd = cwd,
-                    resumeConvId = currentConvId,
+                    resumeConvId = handoff.conversation,
                     attachExisting = false,
-                    sourceTerminalId = if (fromPiTerminal) sourceSid else "",
+                    sourceTerminalId = handoff.sid,
                     preferMux = false,
                 )
             }
                 .onSuccess { sess ->
+                    if (!current()) return@onSuccess
                     _switchingMode.value = null
                     if (sess != null) {
                         repo.markRpcSession(currentBridgeId, sess.id)
@@ -2317,7 +2319,7 @@ class SessionViewModel @Inject constructor(
                             sess.id,
                             sess.tool,
                             sess.title.ifBlank { "${sess.tool} · rpc" },
-                            sess.conversation?.id ?: currentConvId,
+                            sess.conversation?.id ?: handoff.conversation,
                             true,
                         )
                     } else {
@@ -2325,6 +2327,7 @@ class SessionViewModel @Inject constructor(
                     }
                 }
                 .onFailure { err ->
+                    if (!current()) return@onFailure
                     _switchingMode.value = null
                     _toast.value = formatUserFacingError(err, tr(R.string.docklet_failed_to_switch_to_streaming))
                 }

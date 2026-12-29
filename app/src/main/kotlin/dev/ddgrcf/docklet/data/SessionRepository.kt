@@ -807,13 +807,16 @@ class SessionRepository @Inject constructor(
         forkFrom: String = "",
     ): Session? {
         require(forkFrom.isEmpty() || (tool == "codex" && !attachExisting && !preferMux && resumeConvId.isEmpty() && sourceTerminalId.isEmpty()))
-        if (sourceTerminalId.isNotEmpty()) {
-            require(tool == "pi" && !attachExisting && !preferMux && resumeConvId.isEmpty())
-            if (bridgeCapsCache[bridgeId] == null) hello(bridgeId)
-            check(bridgeCapsCache[bridgeId]?.contains("pi_terminal_return_v1") == true) {
+        val handoff = if (sourceTerminalId.isNotEmpty()) {
+            require(!attachExisting && !preferMux)
+            val target = requireNotNull(terminalReturn(tool, sourceTerminalId, resumeConvId))
+            require(target.conversation == resumeConvId && target.tool == tool)
+            if (bridgeCapsCache[bridgeId]?.contains(target.capability) != true) hello(bridgeId)
+            check(bridgeCapsCache[bridgeId]?.contains(target.capability) == true) {
                 tr(R.string.docklet_update_rust_bridge_first_your_current)
             }
-        }
+            target
+        } else null
         val resp = socketManager.request(bridgeId, timeoutMs = if (resumeConvId.isBlank()) 60_000L else 120_000L) { id ->
             Frame(
                 id = id,
@@ -832,6 +835,7 @@ class SessionRepository @Inject constructor(
             )
         }
         val sess = resp.session_started?.session?.let { started ->
+            check(handoff == null || handoff.accepts(started)) { tr(R.string.docklet_the_returned_session_does_not_match) }
             if (resumeConvId.isNotBlank()) started.bindRestoredConversation(tool, resumeConvId) else started
         }
         if (sess != null) {

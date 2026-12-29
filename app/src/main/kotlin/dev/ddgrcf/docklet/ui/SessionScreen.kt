@@ -1,6 +1,7 @@
 package dev.ddgrcf.docklet.ui
 
 import dev.ddgrcf.docklet.R
+import dev.ddgrcf.docklet.data.terminalReturn
 import dev.ddgrcf.docklet.i18n.tr
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarResult
@@ -532,8 +533,8 @@ fun SessionScreen(
             downloadNotices = sessionDownloads.events,
             onLoadMoreFile = vm::loadMoreFile,
             onCloseFileViewer = vm::closeFileViewer,
-            onTakeOverAsRpc = if (!historyOnly && !isRpcSession &&
-                !tool.equals("shell", ignoreCase = true) && (tool == "pi" || activeConvId.isNotBlank() || convId.isNotBlank())
+            onTakeOverAsRpc = if (!historyOnly && !sessionClosed && !isRpcSession &&
+                terminalReturn(tool, sid, activeConvId.ifBlank { convId }) != null
             ) {
                 { vm.takeOverAsRpc(onOpenSession) }
             } else {
@@ -1176,7 +1177,7 @@ fun SessionContent(
                 modelPickerLabel = tr(R.string.docklet_change_model),
                 onOpenHandover = { showHandoverSheet = true },
                 onTakeOverAsRpc = if (viewMode == SessionViewMode.TERMINAL && !isShellOnly) {
-                    onTakeOverAsRpc ?: { onSetViewMode(SessionViewMode.CHAT) }
+                    if (isRpcSession) ({ onSetViewMode(SessionViewMode.CHAT) }) else onTakeOverAsRpc
                 } else {
                     null
                 },

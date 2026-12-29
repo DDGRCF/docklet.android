@@ -4,6 +4,7 @@ import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.i18n.tr
 import dev.ddgrcf.docklet.core.protocol.RpcRemoteException
 import dev.ddgrcf.docklet.proto.v1.ErrorCode
+import dev.ddgrcf.docklet.proto.v1.Backend
 import dev.ddgrcf.docklet.proto.v1.Conversation
 import dev.ddgrcf.docklet.proto.v1.Session
 import kotlinx.coroutines.sync.Mutex
@@ -48,4 +49,27 @@ internal fun Session.bindRestoredConversation(expectedTool: String, requested: S
     ) { tr(R.string.docklet_the_returned_session_does_not_match) }
     if (reported == requested) return this
     return copy(conversation = Conversation(id = requested, provider = tool, resumable = true))
+}
+
+/** 只交接由 Bridge 从聊天启动的终端。Pi 的真实对话号由终端扩展报告。 */
+internal data class TerminalReturn(val tool: String, val sid: String, val conversation: String) {
+    val capability get() = if (tool == "pi") "pi_terminal_return_v1" else "terminal_return_v1"
+
+    fun accepts(session: Session): Boolean {
+        val actual = session.conversation?.id.orEmpty()
+        return session.live && session.backend == Backend.BACKEND_RPC && session.tool == tool &&
+            session.id.isNotBlank() && session.id != sid && actual.isNotBlank() &&
+            (tool == "pi" || actual == conversation)
+    }
+}
+
+internal fun terminalReturn(tool: String, sid: String, conversation: String): TerminalReturn? {
+    if (sid.isBlank() || sid.startsWith("desktop:") || sid.startsWith("_resume_")) return null
+    if (tool == "pi") return TerminalReturn(tool, sid, "")
+    if (conversation.isBlank() || conversation.startsWith("_pending_")) return null
+    return when (tool) {
+        "agy" -> TerminalReturn("antigravity", sid, conversation)
+        "antigravity", "opencode", "devin", "grok", "claude", "omp" -> TerminalReturn(tool, sid, conversation)
+        else -> null
+    }
 }
