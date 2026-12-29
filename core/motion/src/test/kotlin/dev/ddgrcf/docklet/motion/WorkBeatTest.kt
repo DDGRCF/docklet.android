@@ -34,13 +34,43 @@ class WorkBeatTest {
         }
     }
 
+    @Test fun onlyDollsHaveKeyboardTargetsAndMarksInEveryView() {
+        for (actor in PixelStack.characters) {
+            val doll = actor.body.slot in 0..8
+            for (reduced in listOf(false, true)) {
+                for (action in listOf("working", "summarizing")) {
+                    val track = MotionTrack(3)
+                    for (t in 0L..3200L step 80L) {
+                        val frame = track.sample(actor, action, t, reduced = reduced)
+                        assertEquals(doll, frame.laptop, actor.id)
+                        assertEquals(if (doll) 1f else 0f, frame.keyboard, actor.id)
+                        assertEquals(doll && action == "working", frame.badge == "keys", actor.id)
+                        if (actor.body.slot in 36..44) {
+                            assertEquals(0f, frame.pawL, actor.id)
+                            assertEquals(0f, frame.pawR, actor.id)
+                        }
+                    }
+                }
+            }
+            val pose = PixelStack.pose("working", 500, character = actor)
+            val grip = PixelStack.sessionProjection(actor, pose, StackInteraction(clingPaws = 1))
+            assertFalse(grip.laptop)
+            assertEquals(0f, grip.keyboard)
+            assertNull(grip.badge)
+        }
+        val anonymous = PixelStack.pose("working", 500)
+        assertFalse(anonymous.laptop)
+        assertEquals(0f, anonymous.pawL + anonymous.pawR)
+        assertNull(anonymous.badge)
+    }
+
     @Test fun burstsReleaseTheirKeysAndReadingReturnsToTheNextLine() {
         fun beat(action: String, t: Float) =
             WorkBeat.sample(action, t, 0f, 1f, StackInteraction())!!
         val sequence = (0..56).map { beat("working", it * 0.05f) }
-        assertTrue(sequence.count { it.stroke > 0.7f } >= 5)
-        assertTrue(sequence.count { it.stroke < -0.7f } >= 5)
-        assertTrue(sequence.takeLast(9).all { it.stroke == 0f && it.elevation > -0.20f })
+        assertTrue(sequence.count { it.keyStroke() > 0.7f } >= 5)
+        assertTrue(sequence.count { it.keyStroke() < -0.7f } >= 5)
+        assertTrue(sequence.takeLast(9).all { it.keyStroke() == 0f && it.elevation > -0.20f })
         assertTrue(beat("read", 0f).scan < -0.8f)
         assertTrue(beat("read", 1.15f).scan > 0.8f)
         assertTrue(beat("read", 1.46f).scan < -0.8f)

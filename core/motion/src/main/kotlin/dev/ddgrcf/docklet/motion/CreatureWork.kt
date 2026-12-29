@@ -9,8 +9,8 @@ internal fun CompanionBody.creatureWork(p: StackPose, beat: WorkBeat): StackPose
     val search = beat.action == "search" || beat.action == "dispatch"
     val thinking = beat.action == "thinking"
     val look = p.taskScan
-    val beatSide = if (beat.action == "working") beat.stroke else 0f
-    // 身体只跟随整段工作的起伏，单次落拍只传给手腕或胸鳍，避免按打字速度点头。
+    val working = beat.action == "working"
+    // 颈部跟随整段任务，鳍、腕和前爪分别响应水流、盘身和重心。
     val lean = when (beat.action) {
         "working" -> 0.32f - 0.82f * beat.elevation
         "summarizing" -> 0.22f + 0.36f * beat.pulse
@@ -30,10 +30,10 @@ internal fun CompanionBody.creatureWork(p: StackPose, beat: WorkBeat): StackPose
         in 9..12 -> {
             // 青龙两爪交替引导，火龙前送，霜龙收爪悬停，雷龙的短促脉冲传到腕部。
             val sweep = if (watch) 0f else when (slot) {
-                9 -> 0.78f * beatSide
-                10 -> 0.30f * beatSide
+                9 -> if (working) 0.64f * sin(beat.time * 2.45f) * lean else 0f
+                10 -> 0.30f * aim
                 11 -> 0.38f * aim
-                else -> 1.08f * beatSide * beat.pulse
+                else -> if (working) 0.96f * beat.pulse * beat.pulse else 0f
             }
             val fold = if (watch) 0f else (if (slot == 11) 1.28f else 0.62f) + 0.50f * lean
             p.copy(
@@ -44,7 +44,7 @@ internal fun CompanionBody.creatureWork(p: StackPose, beat: WorkBeat): StackPose
         }
         13 -> {
             // 锦鲤斜向迎流，露出尾鳍；用两侧胸鳍不同的迎角刹停或转向。
-            val trim = if (watch) 0f else 0.87f * aim + 0.28f * beatSide
+            val trim = if (watch) 0f else 0.87f * aim + 0.28f * sin(beat.time * 2.1f) * lean
             val brake = if (watch) 0f else if (listening) 1.55f else 0.85f + 0.65f * lean
             p.copy(
                 yaw = p.yaw + if (listening) 0f else 0.76f * beat.attention,
@@ -75,7 +75,7 @@ internal fun CompanionBody.creatureWork(p: StackPose, beat: WorkBeat): StackPose
         }
         16 -> {
             // 九尾侧耳转头，最多抬一只前爪。肩颈与尾扇通过前探幅度联动。
-            val paw = if (watch || listening) 0f else 1.18f * beatSide + 0.48f * aim
+            val paw = if (watch || listening) 0f else 0.48f * aim + if (working) 1.08f * beat.pulse else 0f
             p.copy(
                 neck = (p.neck + 0.27f * aim).coerceIn(-0.4f, 0.4f), reach = 0.68f * lean,
                 earLeft = -0.55f * aim, earRight = 0.55f * aim,

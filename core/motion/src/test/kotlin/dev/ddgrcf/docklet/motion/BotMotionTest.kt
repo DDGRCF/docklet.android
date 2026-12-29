@@ -44,9 +44,10 @@ class BotMotionTest {
                 val lit = out.count { it != 0 }
                 assertTrue(lit > 3800, "${character.id} at $angle rendered too few pixels: $lit")
             }
-            val working = PixelStack.pose("working", 500, reduced = false)
-            assertTrue(working.laptop)
-            assertEquals("keys", working.badge)
+            val working = PixelStack.pose("working", 500, character = character)
+            val typing = character.body.slot in 0..8
+            assertEquals(typing, working.laptop)
+            assertEquals(if (typing) "keys" else null, working.badge)
             PixelStack.render(character, working, out, mask)
             assertTrue(out.count { it != 0 } > 3800)
         }

@@ -80,7 +80,7 @@ internal class MotionContinuity(private val body: CompanionBody) {
             return if (abs(current) < 0.0001f) 0f else current
         }
         val result = when {
-            body.build == BodyShape.FIGURINE && body.footwork == Footwork.PIVOT && old != null ->
+            body.usesLaptop && old != null ->
                 pose.copy(articulated = true, wristL = wrist(old.wristL, old.pawL, pose.pawL),
                     wristR = wrist(old.wristR, old.pawR, pose.pawR))
             (body.footwork == Footwork.PAWS || body.slot == 16) && pose.taskWeight > 0f && !pose.gripping -> {

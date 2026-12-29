@@ -28,7 +28,7 @@ class MotionTrack(variationSeed: Int = Random.nextInt()) {
         val body = actor.body
         val mode = body.mode
         val next = body.action(request)
-        if (reduced) return PixelStack.pose(next, 0, reduced = true)
+        if (reduced) return PixelStack.pose(next, 0, reduced = true, character = actor)
         val now = maxOf(nowMs, lastMs)
         val first = lastMs < 0L
         val resumed = !first && now - lastMs > 600L

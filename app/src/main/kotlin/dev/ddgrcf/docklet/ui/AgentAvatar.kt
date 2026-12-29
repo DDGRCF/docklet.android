@@ -453,7 +453,7 @@ internal object PixelStackCache {
         val key = Key(character, phase, resolution)
         stills.get(key)?.let { return it }
         val n = resolution.side
-        val frame = AvatarTimeline.Frame(PixelStack.pose(phase, 0L, reduced = true))
+        val frame = AvatarTimeline.Frame(PixelStack.pose(phase, 0L, reduced = true, character = character))
         val anchors = AvatarAnchors()
         val pixels = PixelStack.renderFrame(character, frame.pose, resolution, anchors)
         val bitmap = Bitmap.createBitmap(pixels, n, n, Bitmap.Config.ARGB_8888).asImageBitmap()
@@ -743,7 +743,9 @@ internal fun AgentAvatar(
     val sampled = when {
         row != null -> row.frame
         fallback != null -> fallback.frame
-        reduced -> remember(baseAction) { AvatarTimeline.Frame(PixelStack.pose(baseAction, 0L, reduced = true)) }
+        reduced -> remember(character, baseAction) {
+            AvatarTimeline.Frame(PixelStack.pose(baseAction, 0L, reduced = true, character = character))
+        }
         controller != null -> controller.timeline.frame(
             character, baseAction, nowUptimeMs, phaseOffset, motionContext, sensor, sensorActive,
         )

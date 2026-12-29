@@ -58,12 +58,20 @@ internal object SculptBlocks {
         // 厚重装甲躯干 + 胸口发光能量核
         c.casing(0f, 29f + bob, 0f, 29f, 23f, 24f, body, hi, visor)
         c.relief(Relief.BADGE, 0f, 29f + bob, -24f, 16f, 15f, 2.8f, hi, accent, 2)
-        val pulse = 0.20f + 0.16f * sin(t * 5f) * (1f - pose.taskWeight) + 0.68f * pose.taskPulse
-        // 散热鳍片夹持中央线圈，能量核的亮度和手部状态灯分别驱动。
-        c.relief(Relief.COIL, 0f, 29f + bob, 24f, 14f, 14f, 4.8f, hi, mix(eye, WHITE_ARGB, pulse))
+        // 机甲在内部运算。线圈先亮，两侧散热鳍片逐层透光，倾听时保持稳定。
+        val charge = when (pose.clip) {
+            "working", "summarizing", "dispatch" -> pose.taskWeight * pose.taskPulse
+            else -> 0f
+        }
+        val ink = if (pose.mood == "failed") YELLOW_ARGB else eye
+        val pulse = 0.20f + 0.16f * sin(t * 5f) * (1f - pose.taskWeight) + 0.68f * charge
+        c.relief(Relief.COIL, 0f, 29f + bob, 24f, 14f, 14f, 4.8f, mix(hi, ink, charge), mix(ink, WHITE_ARGB, pulse))
         for (s in -1..1 step 2) {
             c.bevel.draw(c, s * 20.4f, 29f + bob, 24.6f, 5.1f, 12f, 2f, hi, bevel = 1.2f)
-            for (i in -1..1) c.faceRect(s * 20.4f, 29f + bob + i * 4.5f, 26.8f, 3.4f, 1f, visor)
+            for (i in -1..1) {
+                val lit = (charge * 3f - (1 - i)).coerceIn(0f, 1f)
+                c.faceRect(s * 20.4f, 29f + bob + i * 4.5f, 26.8f, 3.4f, 1f + 0.55f * lit, mix(visor, ink, lit))
+            }
             c.box(s * 16f, 46f + bob, 23.5f, 8f, 1.5f, 1.2f, visor)
             c.faceRect(s * 16f, 46f + bob, 25f, 4f, 0.8f, if (s < 0) eye else accent)
         }
@@ -79,8 +87,13 @@ internal object SculptBlocks {
             c.box(sd * 35f, 16f + bob, 12.5f, 6f, 2f, 1f, visor)
             c.faceRect(sd * 35f, 16f + bob, 13.8f, 4f, 1f, if (sd < 0) eye else accent)
             c.blockArm(sd, 7.5f, body, hi) { x, y, z ->
-                val press = pose.taskWeight * ((pose.handLift(sd) - 1.2f) / 2.2f).coerceIn(0f, 1f)
-                c.gripper(sd, x, y, z, hi, visor, mix(if (sd < 0) eye else accent, WHITE_ARGB, press))
+                // 信号灯贴在发信的右手指节上，随手掌一同收回。
+                val send = if (sd > 0 && pose.clip == "dispatch") charge else 0f
+                c.gripper(sd, x, y, z, hi, visor, mix(if (sd < 0) eye else accent, WHITE_ARGB, send))
+                if (send > 0f) for (i in -1..1) {
+                    val h = (2.2f + i * 0.9f) * send
+                    c.faceRect(x + i * 4.9f, y + 6.8f - h, z + 8.9f, 1.5f, h, ink)
+                }
             }
         }
 
@@ -106,8 +119,23 @@ internal object SculptBlocks {
             for (sd in -1..1 step 2) {
                 c.headRig.antenna(c, sd, visor, if (sd < 0) eye else accent, tv = false, form = ch.form)
             }
-            c.blockEyes(pose, hy, 35.8f, eye, spread = 12.5f, sz = 5.4f)
-            c.screenMouth(pose, pose.gazeX * 1.2f, hy + 11f, 35.8f, 7f, eye)
+            if (pose.taskWeight > 0f && c.m22 > 0f) {
+                // 屏幕上沿留出独立区域，眼睛在追踪触点时仍有完整的活动空间。
+                val y = hy - 12.8f
+                when (pose.clip) {
+                    "working", "summarizing" -> for (i in -2..2) {
+                        val led = pose.panelLight(i, SCREEN_BG_ARGB, eye)
+                        c.faceRect(i * 9f, y, 35.8f, 3.4f, 2.1f * pose.taskWeight, led)
+                    }
+                    "read", "search" -> {
+                        val x = 18f * pose.taskScan
+                        c.faceRect(0f, y, 35.8f, 23f, pose.taskWeight, mix(SCREEN_BG_ARGB, eye, 0.30f))
+                        c.faceRect(x, y, 36f, 5f, 2.2f * pose.taskWeight, eye)
+                    }
+                }
+            }
+            c.blockEyes(pose, hy, 35.8f, ink, spread = 12.5f, sz = 5.4f)
+            c.screenMouth(pose, pose.gazeX * 1.2f, hy + 11f, 35.8f, 7f, ink)
         }
     }
 
@@ -372,8 +400,7 @@ internal object SculptBlocks {
             c.box(sd * 31f, 19f + bob, 3f, 9f, 8f, 10f, suit, topCol = trim)
             c.faceRect(sd * 32f, 20f + bob, 13.5f, 4.4f, 2.2f, if (sd < 0) trim else eye)
             c.blockArm(sd, 7f, suit, suit) { x, y, z ->
-                val press = pose.taskWeight * ((pose.handLift(sd) - 1.2f) / 1.95f).coerceIn(0f, 1f)
-                c.gripper(sd, x, y, z, suit, pack, mix(trim, MINT_ARGB, press))
+                c.gripper(sd, x, y, z, suit, pack, trim)
             }
         }
         // 宽厚方块头盔 + 深邃金琥珀玻璃面罩

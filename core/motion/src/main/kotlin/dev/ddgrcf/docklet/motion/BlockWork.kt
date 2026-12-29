@@ -14,21 +14,13 @@ private fun BlockDynamics.operate(p: StackPose, beat: WorkBeat): StackPose {
     val scan = beat.scan * beat.attention
     val pulse = beat.pulse
     val approval = beat.action == "approval"
-    // 合掌通道控制双手与面板之间的距离。只在操作时接触，等待用户时先移开手。
-    val panel = when (beat.action) {
+    val focus = when (beat.action) {
         "working" -> 1f
         "summarizing" -> 0.78f
         "read" -> 0.53f
         "search" -> 0.32f
         else -> 0f
     }
-    val tap = when (beat.action) {
-        "working" -> beat.stroke
-        "summarizing" -> pulse * 0.58f
-        else -> 0f
-    }
-    val left = tap.coerceAtLeast(0f)
-    val right = (-tap).coerceAtLeast(0f)
     val signal = when (beat.action) {
         "approval" -> 2.5f
         "question" -> 1.7f
@@ -42,50 +34,68 @@ private fun BlockDynamics.operate(p: StackPose, beat: WorkBeat): StackPose {
         else -> 0.48f * scan
     }
     return when (this) {
-        BlockDynamics.BOT, BlockDynamics.ASTRO -> {
-            // 机甲双手交替按侧键。宇航服的左臂保持稳定姿势，右手操作，推进器反向补偿。
-            val floating = this == BlockDynamics.ASTRO
+        // 机甲在体内计算。两臂自然悬垂，只有托腮、递出信号和请求回应才抬手。
+        BlockDynamics.BOT -> {
+            val think = beat.action == "thinking"
+            val send = if (beat.action == "dispatch") pulse else 0f
+            val ask = beat.action == "question"
             p.copy(
-                pawL = signal + panel * (if (floating) 1.65f else 1.2f + left * 2.2f),
+                pawL = when { approval -> 2.5f; ask -> 1.8f; else -> 0f },
+                pawR = when { think -> 4.2f; approval -> 2.5f; else -> 3.8f * send },
+                pawIn = if (think) 1f else 0f, reach = send,
+                earLeft = p.earLeft - listen + 0.22f * focus * pulse,
+                earRight = p.earRight + listen - 0.22f * focus * pulse,
+                compress = 0.14f * focus * pulse,
+            )
+        }
+        // 宇航服的胸口是气路接口。转向时伸出对侧手臂，喷口差动补偿。
+        BlockDynamics.ASTRO -> {
+            val trim = 0.58f * scan
+            val glide = focus * (1.04f + 0.27f * pulse)
+            p.copy(
+                pawL = signal + glide - trim * focus,
                 pawR = when {
-                    beat.action == "thinking" -> 2.2f + 0.3f * pulse
+                    beat.action == "thinking" -> 1.8f
                     approval -> signal
-                    floating -> panel * (1.2f + abs(tap) * 1.95f)
-                    else -> panel * (1.2f + right * 2.2f)
+                    else -> glide + trim * focus
                 },
-                pawIn = 2.8f * panel,
+                pawIn = 0f, reach = focus * (0.12f + 0.18f * pulse),
                 earLeft = p.earLeft - listen * 0.6f, earRight = p.earRight + listen * 0.6f,
-                earLag = p.earLag + if (floating) 0.18f * abs(tap) else 0f,
-                compress = if (floating) 0f else 0.15f * abs(tap),
+                earLag = p.earLag - trim * focus,
             )
         }
         // 机箱由天线调谐，抬手只用于示意。
         BlockDynamics.TV -> p.copy(
             pawL = signal, pawR = if (approval) signal else 0.2f,
-            earLeft = p.earLeft + 0.38f * panel - listen,
-            earRight = p.earRight + 0.38f * panel + listen,
+            earLeft = p.earLeft + 0.38f * focus - listen,
+            earRight = p.earRight + 0.38f * focus + listen,
         )
         // 骑士左手持盾，右手稳住剑柄。等待批准时亮出盾徽，查阅时视线落向盾牌。
         BlockDynamics.KNIGHT -> p.copy(
-            pawL = if (approval) 3.2f else signal + panel * (1.4f + 0.7f * pulse),
+            pawL = if (approval) 3.2f else signal + focus * (1.4f + 0.7f * pulse),
             pawR = if (approval) 0.95f else 0.1f,
-            reach = 0.42f * panel + if (approval) 0.6f else 0f,
-            pawIn = panel * 1.8f,
-            neck = p.neck - panel * beat.attention * 0.16f,
-            gazeX = p.gazeX - panel * beat.attention * 0.40f,
+            reach = 0.42f * focus + if (approval) 0.6f else 0f,
+            pawIn = focus * 1.8f,
+            neck = p.neck - focus * beat.attention * 0.16f,
+            gazeX = p.gazeX - focus * beat.attention * 0.40f,
         )
-        BlockDynamics.ARCADE -> p.copy(
-            pawL = 3.9f * left, pawR = 3.9f * right, reach = 0f,
-            neck = p.neck + 0.18f * scan,
-        )
+        BlockDynamics.ARCADE -> {
+            // 街机的两个按键有独立键程，整理时单独确认一次。
+            val key = if (beat.action == "summarizing") 0.58f * pulse else beat.keyStroke()
+            p.copy(
+                pawL = 3.9f * key.coerceAtLeast(0f), pawR = 3.9f * (-key).coerceAtLeast(0f),
+                reach = 0f, neck = p.neck + 0.18f * scan,
+            )
+        }
         BlockDynamics.CAT -> p.copy(
-            pawL = signal + 2.35f * left, pawR = if (approval) signal else 2.35f * right,
-            earLeft = p.earLeft + 0.36f * left - listen, earRight = p.earRight + 0.36f * right + listen,
-            reach = 0.44f * panel, pawIn = 0.62f * panel,
+            pawL = signal, pawR = if (approval) signal else 0f, pawIn = 0f,
+            earLeft = p.earLeft + 0.42f * focus * pulse - listen,
+            earRight = p.earRight - 0.24f * focus * pulse + listen,
+            reach = focus * (0.28f + 0.35f * pulse), earLag = p.earLag + 0.42f * scan,
         )
         BlockDynamics.DINO -> p.copy(
-            pawL = 0.55f * signal + left, pawR = 0.28f * signal + right,
-            reach = panel * (0.22f + 0.28f * pulse), compress = 0.24f * panel * pulse,
+            pawL = 0.55f * signal, pawR = 0.28f * signal,
+            reach = focus * (0.22f + 0.28f * pulse), compress = 0.24f * focus * pulse,
             earLag = p.earLag - 0.33f * scan,
         )
         // 木枭通过转颈搜寻，双翼只作小幅反向配平。
@@ -98,7 +108,7 @@ private fun BlockDynamics.operate(p: StackPose, beat: WorkBeat): StackPose {
         // 保持环绕相位，整理时收拢轨道，发送和审批时展开。
         BlockDynamics.CORE -> p.copy(
             pawL = 0f, pawR = 0f,
-            compress = if (beat.action == "summarizing") 0.8f else 0.46f * panel * pulse,
+            compress = if (beat.action == "summarizing") 0.8f else 0.46f * focus * pulse,
             reach = 0.23f * signal, earLag = p.earLag + 0.34f * scan,
         )
     }

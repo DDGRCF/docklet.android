@@ -52,6 +52,8 @@ class CompanionBody internal constructor(
     internal val frontYaw: Float = -rig.build.bias,
 ) {
     internal val build get() = rig.build
+    // 只有绘制人偶电脑的直立骨架才能持有键盘和触键目标。
+    internal val usesLaptop get() = build == BodyShape.FIGURINE && footwork == Footwork.PIVOT
     val floats get() = footwork == Footwork.NONE
     internal val profile = when (rig) {
         is BodyRig.Joints -> rig.dynamics.plan.profile

@@ -4,14 +4,16 @@ import kotlin.math.abs
 import kotlin.math.sin
 
 /**
- * 一帧工作的意图。任务只给出注意方向、落拍、左右交替，身体决定用哪组关节响应。
+ * 一帧工作的意图。共用节拍只描述注意方向与蓄势。触键由使用实体按键的骨架主动取样。
  * time 是角色自己的连续时钟，短片段的包络另算，换状态不会把身体时钟拨回零。
  */
 internal class WorkBeat private constructor(
     val action: String, val time: Float, val attention: Float,
-    val stroke: Float, val scan: Float, val pulse: Float,
+    private val busy: Float, val scan: Float, val pulse: Float,
     val elevation: Float, val weight: Float,
 ) {
+    fun keyStroke() = if (busy > 0f) sin(time * 12.8f + 0.42f * sin(time * 3.7f)) * busy else 0f
+
     companion object {
         private fun ease(x: Float): Float {
             val u = x.coerceIn(0f, 1f)
@@ -26,15 +28,15 @@ internal class WorkBeat private constructor(
             action: String, time: Float, progress: Float, weight: Float, input: StackInteraction,
         ): WorkBeat? {
             val attention = 1f - maxOf(input.gazePriority, abs(input.lookX), abs(input.lookY)).coerceIn(0f, 1f)
-            fun beat(scan: Float, elevation: Float, pulse: Float, stroke: Float = 0f) =
-                WorkBeat(action, time, attention, stroke, scan, pulse, elevation, weight)
+            fun beat(scan: Float, elevation: Float, pulse: Float, busy: Float = 0f) =
+                WorkBeat(action, time, attention, busy, scan, pulse, elevation, weight)
             return when (action) {
                 "working" -> {
                     // 一小段连续操作，收手检查，随后接上下一段。变速来自 MotionTrack 的输入流量。
                     val u = (time % 2.85f) / 2.85f
                     val busy = ease(u / 0.07f) * (1f - ease((u - 0.69f) / 0.13f))
-                    val stroke = sin(time * 12.8f + 0.42f * sin(time * 3.7f)) * busy
-                    beat(0.46f * sweep(u, 0.76f), -0.14f - 0.44f * busy, abs(stroke), stroke)
+                    val charge = ease(u / 0.52f) * (1f - ease((u - 0.59f) / 0.23f))
+                    beat(0.46f * sweep(u, 0.76f), -0.14f - 0.44f * busy, charge, busy)
                 }
                 "thinking" -> {
                     val reflect = ease(0.5f + 0.65f * sin(time * 1.8f))
@@ -51,11 +53,11 @@ internal class WorkBeat private constructor(
                 "summarizing" -> {
                     val u = (time % 2.6f) / 2.6f
                     val collect = ease((u - 0.4f) / 0.2f) * ease((0.94f - u) / 0.18f)
-                    beat(0.64f * sweep(u, 0.6f), -0.35f + 0.38f * collect, collect, collect)
+                    beat(0.64f * sweep(u, 0.6f), -0.35f + 0.38f * collect, collect)
                 }
                 "dispatch" -> {
                     val send = sin(progress * kotlin.math.PI.toFloat()).coerceAtLeast(0f)
-                    beat(0.94f * send, 0.16f * send, send, -send)
+                    beat(0.94f * send, 0.16f * send, send)
                 }
                 "monitoring" -> {
                     val scan = sweep((time % 3.8f) / 3.8f, 0.5f)

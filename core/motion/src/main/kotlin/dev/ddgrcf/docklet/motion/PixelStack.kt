@@ -572,13 +572,14 @@ object PixelStack {
         character: PixelCharacter? = null,
     ): StackPose {
         val action = resolveAction(phase)
+        val laptop = character?.body?.usesLaptop == true && (action == "working" || action == "summarizing")
         if (reduced || action == "still") {
             return StackPose(
                 yaw = 0f,
                 mood = if (action == "still") "idle" else action,
                 blink = action == "stopped" || action == "sleep_yawn",
-                laptop = action == "working",
-                badge = badgeFor(action),
+                laptop = laptop,
+                badge = badgeFor(action, laptop),
             )
         }
         val tGlobal = (elapsedMs.coerceAtLeast(0L) + phaseOffsetMs) * 0.001f
@@ -688,7 +689,7 @@ object PixelStack {
             "done" -> -abs(sin(u * 2f * PI.toFloat())) * 3.0f
             "wave" -> sin(u * 3f * PI.toFloat()) * 1.2f
             "stopped" -> sin(t * 1.5f) * 0.7f
-            "working" -> sin(t * 7.2f) * 0.65f
+            "working" -> if (laptop) sin(t * 7.2f) * 0.65f else 0f
             "dance" -> -abs(sin(u * 4f * PI.toFloat())) * 2.6f
             "spin" -> -sin(u * PI.toFloat()) * 2.8f
             "jump" -> if (u < 0.16f) smooth01(u / 0.16f) * 1.8f else if (u < 0.84f) -sin(((u - 0.16f) / 0.68f) * PI.toFloat()) * 6.4f else smooth01((1f - u) / 0.16f) * 1.4f
@@ -792,11 +793,8 @@ object PixelStack {
         var pawR: Float
 
         when (effectiveAction) {
-            "working" -> {
-                val stroke = task?.stroke ?: 0f
-                pawL = 1.3f + stroke
-                pawR = 1.3f - stroke
-            }
+            // 工作信号不提供默认手势。只有实际持有道具的骨架才合成触键目标。
+            "working", "summarizing", "read", "search" -> { pawL = 0f; pawR = 0f }
             "wave" -> { pawL = 0f; pawR = 3.2f + sin(t * 12.0f) * 1.1f }
             "salute" -> { pawL = 0.2f; pawR = 4.2f }
             "done", "jump", "celebrate" -> { val l = 2.8f + sin(t * 10.0f) * 1.2f; pawL = l; pawR = l }
@@ -818,7 +816,6 @@ object PixelStack {
             "sing" -> { pawL = 1.6f + sin(t * 8f) * 0.9f; pawR = 2.6f - sin(t * 8f) * 0.9f }
             "flip" -> { pawL = 3.2f; pawR = 3.2f }
             "coffee" -> { pawL = 0.4f; pawR = 2.4f + sin(t * 2.2f) * 0.9f }
-            "read", "search" -> { pawL = 1.8f; pawR = 1.8f }
             "laugh" -> { pawL = 2.0f + abs(sin(t * 16f)) * 1.2f; pawR = 2.0f + abs(cos(t * 16f)) * 1.2f }
             "angry" -> { pawL = 1.8f; pawR = 1.8f }
             "eat" -> { pawL = 2.4f + sin(t * 10f) * 0.8f; pawR = 2.4f - sin(t * 10f) * 0.8f }
@@ -951,7 +948,7 @@ object PixelStack {
             tap > 0f && !interaction.dizzy -> null
             send > 0f -> "send"
             fxMark != null -> null
-            else -> badgeFor(effectiveAction)
+            else -> badgeFor(effectiveAction, laptop && task != null)
         }
 
         val renderMood = when {
@@ -1041,7 +1038,7 @@ object PixelStack {
             feeding = if (effectiveAction == "eat") sin(u * PI.toFloat()).coerceAtLeast(0f) else 0f,
             pawL = pawL,
             pawR = pawR,
-            laptop = task != null && (effectiveAction == "working" || effectiveAction == "summarizing"),
+            laptop = laptop && task != null,
             badge = activeBadge,
             balanceX = balanceX,
             balanceY = balanceY,
@@ -1131,11 +1128,11 @@ object PixelStack {
         ) = dynamics.step(target, dtSec, stiffness, maxYawRate)
     }
 
-    private fun badgeFor(action: String): String? = when (action) {
+    private fun badgeFor(action: String, laptop: Boolean): String? = when (action) {
         "wave" -> "star"
         "thinking" -> "idea"
         "dispatch" -> "send"
-        "working" -> "keys"
+        "working" -> if (laptop) "keys" else null
         "summarizing" -> "note"
         "approval" -> "approve"
         "question" -> "ask"

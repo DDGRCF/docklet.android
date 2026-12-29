@@ -85,7 +85,9 @@ class MotionProjectionTest {
         assertEquals(sleep.orbitSec, work.orbitSec)
         assertEquals(sleep.animSec, work.animSec)
         assertTrue(sleep.blink)
-        assertTrue(work.laptop)
+        assertEquals("working", work.clip)
+        assertFalse(work.laptop)
+        assertNull(work.badge)
     }
 
     @Test fun lowFrameRateDoesNotSlowSleepAndTheOrbitContinuesThroughWakeUp() {

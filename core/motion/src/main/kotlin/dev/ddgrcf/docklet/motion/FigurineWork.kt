@@ -19,7 +19,7 @@ internal fun CompanionBody.figurineWork(p: StackPose, beat: WorkBeat): StackPose
         CAPYBARA -> 0.08f * sin(t * 2.1f) + 0.15f * follow
         TIGER -> 0.32f * flick + 0.34f * follow
         LION -> 0.21f * sin(t * 1.8f) + 0.16f * follow
-        ROBOT -> 0.36f * follow + 0.13f * beat.stroke
+        ROBOT -> 0.36f * follow + 0.13f * beat.pulse
         CAT -> 0.50f * flick + 0.24f * follow
         DOG -> 0.30f * sin(t * 2.9f) - 0.32f * follow
         BUNNY -> 0.24f * sin(t * 3.1f) + 0.33f * follow
@@ -42,12 +42,12 @@ private fun FigurineDynamics.upright(p: StackPose, beat: WorkBeat): StackPose {
     return when (beat.action) {
         "working" -> {
             // 接触、抬掌、回落。重掌少抬，机械腕迅速回位，惯用爪有略长的行程。
-            val stroke = beat.stroke
+            val stroke = beat.keyStroke()
             val lift = when (this) {
                 PANDA, LION -> 1.92f
                 CAPYBARA -> 1.70f
                 CAT, TIGER -> 2.48f
-                ROBOT -> 2.25f * (1.4f - 0.4f * pulse)
+                ROBOT -> 2.25f * (1.4f - 0.4f * abs(stroke))
                 BUNNY -> 2.58f
                 else -> 2.18f
             }
@@ -63,7 +63,7 @@ private fun FigurineDynamics.upright(p: StackPose, beat: WorkBeat): StackPose {
                 pawR = tap(-stroke, lift * (1f - bias)),
                 reach = 0.28f - 0.30f * beat.elevation,
                 neck = p.neck + 0.065f * scan,
-                compress = 0.08f + 0.08f * pulse,
+                compress = 0.08f + 0.08f * abs(stroke),
             )
         }
         "summarizing" -> p.copy(
