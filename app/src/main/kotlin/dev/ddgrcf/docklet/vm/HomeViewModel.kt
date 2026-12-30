@@ -1,10 +1,12 @@
 package dev.ddgrcf.docklet.vm
 
+import android.content.Context
 import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.i18n.tr
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.ddgrcf.docklet.core.relay.ConnectionState
 import dev.ddgrcf.docklet.core.relay.RelayApi
 import dev.ddgrcf.docklet.core.relay.RelayDevice
@@ -13,6 +15,8 @@ import dev.ddgrcf.docklet.core.relay.RelaySocketManager
 import dev.ddgrcf.docklet.core.relay.TokenManager
 import dev.ddgrcf.docklet.core.store.SecretStore
 import dev.ddgrcf.docklet.core.store.DockletDatabase
+import dev.ddgrcf.docklet.data.metadata.MetadataSync
+import dev.ddgrcf.docklet.data.projects.PreferenceProjectRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -24,6 +28,7 @@ import javax.inject.Inject
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     private val api: RelayApi,
     private val tokenManager: TokenManager,
     private val socketManager: RelaySocketManager,
@@ -93,6 +98,18 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    private suspend fun forgetBridge(bridgeId: String, remove: Boolean) {
+        secretStore.removePeerPin(bridgeId)
+        MetadataSync.clear(bridgeId, appContext)
+        val prefs = appContext.getSharedPreferences("conversation_view", Context.MODE_PRIVATE)
+        PreferenceProjectRepository(prefs, bridgeId).clear()
+        if (remove) socketManager.removeBridge(bridgeId) else socketManager.disconnectPeer(bridgeId)
+        coordinator.clearBridge(bridgeId)
+        db.sessionDao().deleteByBridge(bridgeId)
+        db.historyDao().deleteByBridge(bridgeId)
+        db.messageDao().deleteByBridge(bridgeId)
+    }
+
     fun deleteBridge(dev: RelayDevice) {
         viewModelScope.launch {
             _error.value = null
@@ -102,12 +119,7 @@ class HomeViewModel @Inject constructor(
                 } catch (e: RelayHttpException) {
                     if (e.statusCode != 404) throw e
                 }
-                secretStore.removePeerPin(dev.id)
-                socketManager.removeBridge(dev.id)
-                coordinator.clearBridge(dev.id)
-                db.sessionDao().deleteByBridge(dev.id)
-                db.historyDao().deleteByBridge(dev.id)
-                db.messageDao().deleteByBridge(dev.id)
+                forgetBridge(dev.id, remove = true)
                 _bridges.value = _bridges.value.filterNot { it.id == dev.id }
             }.onFailure { e ->
                 _error.value = e.message ?: tr(R.string.docklet_failed_to_delete_workstation)
@@ -119,12 +131,7 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             _error.value = null
             runCatching {
-                secretStore.removePeerPin(dev.id)
-                socketManager.disconnectPeer(dev.id)
-                coordinator.clearBridge(dev.id)
-                db.sessionDao().deleteByBridge(dev.id)
-                db.historyDao().deleteByBridge(dev.id)
-                db.messageDao().deleteByBridge(dev.id)
+                forgetBridge(dev.id, remove = false)
             }.onFailure { e ->
                 _error.value = e.message ?: tr(R.string.docklet_failed_to_unpair)
             }

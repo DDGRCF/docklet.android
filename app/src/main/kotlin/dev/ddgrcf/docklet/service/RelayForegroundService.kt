@@ -32,6 +32,9 @@ import dev.ddgrcf.docklet.core.store.SecretStore
 import dev.ddgrcf.docklet.data.SessionActivityState
 import dev.ddgrcf.docklet.data.SessionRepository
 import dev.ddgrcf.docklet.data.SessionSubscriptionCoordinator
+import dev.ddgrcf.docklet.data.metadata.MetadataSync
+import dev.ddgrcf.docklet.data.metadata.watchMetadataPeers
+import dev.ddgrcf.docklet.proto.v1.Frame
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
@@ -89,6 +92,7 @@ class RelayForegroundService : Service() {
         if (foregroundStarted.compareAndSet(false, true)) {
             startForeground(FOREGROUND_NOTIF_ID, buildStaticTunnelNotification(starting = true))
             startWorkLock()
+            startMetadataSync()
         }
         coordinator.start()
         notifier.start()
@@ -99,6 +103,19 @@ class RelayForegroundService : Service() {
         socketManager.start(scope)
         ntfySubscriber.start(scope)
         return START_STICKY
+    }
+
+    private fun startMetadataSync() {
+        scope.launch {
+            watchMetadataPeers(socketManager.connectionState, socketManager.bridges, secretStore.prefs) { bridgeId ->
+                MetadataSync.forBridge(applicationContext, bridgeId).run { batch ->
+                    val reply = socketManager.request(bridgeId, timeoutMs = 15_000L) { id ->
+                        Frame(id = id, metadata_sync = batch)
+                    }
+                    checkNotNull(reply.metadata_sync_resp)
+                }
+            }
+        }
     }
 
     private fun startWorkLock() {

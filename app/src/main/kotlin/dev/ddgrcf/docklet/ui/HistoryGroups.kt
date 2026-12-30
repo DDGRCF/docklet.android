@@ -1,6 +1,6 @@
 package dev.ddgrcf.docklet.ui
 
-import dev.ddgrcf.docklet.data.hostLeaf
+import dev.ddgrcf.docklet.core.store.conversationName
 import dev.ddgrcf.docklet.core.store.HistoryEntity
 import dev.ddgrcf.docklet.core.store.SessionEntity
 import dev.ddgrcf.docklet.data.SessionLiveActivity
@@ -51,14 +51,13 @@ internal fun historyGroups(entries: List<HistoryEntity>, searching: Boolean = fa
 }
 
 /** 有效的实时标题优先。工具名和工作目录是 Bridge 启动时的占位文字。 */
-internal fun conversationTitle(live: String?, past: HistoryEntity): String {
-    val name = live?.trim().orEmpty()
-    val dir = past.cwd.hostLeaf()
-    val placeholder = name == past.tool || name == "${past.tool} · $dir"
-    return name.takeUnless { it.isBlank() || placeholder }
-        ?: past.title?.trim()?.takeIf { it.isNotEmpty() }
-        ?: name.ifBlank { past.convId }
-}
+internal fun conversationTitle(live: String?, past: HistoryEntity, sid: String? = past.liveSid): String =
+    live.conversationName(past.tool, past.cwd, sid, past.convId)
+        ?: past.title.conversationName(past.tool, past.cwd, past.liveSid, past.convId)
+        ?: ToolVisuals.label(past.tool)
+
+internal fun SessionEntity.displayName(): String =
+    title.conversationName(tool, cwd, sid, convId) ?: ToolVisuals.label(tool)
 
 /** 仅按电脑、工具和对话 ID 对齐，避免把另一个目录相同的会话改名。 */
 internal fun historyWithLiveTitles(
@@ -66,7 +65,7 @@ internal fun historyWithLiveTitles(
     live: Map<ConversationKey, SessionEntity>,
 ): List<HistoryEntity> = history.map { entry ->
     val session = live[entry.historyKey()] ?: return@map entry
-    val title = conversationTitle(session.title, entry)
+    val title = conversationTitle(session.title, entry, session.sid)
     if (title == entry.title) entry else entry.copy(title = title)
 }
 

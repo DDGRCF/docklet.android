@@ -6,9 +6,11 @@ import androidx.room3.Query
 import androidx.room3.Upsert
 import kotlinx.coroutines.flow.Flow
 
-private fun String?.withCachedTitle(tool: String, cwd: String, previous: String?): String? {
-    fun String?.meaningful() = !isNullOrBlank() && trim() != tool && trim() != "$tool · ${cwd.substringAfterLast('/')}"
-    return if (!meaningful() && previous.meaningful()) previous else this
+/** 仅过滤实际标识符和启动占位名，保留用户指定的数字标题。 */
+fun String?.conversationName(tool: String, cwd: String, sid: String?, convId: String?): String? {
+    val name = this?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val leaf = cwd.substringAfterLast('/').substringAfterLast('\\')
+    return name.takeUnless { it == sid || it == convId || it == tool || it == "$tool · $leaf" }
 }
 
 fun SessionEntity.withCachedMetadata(old: SessionEntity?): SessionEntity {
@@ -17,7 +19,9 @@ fun SessionEntity.withCachedMetadata(old: SessionEntity?): SessionEntity {
     if (!convId.isNullOrBlank() && convId != old.convId) return this
     return copy(
         convId = convId?.takeIf { it.isNotBlank() } ?: old.convId,
-        title = title.withCachedTitle(tool, cwd, old.title),
+        title = title.conversationName(tool, cwd, sid, convId ?: old.convId)
+            ?: old.title.conversationName(old.tool, old.cwd, old.sid, old.convId)
+            ?: title,
         lastReplyPreview = lastReplyPreview.ifBlank { old.lastReplyPreview },
     )
 }
@@ -36,12 +40,26 @@ interface SessionDao {
     @Query("DELETE FROM sessions WHERE bridgeId = :bridgeId")
     suspend fun deleteByBridge(bridgeId: String)
 
+    @Query("SELECT * FROM sessions WHERE bridgeId = :bridge AND tool = :tool AND convId = :id ORDER BY live DESC, updatedMs DESC LIMIT 1")
+    suspend fun byConversation(bridge: String, tool: String, id: String): SessionEntity?
+
+    @androidx.room3.Transaction
+    suspend fun mergeSession(next: SessionEntity) {
+        val current = getOne(next.bridgeId, next.sid)
+        val previous = next.convId?.takeIf {
+            it.isNotBlank() && !it.startsWith("_pending_") && (current?.convId != it || current.tool != next.tool)
+        }?.let { byConversation(next.bridgeId, next.tool, it) } ?: current
+        upsertAll(listOf(next.withCachedMetadata(previous)))
+    }
+
     @androidx.room3.Transaction
     suspend fun replaceByBridge(bridgeId: String, items: List<SessionEntity>) {
         val current = listByBridge(bridgeId)
         val curBySid = current.associateBy { it.sid }
         val curNormalized = current.associate { it.sid to it.copy(updatedMs = 0L) }
-        val byConversation = current.filterNot { it.convId.isNullOrBlank() }.associateBy { it.tool to it.convId }
+        val byConversation = current.filterNot { it.convId.isNullOrBlank() }
+            .groupingBy { it.tool to it.convId }
+            .reduce { _, a, b -> if (a.updatedMs >= b.updatedMs) a else b }
         val merged = items.map { next ->
             next.withCachedMetadata(byConversation[next.tool to next.convId] ?: curBySid[next.sid])
         }
@@ -347,7 +365,9 @@ interface HistoryDao {
             val old = current[key] ?: return@mapNotNull next
             if (old.updatedMs > next.updatedMs) return@mapNotNull null
             next.copy(
-                title = next.title.withCachedTitle(next.tool, next.cwd, old.title),
+                title = next.title.conversationName(next.tool, next.cwd, next.liveSid, next.convId)
+                    ?: old.title.conversationName(old.tool, old.cwd, old.liveSid, old.convId)
+                    ?: next.title,
                 preview = next.preview?.takeIf { it.isNotBlank() } ?: old.preview,
             ).takeUnless { it == old }
         }

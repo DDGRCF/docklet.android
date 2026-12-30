@@ -78,6 +78,7 @@ internal fun MarkdownContent(
     mediaLinkTargets: Map<String, String> = emptyMap(),
     workspaceCwd: String = "",
     htmlSession: HtmlSession? = null,
+    streaming: Boolean = false,
     cacheDocument: Boolean = true,
 ) {
     val blocks = remember(md, cacheDocument) {
@@ -105,6 +106,7 @@ internal fun MarkdownContent(
                 mediaLinkTargets = mediaLinkTargets,
                 workspaceCwd = workspaceCwd,
                 htmlSession = htmlSession,
+                streaming = streaming,
             )
         }
     } else {
@@ -117,6 +119,7 @@ internal fun MarkdownContent(
             mediaLinkTargets = mediaLinkTargets,
             workspaceCwd = workspaceCwd,
             htmlSession = htmlSession,
+            streaming = streaming,
         )
     }
 }
@@ -151,6 +154,7 @@ internal fun MarkdownBlocks(
     mediaLinkTargets: Map<String, String> = emptyMap(),
     workspaceCwd: String = "",
     htmlSession: HtmlSession? = null,
+    streaming: Boolean = false,
 ) {
     val decorate = LocalMarkdownInlineText.current
     val extras = DockletThemeExtras.colors
@@ -223,7 +227,7 @@ internal fun MarkdownBlocks(
                 }
                 is MdBlock.Code -> if (htmlSession != null && block.lang.equals("html-preview", true)) {
                     androidx.compose.foundation.text.selection.DisableSelection {
-                        HtmlPreviewCard(htmlSession, block) { onCopyCode(block.code) }
+                        HtmlPreviewCard(htmlSession, block, streaming) { onCopyCode(block.code) }
                     }
                 } else CodeBlockCard(
                     lang = block.lang,
@@ -254,6 +258,7 @@ internal fun MarkdownBlocks(
                         mediaLinkTargets = mediaLinkTargets,
                         workspaceCwd = workspaceCwd,
                         htmlSession = htmlSession,
+                        streaming = streaming,
                     )
                 }
                 is MdBlock.Bullets -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

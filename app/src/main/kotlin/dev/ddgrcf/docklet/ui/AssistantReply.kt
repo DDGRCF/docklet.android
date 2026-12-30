@@ -235,6 +235,7 @@ internal fun ModernAssistantTurn(
             val renderedMd = remember(liveText) { streamingMarkdown(liveText) }
             MarkdownContent(
                 md = renderedMd,
+                streaming = activeDraft.active,
                 htmlSession = LocalHtmlSession.current,
                 textColor = MaterialTheme.colorScheme.onBackground,
                 onCopyCode = { code -> onCopyText(code, tr(R.string.docklet_code)) },
@@ -379,6 +380,7 @@ internal fun StreamingAssistantTurn(
             }
             MarkdownContent(
                 md = renderedMd,
+                streaming = activeDraft.active,
                 htmlSession = LocalHtmlSession.current,
                 textColor = MaterialTheme.colorScheme.onBackground,
                 onCopyCode = { code -> onCopyText(code, tr(R.string.docklet_code)) },

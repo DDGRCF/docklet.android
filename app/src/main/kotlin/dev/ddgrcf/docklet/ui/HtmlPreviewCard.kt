@@ -93,7 +93,12 @@ internal class HtmlPage(private val id: String, val code: String) {
 }
 
 @Composable
-internal fun HtmlPreviewCard(session: HtmlSession, block: MdBlock.Code, copy: () -> Unit) {
+internal fun HtmlPreviewCard(
+    session: HtmlSession,
+    block: MdBlock.Code,
+    streaming: Boolean = false,
+    copy: () -> Unit,
+) {
     val id = rememberSaveable { UUID.randomUUID().toString() }
     val ready = block.closed && block.code.isNotBlank()
     val code = block.code
@@ -138,7 +143,14 @@ internal fun HtmlPreviewCard(session: HtmlSession, block: MdBlock.Code, copy: ()
                 val readingHistory = LocalReadingHistory.current
                 val reserved = if (measured > 0) with(density) { measured.coerceIn(minPx, maxPx).toDp() }
                     else minOf(HtmlPlaceholderHeight, limit)
-                if (page != null && visible && !dialog) {
+                if (!ready && (!streaming || block.closed)) {
+                    Text(
+                        tr(R.string.chat_html_unfinished),
+                        modifier = Modifier.padding(16.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else if (page != null && visible && !dialog) {
                     LiveHtmlPage(page, Modifier.fillMaxWidth()
                         .heightIn(min = if (page.loaded) HtmlMinimumHeight else reserved)
                         .onSizeChanged { if (page.loaded) measured = it.height })

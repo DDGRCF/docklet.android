@@ -38,6 +38,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.ddgrcf.docklet.core.relay.ConnectionState
 import dev.ddgrcf.docklet.core.store.HistoryEntity
+import dev.ddgrcf.docklet.core.store.conversationName
 import dev.ddgrcf.docklet.vm.NativeTerminalState
 import dev.ddgrcf.docklet.vm.SessionViewMode
 import dev.ddgrcf.docklet.vm.SessionViewModel
@@ -314,8 +315,10 @@ fun SessionScreen(
             onResumeConversation = if (canResume && (sessionClosed || historyOnly) && activeConvId.isNotBlank() && !activeConvId.startsWith("_pending_")) {
                 { vm.resumeConversation { id, cid -> onOpenSession(id, tool, title, cid, structuredHistory) } }
             } else null,
-            title = if (currentRecord != null) conversationTitle(nativeTitle, currentRecord)
-                else nativeTitle.ifBlank { title },
+            title = if (currentRecord != null) conversationTitle(nativeTitle, currentRecord, sid)
+                else nativeTitle.conversationName(tool, "", sid, parentConversation)
+                    ?: title.conversationName(tool, "", sid, parentConversation)
+                    ?: ToolVisuals.label(tool),
             tool = tool,
             convId = convId,
             structuredHistory = structuredHistory,

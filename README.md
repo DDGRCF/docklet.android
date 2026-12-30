@@ -39,6 +39,8 @@
 | 目录 | 职责和边界 |
 | --- | --- |
 | `di/`、`nav/` | Hilt 依赖装配、页面路由、外部 Intent 与升级交接。页面跳转从 `DockletNavHost.kt` 追踪。 |
+| `data/metadata/` | 每台工作站的离线编辑队列、对话标题、版本和回执合并。在线任务由 `RelayForegroundService` 管理。 |
+| `data/projects/` | 工程快照、成员归属、组内及顶层排序和同步字段映射。拖动和菜单只提交本地变更。 |
 | `data/` | 会话订阅、历史分页、本地缓存、媒体和网页隧道。数据层不引用 Compose、页面或 ViewModel。 |
 | `vm/` | 按页面管理状态和任务生命周期。会话通过 `SessionViewModel.kt` 协调。历史预览仅读取缓存，在线会话另外订阅远端事件。 |
 | `vm/session/` | 消息写入、流式更新、订阅游标、首条输出和交互请求。通过参数接收所需能力，避免依赖整个 ViewModel。 |

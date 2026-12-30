@@ -1,0 +1,5 @@
+<resources>
+    <string name="docklet_rename_conversation">Rename conversation</string>
+    <string name="docklet_conversation_name">Conversation title</string>
+    <string name="docklet_conversation_name_reset">Clear a custom title to use the agent’s title.</string>
+</resources>

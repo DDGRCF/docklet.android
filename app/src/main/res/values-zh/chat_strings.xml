@@ -4,6 +4,7 @@
     <string name="chat_html_stop">结束交互</string>
     <string name="chat_html_hint">点按打开交互页面</string>
     <string name="chat_html_incomplete">等待 HTML 内容完整…</string>
+    <string name="chat_html_unfinished">网页内容不完整，无法预览。请让 Agent 重新生成完整网页。</string>
     <string name="chat_html_unavailable">无法打开预览，仍可查看源码。</string>
     <string name="chat_quota_loading">正在查询额度</string>
     <string name="chat_quota_unavailable">暂无额度数据</string>

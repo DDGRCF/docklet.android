@@ -1,6 +1,9 @@
 // 2026-12-23 长按拖放整理会话。
 package dev.ddgrcf.docklet.ui
 
+import dev.ddgrcf.docklet.data.projects.ConversationProject
+import dev.ddgrcf.docklet.data.projects.InsertAt
+import dev.ddgrcf.docklet.data.projects.ProjectBlock
 import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.i18n.tr
 import androidx.compose.animation.core.*
@@ -37,19 +40,6 @@ import kotlin.math.abs
 
 /** 邻行和拖动层采用相同的减速曲线。 */
 internal val ProjectEasing = CubicBezierEasing(.22f, .08f, .22f, 1f)
-
-/** 名称按先拿起的会话生成，编号也计算在输入上限内。 */
-internal fun projectTitle(title: String, projects: List<ConversationProject>): String {
-    val base = title.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: tr(R.string.docklet_new_project)
-
-    var number = 1
-    while (true) {
-        val suffix = if (number == 1) "" else " ($number)"
-        val name = base.take(36 - suffix.length).dropLastWhile { it.isHighSurrogate() }.trimEnd() + suffix
-        if (projects.none { it.name.equals(name, true) }) return name
-        number++
-    }
-}
 
 /** 同一行改了归属时，旧的松手确认作废。 */
 internal data class ProjectDrop(val row: String, val folder: String?, val other: String?, val name: String, val remove: Boolean = false, val insert: InsertAt? = null) {

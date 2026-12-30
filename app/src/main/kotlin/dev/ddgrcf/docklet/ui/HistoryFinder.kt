@@ -1,6 +1,7 @@
 // 2026-12-22 历史定位、组合筛选、最近查看和日期快速滚动。
 package dev.ddgrcf.docklet.ui
 
+import dev.ddgrcf.docklet.data.projects.ConversationProject
 import dev.ddgrcf.docklet.data.hostLeaf
 import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.i18n.tr

@@ -31,6 +31,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -227,6 +229,7 @@ fun SettingsContent(
     onDisableOfflinePush: () -> Unit = {},
     onSendTestPush: () -> Unit = {},
 ) {
+    val homeListState = rememberLazyListState()
     var currentPage by rememberSaveable { mutableStateOf(SettingsPage.HOME) }
     var showTotpSheet by rememberSaveable { mutableStateOf(false) }
     var chatLog by remember { mutableStateOf<String?>(null) }
@@ -308,6 +311,7 @@ fun SettingsContent(
         ) { page ->
             when (page) {
                 SettingsPage.HOME -> SettingsHomePage(
+                    listState = homeListState,
                     pendingSavePaths = pendingSavePaths,
                     onNotify = { text -> scope.launch { snackbarHostState.showSnackbar(text) } },
                     currentTheme = currentTheme,
@@ -523,6 +527,7 @@ fun SettingsContent(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsHomePage(
+    listState: LazyListState,
     pendingSavePaths: () -> Set<String>,
     onNotify: (String) -> Unit,
     currentTheme: ThemeMode,
@@ -564,6 +569,7 @@ private fun SettingsHomePage(
     }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = 4.dp, bottom = 36.dp),
     ) {

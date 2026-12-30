@@ -2,6 +2,11 @@
 // 2026-12-22 以持久对话标识管理会话工程，归属与工作目录无关。
 package dev.ddgrcf.docklet.ui
 
+import dev.ddgrcf.docklet.data.projects.ConversationProject
+import dev.ddgrcf.docklet.data.projects.MemberBindings
+import dev.ddgrcf.docklet.data.projects.ProjectEdits
+import dev.ddgrcf.docklet.data.projects.putProject
+import dev.ddgrcf.docklet.data.projects.removeMember
 import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.i18n.quantity
 import dev.ddgrcf.docklet.i18n.tr
@@ -41,12 +46,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.ddgrcf.docklet.core.store.HistoryEntity
 import dev.ddgrcf.docklet.core.store.SessionEntity
 import dev.ddgrcf.docklet.data.SessionActivityState
 import dev.ddgrcf.docklet.data.SessionLiveActivity
 import dev.ddgrcf.docklet.data.toFallbackActivity
-import kotlinx.serialization.Serializable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.text.KeyboardActions
@@ -54,93 +57,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
 import dev.ddgrcf.docklet.ui.theme.DockletThemeExtras
 import java.util.UUID
-
-/** 每台电脑独立保存一组文件夹，改名不会改变关联键。 */
-@Serializable
-internal data class ConversationProject(
-    val id: String, val name: String, val members: Set<String>, val tint: String = "默认",
-    val automatic: Boolean = false, val anchor: String? = null,
-    val icon: String = "folder",
-)
-
-/** 工具和标识种类分开编码，避免不同来源的同名标识合并。 */
-private fun member(tool: String, id: String, temporary: Boolean = false) =
-    "${tool.length}:$tool:${if (temporary) "s" else "c"}:$id"
-
-/** 没有对话编号的运行实例先按 sid 整理。 */
-internal fun SessionEntity.memberKey() = sessionMemberKey(tool, sid, convId)
-
-internal fun sessionMemberKey(tool: String, sid: String, convId: String?) = convId?.takeIf { it.isNotBlank() && !it.startsWith("_pending_") }
-    ?.let { member(tool, it) } ?: member(tool, sid, true)
-
-/** 手动顺序与工程使用同一个临时标识。 */
-internal fun SessionEntity.temporaryMemberKey() = member(tool, sid, true)
-
-/** 历史和已恢复实例共用同一个成员键。 */
-internal fun HistoryEntity.memberKey() = member(tool, convId)
-
-/** 正式编号已有归属时优先尊重历史中的选择。 */
-internal fun List<ConversationProject>.bindSessions(sessions: List<SessionEntity>): List<ConversationProject> {
-    if (isEmpty()) return this
-    val known = flatMap { it.members }.toMutableSet()
-    val changes = mutableMapOf<String, String?>()
-    for (s in sessions) {
-        val old = member(s.tool, s.sid, true)
-        val next = s.memberKey()
-        if (old != next && old in known) changes[old] = next.takeIf { known.add(it) }
-    }
-    if (changes.isEmpty()) return this
-    return map { p -> p.copy(anchor = changes[p.anchor] ?: p.anchor, members = p.members.mapNotNullTo(mutableSetOf()) { if (it in changes) changes[it] else it }) }
-}
-
-/** 一次完成改名、移出及跨工程移动，不改变其他对话。 */
-internal fun List<ConversationProject>.putProject(project: ConversationProject): List<ConversationProject> {
-    require(project.name.isNotBlank() && none { it.id != project.id && it.name.equals(project.name, true) })
-    val old = find { it.id == project.id }
-    val next = if (old != null && (old.name != project.name || old.tint != project.tint || old.icon != project.icon)) {
-        project.copy(automatic = false)
-    } else project
-    val updated = map { if (it.id == project.id) next else it.copy(members = it.members - project.members) }
-    return (if (old == null) updated + next else updated).retainProjects()
-}
-
-/** 拖出、管理面板和跨组移动共用相同的解散规则。 */
-internal fun List<ConversationProject>.retainProjects() = filter { !it.automatic || it.members.size >= 2 }
-
-/** 解除单条归属，未定制的小组会同时放回最后一个成员。 */
-internal fun List<ConversationProject>.removeMember(key: String) =
-    map { if (key in it.members) it.copy(members = it.members - key) else it }.retainProjects()
-
-/** 以目标会话所在位置为工程落点，普通会话沿用原有排序。 */
-internal data class ProjectBlock(val folder: ConversationProject?, val rows: List<SessionEntity>)
-
-/** 将相邻独立会话合为一段，避免每帧重建列表或在合并后跳到顶部。 */
-internal fun projectBlocks(rows: List<SessionEntity>, projects: List<ConversationProject>,
-    owners: Map<String, ConversationProject>): List<ProjectBlock> {
-    val grouped = rows.groupBy { owners[it.memberKey()]?.id }
-    val blocks = mutableListOf<ProjectBlock>()
-    val anchors = mutableMapOf<String, SessionEntity>()
-    for (folder in projects) {
-        val members = grouped[folder.id].orEmpty()
-        if (members.isEmpty()) blocks.add(ProjectBlock(folder, emptyList()))
-        else anchors[folder.id] = members.find { it.memberKey() == folder.anchor } ?: members.first()
-    }
-    var plain = mutableListOf<SessionEntity>()
-    fun flush() {
-        if (plain.isNotEmpty()) blocks.add(ProjectBlock(null, plain))
-        plain = mutableListOf()
-    }
-    for (row in rows) {
-        val folder = owners[row.memberKey()]
-        if (folder == null) plain.add(row)
-        else if (anchors[folder.id] == row) {
-            flush()
-            blocks.add(ProjectBlock(folder, grouped.getValue(folder.id)))
-        }
-    }
-    flush()
-    return blocks
-}
 
 /** 工程内外的会话和拖动预览共用同一列。 */
 internal val ProjectTileShape = RoundedCornerShape(27)
@@ -315,13 +231,17 @@ internal fun MoveToProject(
     }
 }
 
-/** 只在新建时填写名称。保留筛选范围外的成员，点保存后才更新归属。 */
+/** 粘贴内容可能带控制字符，截断时不能将一个表情拆成半个代理对。 */
+internal fun String.projectNameInput(): String =
+    filterNot { it.isISOControl() }.take(36).dropLastWhile { it.isHighSurrogate() }
+
 @Composable
 internal fun CreateProjectRow(
     projects: List<ConversationProject>, include: String?,
     save: (List<ConversationProject>) -> Unit, dismiss: () -> Unit,
 ) {
-    var name by remember(include) { mutableStateOf("") }
+    // 输入期间临时成员转正，保留正在输入的名称。
+    var name by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     val duplicate = projects.any { it.name.equals(name.trim(), true) }
     val valid = name.isNotBlank() && !duplicate
@@ -334,7 +254,7 @@ internal fun CreateProjectRow(
     LaunchedEffect(focus) { focus.requestFocus() }
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(name, { name = it.take(36) }, Modifier.weight(1f).focusRequester(focus),
+        OutlinedTextField(name, { name = it.projectNameInput() }, Modifier.weight(1f).focusRequester(focus),
             singleLine = true, label = { Text(tr(R.string.docklet_project_name)) }, shape = RoundedCornerShape(14.dp),
             isError = duplicate, supportingText = if (duplicate) ({ Text(tr(R.string.docklet_a_project_with_this_name_already)) }) else null,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -345,7 +265,7 @@ internal fun CreateProjectRow(
 }
 
 @Composable
-private fun ProjectEditSheet(
+internal fun ConversationEditSheet(
     title: String,
     dismiss: () -> Unit,
     save: () -> Unit,
@@ -373,10 +293,18 @@ private fun ProjectEditSheet(
 @Composable
 internal fun ProjectMembers(
     projects: List<ConversationProject>, prompt: ProjectDialog.Members, choices: Map<String, String>,
+    bindings: MemberBindings,
     save: (List<ConversationProject>) -> Unit, dismiss: () -> Unit,
 ) {
-    val target = projects.find { it.id == prompt.id } ?: return
-    var chosen by remember(prompt) { mutableStateOf(target.members) }
+    val target = projects.find { it.id == prompt.id }
+    if (target == null) {
+        LaunchedEffect(prompt) { dismiss() }
+        return
+    }
+    var draft by remember(prompt) { mutableStateOf(ProjectEdits(prompt.id)) }
+    val edits = remember(draft, bindings) { draft.bind(bindings) }
+    if (edits !== draft) SideEffect { draft = edits }
+    val chosen = remember(edits, target) { edits.preview(target).members }
     var filter by remember(prompt) { mutableStateOf("") }
     val colors = MaterialTheme.colorScheme
     val owner = remember(projects) { projects.flatMap { p -> p.members.map { it to p } }.toMap() }
@@ -384,8 +312,8 @@ internal fun ProjectMembers(
         choices.entries.filter { it.value.contains(filter.trim(), true) }
             .sortedByDescending { it.key in target.members }
     }
-    ProjectEditSheet(tr(R.string.docklet_manage_conversations_2), dismiss, subtitle = target.name, save = {
-        save(projects.putProject(target.copy(members = chosen)))
+    ConversationEditSheet(tr(R.string.docklet_manage_conversations_2), dismiss, subtitle = target.name, save = {
+        save(edits.applyTo(projects))
         dismiss()
     }) {
         DockletSearchField(filter, { filter = it }, tr(R.string.docklet_find_sessions_or_history), Modifier.fillMaxWidth())
@@ -397,7 +325,7 @@ internal fun ProjectMembers(
                 val selected = key in chosen
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                     .toggleable(selected, role = Role.Checkbox) { checked ->
-                        chosen = if (checked) chosen + key else chosen - key
+                        draft = edits.select(key, checked, target.members)
                     }.heightIn(min = 48.dp).padding(vertical = 10.dp, horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = selected, onCheckedChange = null)
@@ -422,15 +350,21 @@ internal fun ProjectMembers(
 internal fun ProjectActions(project: ConversationProject, projects: List<ConversationProject>,
     manageMembers: () -> Unit, save: (List<ConversationProject>) -> Unit, dismiss: () -> Unit) {
     var action by remember(project.id) { mutableStateOf("") }
-    var name by remember(project.id) { mutableStateOf(project.name) }
+    var draft by remember(project.id) { mutableStateOf<String?>(null) }
+    val name = draft ?: project.name
     val duplicate = projects.any { it.id != project.id && it.name.equals(name.trim(), true) }
     when (action) {
-        "appearance" -> ProjectAppearance(project, dismiss) { save(projects.putProject(it)); dismiss() }
-        "rename" -> ProjectEditSheet(tr(R.string.docklet_rename_project), dismiss, valid = name.isNotBlank() && !duplicate, save = {
-            save(projects.putProject(project.copy(name = name.trim())))
-            dismiss()
-        }) {
-            OutlinedTextField(name, { name = it.take(36) }, Modifier.fillMaxWidth(), label = { Text(tr(R.string.docklet_project_name)) },
+        "appearance" -> ProjectAppearance(project, dismiss) { save(it.applyTo(projects)); dismiss() }
+        "rename" -> ConversationEditSheet(
+            tr(R.string.docklet_rename_project), dismiss,
+            valid = name.isNotBlank() && name.trim() != project.name && !duplicate,
+            save = {
+                save(projects.putProject(project.copy(name = name.trim())))
+                dismiss()
+            },
+        ) {
+            OutlinedTextField(name, { draft = it.projectNameInput().takeUnless { text -> text == project.name } },
+                Modifier.fillMaxWidth(), label = { Text(tr(R.string.docklet_project_name)) },
                 singleLine = true, shape = RoundedCornerShape(14.dp), isError = duplicate,
                 supportingText = { if (duplicate) Text(tr(R.string.docklet_a_project_with_this_name_already)) })
         }
@@ -480,12 +414,12 @@ internal fun projectColor(name: String?): Color {
 
 /** 先预览再保存，取消不更改归属或配色。 */
 @Composable
-private fun ProjectAppearance(project: ConversationProject, dismiss: () -> Unit, save: (ConversationProject) -> Unit) {
-    var chosen by remember(project.id) { mutableStateOf(project.tint) }
-    var symbol by remember(project.id) { mutableStateOf(project.symbol) }
-    val preview = project.copy(icon = symbol.key, tint = chosen)
-    val ink = projectColor(chosen)
-    ProjectEditSheet(tr(R.string.docklet_icon_and_color), dismiss, save = { save(preview) }) {
+private fun ProjectAppearance(project: ConversationProject, dismiss: () -> Unit, save: (ProjectEdits) -> Unit) {
+    var edits by remember(project.id) { mutableStateOf(ProjectEdits(project.id)) }
+    val preview = edits.preview(project)
+    val symbol = preview.symbol
+    val ink = projectColor(preview.tint)
+    ConversationEditSheet(tr(R.string.docklet_icon_and_color), dismiss, save = { save(edits) }) {
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -501,7 +435,9 @@ private fun ProjectAppearance(project: ConversationProject, dismiss: () -> Unit,
                             val active = option == symbol
                             Box(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(12.dp))
                                 .background(if (active) ink.copy(alpha = .12f) else Color.Transparent)
-                                .selectable(active, role = Role.RadioButton, onClick = { symbol = option }),
+                                .selectable(active, role = Role.RadioButton, onClick = {
+                                    edits = edits.copy(icon = option.key.takeUnless { it == project.icon })
+                                }),
                                 contentAlignment = Alignment.Center) {
                                 Icon(option.image, option.label, Modifier.size(24.dp),
                                     tint = if (active) ink else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -513,10 +449,12 @@ private fun ProjectAppearance(project: ConversationProject, dismiss: () -> Unit,
                 Column(Modifier.selectableGroup()) {
                     for (line in palette.keys.chunked(4)) Row(Modifier.fillMaxWidth()) {
                         for (name in line) {
-                            val selected = chosen == name
+                            val selected = preview.tint == name
                             val swatch = projectColor(name)
                             Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-                                .selectable(selected, role = Role.RadioButton, onClick = { chosen = name }).padding(vertical = 5.dp),
+                                .selectable(selected, role = Role.RadioButton, onClick = {
+                                    edits = edits.copy(tint = name.takeUnless { it == project.tint })
+                                }).padding(vertical = 5.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Box(Modifier.size(36.dp).border(2.dp, if (selected) swatch else Color.Transparent, CircleShape)
                                     .padding(4.dp).background(swatch, CircleShape), contentAlignment = Alignment.Center) {
@@ -528,7 +466,9 @@ private fun ProjectAppearance(project: ConversationProject, dismiss: () -> Unit,
                         }
                     }
                 }
-                TextButton(onClick = { symbol = ProjectIcon.Folder; chosen = "默认" }) { Text(tr(R.string.docklet_restore_default)) }
+                TextButton(onClick = { edits = edits.copy(icon = ProjectIcon.Folder.key, tint = "默认") }) {
+                    Text(tr(R.string.docklet_restore_default))
+                }
             }
         }
     }

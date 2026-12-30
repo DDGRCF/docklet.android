@@ -83,6 +83,8 @@ class HistoryGroupsTest {
         val rows = listOf(root, other, tool, child)
         fun titles(session: SessionEntity) = historyWithLiveTitles(rows, liveConversations(listOf(session)))
         assertEquals(listOf(root.copy(title = live.title), other, tool, child), titles(live))
+        assertEquals(rows, titles(live.copy(title = live.sid)))
+        assertEquals(rows, titles(live.copy(title = live.convId)))
         assertEquals(rows, titles(live.copy(title = "pi")))
         assertEquals(rows, titles(live.copy(title = " ")))
         assertEquals(rows, titles(live.copy(live = false)))

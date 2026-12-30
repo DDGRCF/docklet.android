@@ -98,7 +98,31 @@ message Frame {
     WebPreviewResponse web_preview_resp = 101;
     WorkstationStatsRequest workstation_stats = 102;
     WorkstationStatsResponse workstation_stats_resp = 103;
+    MetadataSyncRequest metadata_sync = 104;
+    MetadataSyncResponse metadata_sync_resp = 105;
   }
+}
+
+// 工作站元数据以字段和对象为键。写入携带上次确认的版本，响应使用工作站分配的版本。
+message MetadataItem {
+  string field = 1;
+  string entity_id = 2;
+  string content = 3;
+  bool deleted = 4;
+  int64 revision = 5;
+  string operation_id = 6;
+}
+
+message MetadataSyncRequest {
+  int64 after_revision = 1;
+  repeated MetadataItem mutations = 2; // 最多 64 条。为空时仅拉取。
+}
+
+message MetadataSyncResponse {
+  repeated MetadataItem changes = 1;
+  repeated MetadataItem results = 2; // 与 mutations 同序，冲突时返回当前生效的值。
+  int64 next_revision = 3;
+  bool has_more = 4;
 }
 
 // Read only. One bounded snapshot per request, never a subscription.

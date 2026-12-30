@@ -2,6 +2,20 @@
 // 2026-12-22 历史返回定位、正文结果和文件夹式会话工程。
 package dev.ddgrcf.docklet.ui
 
+import dev.ddgrcf.docklet.data.projects.ConversationOrder
+import dev.ddgrcf.docklet.data.projects.ConversationProject
+import dev.ddgrcf.docklet.data.projects.InsertAt
+import dev.ddgrcf.docklet.data.projects.MemberBindings
+import dev.ddgrcf.docklet.data.projects.ProjectBlock
+import dev.ddgrcf.docklet.data.projects.bindSessions
+import dev.ddgrcf.docklet.data.projects.memberKey
+import dev.ddgrcf.docklet.data.projects.orderKey
+import dev.ddgrcf.docklet.data.projects.orderedBlocks
+import dev.ddgrcf.docklet.data.projects.projectBlocks
+import dev.ddgrcf.docklet.data.projects.projectTitle
+import dev.ddgrcf.docklet.data.projects.putProject
+import dev.ddgrcf.docklet.data.projects.sessionMemberKey
+import dev.ddgrcf.docklet.data.projects.temporaryMemberKey
 import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.i18n.quantity
 import dev.ddgrcf.docklet.i18n.tr
@@ -10,8 +24,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.animation.animateColorAsState
 import dev.ddgrcf.docklet.data.HistoryHit
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.CallSplit
@@ -234,7 +246,7 @@ fun BridgeScreen(
         onBack = onBack,
         onRefresh = { vm.refresh(userInitiated = true) },
         onClickSession = { s ->
-            val resolvedTitle = s.title?.takeIf { it.isNotBlank() } ?: s.sid
+            val resolvedTitle = s.displayName()
             onOpenSession(s.sid, s.tool, resolvedTitle, s.convId ?: "", !s.sid.isDesktopLink() && vm.isStructured(s.tool))
         },
         onClickHistory = onOpenHistory,
@@ -341,6 +353,7 @@ internal fun BridgeContent(
     var pendingStopSession by remember { mutableStateOf<SessionEntity?>(null) }
     var sheetSession by remember(bridgeId) { mutableStateOf<SessionEntity?>(null) }
     var handoverSource by remember { mutableStateOf<SessionEntity?>(null) }
+    var rename by remember(bridgeId) { mutableStateOf<RenameConversation?>(null) }
     var sheetHistory by remember(bridgeId) { mutableStateOf<HistoryEntity?>(null) }
     val avatars = if (!isDemo && bridgeId.isNotBlank() && LocalAvatarBridgeId.current == bridgeId)
         LocalAgentIdentities.current else null
@@ -378,44 +391,46 @@ internal fun BridgeContent(
     }
     val context = androidx.compose.ui.platform.LocalContext.current
     var today by remember { mutableStateOf(LocalDate.now()) }
-    val savedProjects = projectState.value
-    val orderKey = "order:$bridgeId"
-    var savedOrder by remember(bridgeId) {
-        mutableStateOf(prefs.getString(orderKey, null)?.let { Json.decodeFromString<ConversationOrder>(it) } ?: ConversationOrder())
-    }
+    val saved = projectState.snapshot
     // 已中断的实例只参与工程和顺序的标识迁移，会话列表始终只用当前实例。
-    val bindings = remember(sessions, previousSessions) { sessions + previousSessions }
-    val pinned = remember(storedPins, bindings) {
+    val bindingRows = remember(sessions, previousSessions) { sessions + previousSessions }
+    val bindings = remember(bindingRows) { MemberBindings(bindingRows) }
+    val pinned = remember(storedPins, bindingRows) {
         if (storedPins.isEmpty()) storedPins else storedPins.toMutableSet().apply {
-            for (row in bindings) {
+            for (row in bindingRows) {
                 if (remove("$bridgeId:${row.temporaryMemberKey()}")) add(row.pinKey())
             }
         }
     }
     fun togglePin(id: String) = savePins(if (id in pinned) pinned - id else pinned + id)
-    val projects = remember(savedProjects, bindings) { savedProjects.bindSessions(bindings) }
+    val projects = remember(saved.projects, bindings) { saved.projects.bindSessions(bindings) }
     val owners = remember(projects) { projects.flatMap { p -> p.members.map { it to p } }.toMap() }
     val allBlocks = remember(namedSessions, projects) { projectBlocks(namedSessions, projects, owners) }
     val listReady = sessionsReady && (!loading || sessions.isNotEmpty())
-    val order = remember(savedOrder, bindings, allBlocks, listReady) {
-        if (listReady) savedOrder.bind(bindings).reconcile(allBlocks, owners) else savedOrder
-    }
-    fun saveOrder(next: ConversationOrder) {
-        savedOrder = next
-        if (!isDemo) prefs.edit().putString(orderKey, Json.encodeToString(next)).apply()
+    val order = remember(saved.order, bindings, allBlocks, listReady) {
+        if (listReady) saved.order.bind(bindings).reconcile(allBlocks, owners) else saved.order
     }
     var projectDialog by remember(bridgeId) { mutableStateOf<ProjectDialog?>(null) }
+    val boundDialog = when (val prompt = projectDialog) {
+        is ProjectDialog.Move -> bindings.keys[prompt.key]?.let { prompt.copy(key = it) } ?: prompt
+        is ProjectDialog.Create -> prompt.include?.let { bindings.keys[it] }?.let { prompt.copy(include = it) } ?: prompt
+        else -> prompt
+    }
+    if (boundDialog !== projectDialog) SideEffect { projectDialog = boundDialog }
     var expanded by rememberSaveable(bridgeId) { mutableStateOf(emptySet<String>()) }
     var group by rememberSaveable(bridgeId) { mutableStateOf("") }
-    fun saveProjects(next: List<ConversationProject>) {
-        projectState.save(next)
+    fun saveLayout(next: List<ConversationProject>, sorted: ConversationOrder) {
+        if (projectState.snapshot !== saved) return
+        projectState.save(next, sorted, saved)
         if (next.none { it.id == group }) group = ""
         expanded = expanded.intersect(next.map { it.id })
     }
-    LaunchedEffect(bridgeId, order, projects, pinned) {
+    fun saveProjects(next: List<ConversationProject>) = saveLayout(next, projectState.snapshot.order)
+    LaunchedEffect(bridgeId, saved, order, projects, pinned) {
         if (pinned != storedPins) savePins(pinned)
-        if (order != savedOrder) saveOrder(order)
-        if (projects != savedProjects && projectState.value == savedProjects) saveProjects(projects)
+        if ((projects != saved.projects || order != saved.order) && projectState.snapshot == saved) {
+            saveLayout(projects, order)
+        }
     }
     val blocks = remember(allBlocks, order, pinned) {
         orderedBlocks(allBlocks, order) { it.pinKey() in pinned }
@@ -486,7 +501,7 @@ internal fun BridgeContent(
     LaunchedEffect(relatedKey, relatedGroup == null) {
         if (relatedGroup == null) relatedKey = null
     }
-    fun title(h: HistoryEntity) = h.title?.takeIf { it.isNotBlank() } ?: h.convId
+    fun title(h: HistoryEntity) = conversationTitle(null, h)
     val sessionsListState = rememberLazyListState()
     val historyListState = rememberLazyListState()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -509,6 +524,10 @@ internal fun BridgeContent(
         }
     }
     val drag = remember(bridgeId) { ProjectDrag() }
+    val frozen = drag.source != null || drag.holdLayout
+    LaunchedEffect(projectState, frozen) {
+        if (!frozen) projectState.collectUpdates { drag.source == null && !drag.holdLayout }
+    }
     val holdRows = drag.holdLayout || (drag.source != null && drag.landing == null && term.isBlank())
     val sections = remember(blocks, expanded, term, matches.first, holdRows) {
         when {
@@ -518,9 +537,9 @@ internal fun BridgeContent(
         }
     }
     val bySid = remember(sessions) { sessions.associateBy { it.sid } }
-    fun display(s: SessionEntity) = s.title ?: s.sid
+    fun display(s: SessionEntity) = s.displayName()
     val newName = remember(drag.source, projects) {
-        drag.source?.session?.let { projectTitle(display(it), projects) }.orEmpty()
+        drag.source?.session?.let { projectTitle(display(it), projects, tr(R.string.docklet_new_project)) }.orEmpty()
     }
     val gesture = if (tabIdx != 0) Modifier else projectGestures(drag, sessionsListState,
         resolve = resolve@{ source, key ->
@@ -565,33 +584,17 @@ internal fun BridgeContent(
         drop = { source, target ->
             val insertion = target.insert
             if (target.remove || insertion != null) {
-                val old = blockByRow[source.sid]
-                val destination = target.folder?.let { id -> projects.first { it.id == id } }
-                val nextProjects = when {
-                    destination != null -> projects.putProject(destination.copy(members = destination.members + source.key))
-                    target.remove -> projects.removeMember(source.key)
-                    else -> projects
-                }
-                var nextOrder = order
-                val dissolved = old?.folder != null && nextProjects.none { it.id == old.folder.id }
-                val replacement = if (dissolved) old?.rows?.firstOrNull { it.memberKey() != source.key }?.memberKey() else null
-                if (replacement != null) nextOrder = nextOrder.replace(requireNotNull(old).orderKey(), replacement)
-                if (insertion != null) {
-                    val visible = if (insertion.scope.isEmpty()) {
-                        blocks.mapNotNull { if (dissolved && it == old) replacement else it.orderKey() }
-                    } else blockByRow["folder:${insertion.scope}"]?.rows.orEmpty().map { it.memberKey() }
-                    val anchor = if (dissolved && insertion.anchor == old?.orderKey()) replacement else insertion.anchor
-                    if (anchor != null) nextOrder = nextOrder.move(insertion.scope, visible, source.key, anchor, insertion.after)
-                }
-                if (nextOrder != order) saveOrder(nextOrder)
-                if (nextProjects != projects) saveProjects(nextProjects)
+                val moved = saved.copy(projects = projects, order = order).move(
+                    source.key, blockByRow[source.sid], blocks, target.remove, insertion,
+                )
+                saveLayout(moved.projects, moved.order)
                 source.sid
             } else {
                 val folder = if (target.folder != null) projects.first { it.id == target.folder }
                     else ConversationProject(java.util.UUID.randomUUID().toString(), target.name,
                         setOfNotNull(target.other), automatic = true, anchor = target.other)
-                if (target.other != null) saveOrder(order.replace(target.other, "folder:${folder.id}"))
-                saveProjects(projects.putProject(folder.copy(members = folder.members + source.key)))
+                val nextOrder = target.other?.let { order.replace(it, "folder:${folder.id}") } ?: order
+                saveLayout(projects.putProject(folder.copy(members = folder.members + source.key)), nextOrder)
                 if (searching) { searching = false; query = "" }
                 drag.landedFolder = folder.id
                 if (folder.id in expanded) source.sid else "folder:${folder.id}"
@@ -896,7 +899,7 @@ internal fun BridgeContent(
                     },
                 )
             }
-            (projectDialog as? ProjectDialog.Create)?.let { prompt ->
+            (boundDialog as? ProjectDialog.Create)?.let { prompt ->
                 CreateProjectRow(projects, prompt.include, { next ->
                     saveProjects(next)
                     projectDialog = null
@@ -1212,7 +1215,7 @@ internal fun BridgeContent(
         }
     }
 
-    when (val prompt = projectDialog) {
+    when (val prompt = boundDialog) {
         is ProjectDialog.Actions -> projects.find { it.id == prompt.id }?.let { folder ->
             ProjectActions(folder, projects, { projectDialog = ProjectDialog.Members(folder.id) }, ::saveProjects) {
                 projectDialog = null
@@ -1228,7 +1231,7 @@ internal fun BridgeContent(
                     namedHistory.forEach { h -> putIfAbsent(h.memberKey(), title(h)) }
                 }
             }
-            ProjectMembers(projects, prompt, choices, ::saveProjects) { projectDialog = null }
+            ProjectMembers(projects, prompt, choices, bindings, ::saveProjects) { projectDialog = null }
         }
         null -> Unit
     }
@@ -1239,7 +1242,7 @@ internal fun BridgeContent(
             onDismissRequest = { pendingStopSession = null },
             title = { Text(tr(if (target.sid.isDesktopLink()) R.string.desktop_detach else R.string.docklet_stop_and_remove_session)) },
             text = { Text(if (target.sid.isDesktopLink()) tr(R.string.desktop_detach_hint)
-                else tr(R.string.docklet_this_will_stop_the_locally_running, target.title ?: target.sid)) },
+                else tr(R.string.docklet_this_will_stop_the_locally_running, target.displayName())) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -1276,7 +1279,11 @@ internal fun BridgeContent(
         }
     }
 
-    sheetSession?.let { s ->
+    rename?.let { RenameConversationSheet(bridgeId, it) { rename = null } }
+
+    sheetSession?.let { selected ->
+        val s = bindings.resolve(selected)
+        if (s !== selected) SideEffect { sheetSession = s }
         val activity = if (s.live) sessionActivities[s.sid] ?: s.toFallbackActivity() else null
         ActionSheet(
             onDismissRequest = { sheetSession = null },
@@ -1297,6 +1304,10 @@ internal fun BridgeContent(
                     showNotice(if (wasPinned) tr(R.string.docklet_unpinned) else tr(R.string.docklet_session_pinned))
                 },
             )
+            if (!isDemo) RenameConversationAction(s.tool, s.convId, s.sid, s.cwd, display(s)) {
+                sheetSession = null
+                rename = it
+            }
             ProjectMoveAction(owners[s.memberKey()]) {
                 sheetSession = null
                 projectDialog = ProjectDialog.Move(s.memberKey())
@@ -1426,6 +1437,10 @@ internal fun BridgeContent(
                     showNotice(if (wasPinned) tr(R.string.docklet_unpinned) else tr(R.string.docklet_session_pinned))
                 },
             )
+            if (!isDemo) RenameConversationAction(h.tool, h.convId, live?.sid, h.cwd, title(h)) {
+                sheetHistory = null
+                rename = it
+            }
             ProjectMoveAction(owners[h.memberKey()]) {
                 sheetHistory = null
                 projectDialog = ProjectDialog.Move(h.memberKey())
@@ -1535,13 +1550,13 @@ internal fun BridgeContent(
                     if (avatars != null && avatar != null && sid.isNotBlank()) {
                         avatar.bind(avatars, AvatarSession(tool, convId.orEmpty(), sid))
                     }
-                    val stored = projectState.value
+                    val stored = projectState.snapshot.projects
                     val folder = if (newName == null) stored.find { it.id == projectId }
                     else stored.find { it.name.equals(newName, ignoreCase = true) }
                         ?: ConversationProject(java.util.UUID.randomUUID().toString(), newName, emptySet())
                     if (folder != null && sid.isNotBlank()) {
                         val key = sessionMemberKey(tool, sid, convId)
-                        saveProjects(stored.putProject(folder.copy(members = folder.members + key)))
+                        projectState.save(stored.putProject(folder.copy(members = folder.members + key)))
                     }
                 }
             },
@@ -1704,7 +1719,7 @@ private fun SessionListRow(
 private fun SessionItemRow(
     session: SessionEntity,
     activity: SessionLiveActivity,
-    displayTitle: String = session.title ?: session.sid,
+    displayTitle: String = session.displayName(),
     relatedCount: Int = 0,
     running: Int = 0,
     onOpenRelated: () -> Unit = {},
@@ -1923,7 +1938,7 @@ private fun StartSessionSheet(
                         val focus = remember { FocusRequester() }
                         LaunchedEffect(focus) { focus.requestFocus() }
                         OutlinedTextField(
-                            draftName.orEmpty(), { draftName = it.take(36) },
+                            draftName.orEmpty(), { draftName = it.projectNameInput() },
                             Modifier.fillMaxWidth().padding(top = 6.dp).focusRequester(focus),
                             singleLine = true, label = { Text(tr(R.string.docklet_project_name)) },
                             shape = RoundedCornerShape(14.dp), isError = duplicate,

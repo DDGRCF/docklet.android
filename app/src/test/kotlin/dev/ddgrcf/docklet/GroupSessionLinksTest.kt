@@ -1,5 +1,16 @@
 package dev.ddgrcf.docklet
 
+import dev.ddgrcf.docklet.data.metadata.MetadataKey
+import dev.ddgrcf.docklet.data.projects.ProjectRepository
+import dev.ddgrcf.docklet.data.projects.ProjectSnapshot
+import dev.ddgrcf.docklet.data.projects.ConversationProject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
+import dev.ddgrcf.docklet.data.projects.ConversationOrder
+import dev.ddgrcf.docklet.data.projects.PreferenceProjectRepository
+import dev.ddgrcf.docklet.data.projects.removeMember
+import dev.ddgrcf.docklet.data.projects.sessionMemberKey
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import dev.ddgrcf.docklet.proto.v1.AgentGroup
@@ -15,7 +26,8 @@ import org.robolectric.RobolectricTestRunner
 class GroupSessionLinksTest {
     private val context get() = ApplicationProvider.getApplicationContext<Context>()
     private val bridge = "synthetic-workstation"
-    private fun store() = ConversationProjectsState(context, bridge)
+    private fun store(id: String = bridge) =
+        ConversationProjectsState(PreferenceProjectRepository(context.getSharedPreferences("conversation_view", 0), id))
     private val identities by lazy { AgentIdentities(context, bridge) }
     private val pi = AgentGroupMember(tool = "pi", session_id = "p", conversation_id = "one")
     private val codex = AgentGroupMember(tool = "codex", session_id = "c", conversation_id = "one", automatic = true)
@@ -32,36 +44,78 @@ class GroupSessionLinksTest {
         val original = ConversationProject("manual", "项目验收", setOf(pi.key()), tint = "青")
         state.save(listOf(original))
         update(state, pi, codex.copy(conversation_id = "_pending_c"))
-        assertEquals(listOf(original), state.value)
+        assertEquals(listOf(original), state.snapshot.projects)
         update(state, pi, codex)
-        assertEquals(original, state.value.first())
-        assertEquals("项目验收 (2)", state.value.last().name)
-        assertEquals(setOf(codex.key()), state.value.last().members)
-        val project = state.value.last()
+        assertEquals(original, state.snapshot.projects.first())
+        assertEquals("项目验收 (2)", state.snapshot.projects.last().name)
+        assertEquals(setOf(codex.key()), state.snapshot.projects.last().members)
+        val project = state.snapshot.projects.last()
         state.save(listOf(original, project.copy(name = "我的验收")))
         state.accept(AgentGroupResponse(groups = listOf(group.copy(profiles = listOf(pi, claude, codex)))), identities, true)
         val reloaded = store()
-        assertEquals(listOf(original, project.copy(name = "我的验收", members = setOf(codex.key(), claude.key()))), reloaded.value)
-        assertTrue(ConversationProjectsState(context, "other-station").value.isEmpty())
+        assertEquals(listOf(original, project.copy(name = "我的验收", members = setOf(codex.key(), claude.key()))), reloaded.snapshot.projects)
+        assertTrue(store("other-station").snapshot.projects.isEmpty())
+    }
+
+    @Test fun membershipOrderAndGroupBindingsSurviveOneReload() {
+        val state = store()
+        update(state, pi, codex)
+        val folder = state.snapshot.projects.single()
+        val order = ConversationOrder(mapOf("" to listOf("folder:${folder.id}", pi.key()), folder.id to listOf(codex.key())))
+        state.save(state.snapshot.projects.removeMember(pi.key()), order)
+        val restored = store()
+        assertEquals(state.snapshot, restored.snapshot)
+        update(restored, pi, codex)
+        assertEquals(state.snapshot, restored.snapshot)
+        assertTrue(store("other-station").snapshot.order.scopes.isEmpty())
+    }
+
+    @Test fun remoteRefreshDoesNotEchoOrOverrideTheDragAndStaleCallbacksAreIgnored() = runTest {
+        val updatesFlow = MutableStateFlow<Map<MetadataKey, String?>>(emptyMap())
+        var published = 0
+        var persisted = ProjectSnapshot()
+        val state = ConversationProjectsState(object : ProjectRepository {
+            override val updates = updatesFlow
+            override fun read() = persisted
+            override fun write(previous: ProjectSnapshot, next: ProjectSnapshot) { persisted = next }
+            override fun publish(previous: ProjectSnapshot, next: ProjectSnapshot) { published++ }
+        })
+        val old = state.snapshot
+        val name = MetadataKey("project.name", "a")
+        val paused = backgroundScope.launch { state.collectUpdates { false } }
+        updatesFlow.value = mapOf(name to "First")
+        testScheduler.runCurrent()
+        assertEquals(old, state.snapshot)
+        paused.cancel()
+        updatesFlow.value = mapOf(name to "Second")
+        backgroundScope.launch { state.collectUpdates { true } }
+        testScheduler.runCurrent()
+        assertEquals("Second", persisted.projects.single().name)
+        state.save(emptyList(), base = old)
+        assertEquals("Second", state.snapshot.projects.single().name)
+        assertEquals(0, published)
+        state.save(emptyList())
+        assertEquals(1, published)
+        assertTrue(persisted.projects.isEmpty())
     }
 
     @Test fun manualMovesUnlinkingAndDeletionNeverStealOrRemoveMembers() {
         val state = store()
         update(state, pi, codex)
-        val project = state.value.single()
-        state.save(state.value.removeMember(pi.key()))
+        val project = state.snapshot.projects.single()
+        state.save(state.snapshot.projects.removeMember(pi.key()))
         val reloaded = store()
         update(reloaded, pi, codex)
-        assertEquals(setOf(codex.key()), reloaded.value.single().members)
+        assertEquals(setOf(codex.key()), reloaded.snapshot.projects.single().members)
         reloaded.save(emptyList())
         update(reloaded, pi, codex)
-        assertTrue(reloaded.value.isEmpty())
+        assertTrue(reloaded.snapshot.projects.isEmpty())
         update(reloaded, pi, codex, claude)
-        assertEquals(setOf(claude.key()), reloaded.value.single().members)
-        assertEquals(project.id, reloaded.value.single().id)
+        assertEquals(setOf(claude.key()), reloaded.snapshot.projects.single().members)
+        assertEquals(project.id, reloaded.snapshot.projects.single().id)
         update(reloaded, pi, codex)
         reloaded.accept(AgentGroupResponse(), identities, true)
-        assertEquals(setOf(claude.key()), reloaded.value.single().members)
+        assertEquals(setOf(claude.key()), reloaded.snapshot.projects.single().members)
     }
 
     @Test fun pendingOwnershipIsPreservedAndToolsCannotAliasOneAnother() {
@@ -69,9 +123,9 @@ class GroupSessionLinksTest {
         val prior = ConversationProject("personal", "已有工程", setOf(sessionMemberKey(pi.tool, pi.session_id, null)))
         state.save(listOf(prior))
         update(state, pi, codex)
-        assertEquals(prior, state.value.first())
-        assertEquals(setOf(codex.key()), state.value.last().members)
-        assertFalse(pi.key() in state.value.last().members)
+        assertEquals(prior, state.snapshot.projects.first())
+        assertEquals(setOf(codex.key()), state.snapshot.projects.last().members)
+        assertFalse(pi.key() in state.snapshot.projects.last().members)
     }
 
     @Test fun onlyChosenAvatarTransfersToANewAutomaticSessionAndClearingIsPermanent() {

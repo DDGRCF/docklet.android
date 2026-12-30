@@ -125,7 +125,7 @@ class InlineHtmlPreviewTest {
         val markdown = mutableStateOf(streamingMarkdown(open))
         compose.setContent {
             DockletTheme(darkTheme = false) {
-                MarkdownContent(markdown.value, Color.Black, {}, htmlSession = rememberHtmlSession("a"))
+                MarkdownContent(markdown.value, Color.Black, {}, htmlSession = rememberHtmlSession("a"), streaming = true)
             }
         }
         val card = compose.onNodeWithTag("html_card")
@@ -139,6 +139,22 @@ class InlineHtmlPreviewTest {
         compose.runOnIdle { markdown.value = closed.replace("html-preview", "html") }
         card.assertDoesNotExist()
         compose.onNodeWithTag("document_thumbnail").assertExists()
+    }
+
+    @Test
+    fun stoppedOrTruncatedPageDoesNotWaitForeverOrRunPartialScript() {
+        val streaming = mutableStateOf(true)
+        compose.setContent {
+            DockletTheme(darkTheme = false) {
+                MarkdownContent(open, Color.Black, {}, htmlSession = rememberHtmlSession("incomplete"), streaming = streaming.value)
+            }
+        }
+        compose.onNodeWithText("等待 HTML 内容完整…").assertExists()
+        compose.runOnIdle { streaming.value = false }
+        compose.onNodeWithText("等待 HTML 内容完整…").assertDoesNotExist()
+        compose.onNodeWithText("网页内容不完整", substring = true).assertExists()
+        compose.onNodeWithTag("html_interact").assertIsNotEnabled()
+        compose.onNodeWithTag("html_live").assertDoesNotExist()
     }
 
     @Test

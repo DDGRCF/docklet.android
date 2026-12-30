@@ -2022,11 +2022,17 @@ class AppUiTest {
                 )
             }
         }
-        composeRule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("已注册设备"))
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("已注册设备").performClick()
+        composeRule.onNode(hasScrollToIndexAction()).performScrollToIndex(3)
+        val devicesRow = composeRule.onNodeWithText("已注册设备")
+        devicesRow.performScrollTo().assertIsDisplayed()
+        val before = devicesRow.fetchSemanticsNode().boundsInRoot.top
+        devicesRow.performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("电脑 · 离线").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("返回设置").performClick()
+        composeRule.waitForIdle()
+        val returned = composeRule.onNodeWithText("已注册设备").assertIsDisplayed()
+        assertEquals(before, returned.fetchSemanticsNode().boundsInRoot.top, 1f)
     }
 
     @Test

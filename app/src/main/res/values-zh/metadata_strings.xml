@@ -1,0 +1,5 @@
+<resources>
+    <string name="docklet_rename_conversation">重命名对话</string>
+    <string name="docklet_conversation_name">对话标题</string>
+    <string name="docklet_conversation_name_reset">清空自定义标题可恢复 Agent 标题。</string>
+</resources>

@@ -4,6 +4,7 @@
     <string name="chat_html_stop">Stop</string>
     <string name="chat_html_hint">Tap to open the interactive page</string>
     <string name="chat_html_incomplete">Waiting for the complete HTML block…</string>
+    <string name="chat_html_unfinished">This web page is incomplete. Ask the agent to regenerate the full page.</string>
     <string name="chat_html_unavailable">Preview unavailable. You can still view the source.</string>
     <string name="chat_quota_loading">Checking quota</string>
     <string name="chat_quota_unavailable">No quota data</string>

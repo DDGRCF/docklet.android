@@ -2,6 +2,7 @@
 // 2026-12-22 验证工程归属、历史定位和正文搜索。
 package dev.ddgrcf.docklet
 
+import dev.ddgrcf.docklet.data.projects.*
 import dev.ddgrcf.docklet.ui.*
 import dev.ddgrcf.docklet.data.UiPart
 import dev.ddgrcf.docklet.data.bindRestoredConversation
@@ -49,7 +50,8 @@ class HistoryFinderTest {
     @Test fun projects() {
         val pending = active.copy(convId = null)
         val first = ConversationProject("a", "A", setOf(pending.memberKey()))
-        val bound = listOf(first).bindSessions(listOf(active))
+        val bindings = MemberBindings(listOf(active))
+        val bound = listOf(first).bindSessions(bindings)
         assertEquals(setOf(row.memberKey()), bound.single().members)
         assertEquals(row.memberKey(), active.copy(sid = "new").memberKey())
         assertNotEquals(row.copy(tool = "pi").memberKey(), active.memberKey())
@@ -58,7 +60,7 @@ class HistoryFinderTest {
         val moved = renamed.putProject(ConversationProject("c", "C", setOf(row.memberKey())))
         assertTrue(moved.first().members.isEmpty())
         assertEquals(bound.single().members, moved.last().members)
-        assertEquals(moved, listOf(first, moved.last()).bindSessions(listOf(active)).mapIndexed { i, p -> if (i == 0) p.copy(name = "B") else p })
+        assertEquals(moved, listOf(first, moved.last()).bindSessions(bindings).mapIndexed { i, p -> if (i == 0) p.copy(name = "B") else p })
     }
 
     @Test fun restoredEmptyConversationsKeepProjectWithoutFirstMessage() {
@@ -124,9 +126,9 @@ class HistoryFinderTest {
     /** 同名加编号，多行标题取首个非空行，避免截断代理对。 */
     @Test fun dropNames() {
         val existing = listOf(ConversationProject("a", "Task", emptySet()))
-        assertEquals("task (2)", projectTitle("\n task \nother", existing))
-        assertEquals("新工程", projectTitle("  ", existing))
-        assertEquals("a".repeat(35), projectTitle("a".repeat(35) + "🌲", existing))
+        assertEquals("task (2)", projectTitle("\n task \nother", existing, "新工程"))
+        assertEquals("新工程", projectTitle("  ", existing, "新工程"))
+        assertEquals("a".repeat(35), projectTitle("a".repeat(35) + "🌲", existing, "新工程"))
     }
 
     /** 移出后解散自动工程。改名再改回仍保留。 */
@@ -176,7 +178,7 @@ class HistoryFinderTest {
         assertEquals(listOf("y", "x", "folder:a"), order.sorted("", keys, { it == "y" }) { it })
         assertEquals(listOf("q", "p"), order.scopes["a"])
         val pending = active.copy(convId = null)
-        val bound = order.move("", keys, pending.memberKey(), "x", true).bind(listOf(active))
+        val bound = order.move("", keys, pending.memberKey(), "x", true).bind(MemberBindings(listOf(active)))
         assertEquals(active.memberKey(), bound.scopes.getValue("")[2])
     }
 
@@ -215,7 +217,7 @@ class HistoryFinderTest {
         assertEquals(other, sorted.first().rows.single())
         assertEquals(listOf(pinned, pending, active), sorted.last().rows)
         val bound = pending.copy(convId = "bound")
-        assertEquals(bound.memberKey(), order.bind(listOf(bound)).scopes.getValue(folder.id).first())
+        assertEquals(bound.memberKey(), order.bind(MemberBindings(listOf(bound))).scopes.getValue(folder.id).first())
         assertEquals(listOf(pending, active, pinned), orderedBlocks(current, order) { false }.last().rows)
     }
 

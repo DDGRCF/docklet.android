@@ -910,4 +910,13 @@ class PulseAndCurrentActionTest {
         val turns = groupMessagesIntoChatTurns(messages) { partsByKey[it].orEmpty() }
         assertEquals(listOf(10L, 11L), turns.map { (it as ChatTurn.User).seq })
     }
+
+    @Test
+    fun streamingCodeKeepsStatusWordsWhitespaceAndClosingFences() {
+        for (marker in listOf("```", "~~~~")) {
+            val page = "$marker" + "html-preview\n<pre>\nworking  \n\n\nloading\n=====\n~~~\n</pre>\n$marker"
+            val raw = "----working-----\n$page\n── ⠙ Working... ──"
+            assertEquals(page, sanitizeStreamingDraftText(raw))
+        }
+    }
 }

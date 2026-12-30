@@ -2,6 +2,12 @@
 // 2026-12-22 用合成会话验证工程面板和历史返回位置。
 package dev.ddgrcf.docklet
 
+import dev.ddgrcf.docklet.data.metadata.MetadataSync
+import dev.ddgrcf.docklet.data.metadata.ConversationNames
+import androidx.compose.runtime.collectAsState
+import dev.ddgrcf.docklet.data.projects.ConversationProject
+import dev.ddgrcf.docklet.data.projects.PreferenceProjectRepository
+import dev.ddgrcf.docklet.data.projects.memberKey
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -11,9 +17,7 @@ import dev.ddgrcf.docklet.core.store.SessionEntity
 import dev.ddgrcf.docklet.data.SessionActivityState
 import dev.ddgrcf.docklet.data.SessionLiveActivity
 import dev.ddgrcf.docklet.ui.BridgeContent
-import dev.ddgrcf.docklet.ui.ConversationProject
 import dev.ddgrcf.docklet.ui.ConversationProjectsState
-import dev.ddgrcf.docklet.ui.memberKey
 import dev.ddgrcf.docklet.ui.theme.DockletTheme
 import dev.ddgrcf.docklet.ui.withPreviousHistory
 import org.junit.Rule
@@ -27,6 +31,56 @@ import org.robolectric.annotation.Config
 @Config(sdk = [30], qualifiers = "zh-rCN-w411dp-h880dp")
 class ConversationProjectUiTest {
     @get:Rule val ui = createComposeRule()
+
+    @Test fun anOpenSessionMenuCanRenameAsSoonAsItsIdentityIsConfirmed() {
+        val row = SessionEntity("pending-rename", "sid", "codex", "/", "草稿对话", "_pending_sid", true, 1, 1)
+        val current = androidx.compose.runtime.mutableStateOf(row)
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val sync = MetadataSync.forBridge(context, row.bridgeId)
+        ui.setContent {
+            val names = ConversationNames(sync.values.collectAsState().value)
+            DockletTheme(darkTheme = false) {
+                BridgeContent(bridgeId = row.bridgeId, bridgeName = "Demo", online = false,
+                    sessions = listOf(names.apply(current.value)), history = emptyList(),
+                    tools = emptyList(), workspaces = emptyList(), error = null, onBack = {}, onRefresh = {},
+                    onClickSession = {}, onClickHistory = {}, onStartNew = { _, _, _ -> })
+            }
+        }
+        ui.onNodeWithText("草稿对话").performTouchInput { longClick() }
+        ui.onNodeWithText("重命名").assertDoesNotExist()
+        ui.runOnIdle { current.value = row.copy(convId = "confirmed") }
+        ui.onNodeWithText("重命名").performClick()
+        ui.onNodeWithText("对话标题").performTextReplacement("首个标题")
+        ui.onNodeWithText("保存").performClick()
+        ui.onNodeWithText("首个标题").assertIsDisplayed()
+        MetadataSync.clear(row.bridgeId, context)
+    }
+
+    @Test fun renameAndRestoreWithoutAnOnlineWorkstation() {
+        val row = SessionEntity("offline-rename", "sid", "codex", "/", "Agent 原标题", "42", true, 1, 1)
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val sync = MetadataSync.forBridge(context, row.bridgeId)
+        ui.setContent {
+            val names = ConversationNames(sync.values.collectAsState().value)
+            DockletTheme(darkTheme = false) {
+                BridgeContent(bridgeId = row.bridgeId, bridgeName = "Demo", online = false,
+                    sessions = listOf(names.apply(row)), history = emptyList(),
+                    tools = emptyList(), workspaces = emptyList(), error = null, onBack = {}, onRefresh = {},
+                    onClickSession = {}, onClickHistory = {}, onStartNew = { _, _, _ -> })
+            }
+        }
+        fun rename(from: String, to: String) {
+            ui.onNodeWithText(from).performTouchInput { longClick() }
+            ui.onNodeWithText("重命名").performClick()
+            ui.onNodeWithText("对话标题").performTextReplacement(to)
+            ui.onNodeWithText("保存").performClick()
+        }
+        rename("Agent 原标题", "手机名称")
+        ui.onNodeWithText("手机名称").assertIsDisplayed()
+        rename("手机名称", "")
+        ui.onNodeWithText("Agent 原标题").assertIsDisplayed()
+        MetadataSync.clear(row.bridgeId, context)
+    }
 
     @Test fun returnToSameRowAfterNewSessionActivityAndRebinding() {
         val rows = List(38) { SessionEntity("b", "s$it", "codex", "/", "Task $it", "c$it", true, 1, 1) }
@@ -65,7 +119,8 @@ class ConversationProjectUiTest {
 
     @Test fun foldedTargetStaysStillAndExpandedMembersAcceptPreciseDrops() {
         val rows = List(4) { SessionEntity("b", "s$it", "codex", "/", "Row $it", "c$it", true, 1, 1) }
-        val state = ConversationProjectsState(org.robolectric.RuntimeEnvironment.getApplication(), "cross", demo = true)
+        val prefs = org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("conversation_view", 0)
+        val state = ConversationProjectsState(PreferenceProjectRepository(prefs, "cross", readOnly = true))
         state.save(listOf(
             ConversationProject("a", "First", setOf(rows[0].memberKey())),
             ConversationProject("b", "Second", setOf(rows[1].memberKey(), rows[2].memberKey())),

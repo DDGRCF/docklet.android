@@ -1,5 +1,8 @@
 package dev.ddgrcf.docklet.data
 
+import dev.ddgrcf.docklet.data.metadata.MetadataSync
+import dev.ddgrcf.docklet.data.metadata.names
+import dev.ddgrcf.docklet.data.metadata.ConversationNames
 import dev.ddgrcf.docklet.R
 import kotlinx.coroutines.sync.withLock
 import dev.ddgrcf.docklet.i18n.tr
@@ -12,7 +15,6 @@ import dev.ddgrcf.docklet.core.store.CacheEntryEntity
 import dev.ddgrcf.docklet.core.store.HistoryEntity
 import dev.ddgrcf.docklet.core.store.MessageEntity
 import dev.ddgrcf.docklet.core.store.SessionEntity
-import dev.ddgrcf.docklet.core.store.withCachedMetadata
 import dev.ddgrcf.docklet.core.store.DockletDatabase
 import dev.ddgrcf.docklet.proto.v1.AddWorkspaceRequest
 import dev.ddgrcf.docklet.proto.v1.AddWorkspaceResponse
@@ -86,6 +88,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -210,8 +213,12 @@ class SessionRepository @Inject constructor(
             state == ConnectionState.CONNECTED && peers.any { it.id == bridgeId && it.online }
         }
 
+    private fun metadata(bridgeId: String) = MetadataSync.forBridge(context, bridgeId)
+
     fun observeSessions(bridgeId: String): Flow<List<SessionEntity>> =
-        db.sessionDao().observeByBridge(bridgeId)
+        db.sessionDao().observeByBridge(bridgeId).combine(metadata(bridgeId).names()) { rows, names ->
+            rows.map(names::apply)
+        }
 
     /** 只过滤离线入口，隐藏历史不影响活动会话与订阅。 */
     internal fun observeSessionList(bridgeId: String) =
@@ -224,10 +231,14 @@ class SessionRepository @Inject constructor(
         }
 
     fun observeHistoryEntry(bridge: String, tool: String, id: String) =
-        db.historyDao().observeEntry(bridge, tool, id)
+        db.historyDao().observeEntry(bridge, tool, id).combine(metadata(bridge).names()) { row, names ->
+            row?.let(names::apply)
+        }
 
     fun observeHistory(bridgeId: String): Flow<List<HistoryEntity>> =
-        db.historyDao().observeByBridge(bridgeId)
+        db.historyDao().observeByBridge(bridgeId).combine(metadata(bridgeId).names()) { rows, names ->
+            rows.map(names::apply)
+        }
 
     internal fun transcriptWindow(bridgeId: String, convId: String) =
         TranscriptWindow(db.messageDao(), bridgeId, convId)
@@ -388,7 +399,7 @@ class SessionRepository @Inject constructor(
     }
 
     suspend fun getCachedSession(bridgeId: String, sid: String): SessionEntity? =
-        db.sessionDao().getOne(bridgeId, sid)
+        db.sessionDao().getOne(bridgeId, sid)?.let { ConversationNames(metadata(bridgeId).values.value).apply(it) }
 
     internal suspend fun openWebPreview(bridgeId: String, target: WebPreviewTarget): WebPreview {
         val channel = socketManager.webPreviewChannel(bridgeId)
@@ -514,9 +525,7 @@ class SessionRepository @Inject constructor(
     suspend fun updateSession(bridgeId: String, session: Session) {
         recordBackend(bridgeId, session)
         val incoming = session.toEntity(bridgeId, System.currentTimeMillis())
-        val existing = db.sessionDao().getOne(bridgeId, session.id)
-        val merged = incoming.withCachedMetadata(existing)
-        db.sessionDao().upsertAll(listOf(merged))
+        db.sessionDao().mergeSession(incoming)
     }
 
     suspend fun maintainAgent(

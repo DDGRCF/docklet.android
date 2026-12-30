@@ -975,7 +975,27 @@ private val statusKeywords = listOf(
 fun sanitizeStreamingDraftText(raw: String): String {
     if (raw.isBlank()) return ""
     val kept = mutableListOf<String>()
-    for (line in raw.lines()) {
+    var fence: String? = null
+    for (line in raw.lineSequence()) {
+        // 代码里的空行、状态词、装饰线和结束围栏都是源码。仅在正文过滤终端状态。
+        val content = line.trimStart(' ')
+        val marker = fence
+        val indented = line.length - content.length > 3
+        if (marker != null) {
+            kept += line
+            if (!indented && content.startsWith(marker) && content.dropWhile { it == marker.first() }.isBlank()) {
+                fence = null
+            }
+            continue
+        }
+        if (!indented && (content.startsWith("```") || content.startsWith("~~~"))) {
+            val delimiter = content.takeWhile { it == content.first() }
+            if (delimiter.first() == '~' || '`' !in content.drop(delimiter.length)) {
+                fence = delimiter
+                kept += line
+                continue
+            }
+        }
         val trimmed = line.trim()
         if (trimmed.isEmpty()) {
             if (kept.isNotEmpty() && kept.last().isNotEmpty()) kept += ""

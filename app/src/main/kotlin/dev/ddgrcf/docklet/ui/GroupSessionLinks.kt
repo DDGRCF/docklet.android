@@ -1,12 +1,20 @@
 package dev.ddgrcf.docklet.ui
 
-import android.content.Context
+import dev.ddgrcf.docklet.data.metadata.MetadataSync
+import dev.ddgrcf.docklet.data.projects.applyRemote
+import dev.ddgrcf.docklet.data.projects.hasPlacement
+import dev.ddgrcf.docklet.data.projects.ConversationOrder
+import dev.ddgrcf.docklet.data.projects.ConversationProject
+import dev.ddgrcf.docklet.data.projects.PreferenceProjectRepository
+import dev.ddgrcf.docklet.data.projects.ProjectGroup
+import dev.ddgrcf.docklet.data.projects.ProjectRepository
+import dev.ddgrcf.docklet.data.projects.ProjectSnapshot
+import dev.ddgrcf.docklet.data.projects.sessionMemberKey
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import dev.ddgrcf.docklet.proto.v1.AgentGroup
 import dev.ddgrcf.docklet.proto.v1.AgentGroupMember
 import dev.ddgrcf.docklet.proto.v1.AgentGroupRequest
 import dev.ddgrcf.docklet.proto.v1.AgentGroupResponse
@@ -15,73 +23,66 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
+import dev.ddgrcf.docklet.R
+import dev.ddgrcf.docklet.i18n.tr
 
-/** 会话列表、手动工程管理和入群操作共用这一份状态。工程归属与工作目录无关。 */
-internal class ConversationProjectsState(context: Context, bridge: String, private val demo: Boolean = false) {
-    private val prefs = context.getSharedPreferences("conversation_view", 0)
-    private val storageKey = "projects:$bridge"
-    private val bindingsKey = "group-members:$bridge"
-    var value by mutableStateOf(prefs.getString(storageKey, null)
-        ?.let { Json.decodeFromString<List<ConversationProject>>(it) }.orEmpty())
+/** 将仓库快照暴露给 Compose。群成员身份和工程归属分别处理。 */
+internal class ConversationProjectsState(private val repository: ProjectRepository) {
+    var snapshot by mutableStateOf(repository.read())
         private set
-    private var seen = prefs.getString(bindingsKey, null)
-        ?.let { Json.decodeFromString<Map<String, Set<String>>>(it) }.orEmpty()
 
-    fun save(next: List<ConversationProject>) {
-        if (value == next) return
-        value = next
-        if (!demo) prefs.edit().putString(storageKey, Json.encodeToString(next)).apply()
+    private fun commit(next: ProjectSnapshot, local: Boolean = true) {
+        val previous = snapshot
+        if (next == previous) return
+        snapshot = next
+        repository.write(previous, next)
+        if (local) repository.publish(previous, next)
     }
 
-    /** 只对首次出现的正式关联分组，后续刷新不会撤销用户的移出、删除、改名或跨工程操作。 */
+    fun save(projects: List<ConversationProject>, order: ConversationOrder = snapshot.order, base: ProjectSnapshot = snapshot) {
+        if (snapshot !== base) return
+        commit(base.copy(projects = projects, order = order))
+    }
+
+    /** 拖动期间保留原有命中区域。重新收集时只采纳最新值，不重放中间快照。 */
+    suspend fun collectUpdates(canApply: () -> Boolean) {
+        val updates = repository.updates ?: return
+        updates.collect {
+            if (canApply()) commit(snapshot.applyRemote(updates.value), local = false)
+        }
+    }
+
     fun accept(response: AgentGroupResponse, identities: AgentIdentities, listing: Boolean) {
         val rooms = if (listing) response.groups else listOfNotNull(response.group)
         if (rooms.isEmpty() && !listing) return
-        var next = value
-        val updated = if (listing) mutableMapOf<String, Set<String>>() else seen.toMutableMap()
-        for (room in rooms) {
-            val linked = room.profiles.filter { it.tool in room.members && it.confirmed() }
-            val members = linked.mapTo(mutableSetOf()) { it.projectKey() }
-            if (members.isEmpty()) updated.remove(room.id) else updated[room.id] = members
-            for (member in linked) {
+        val fields = repository.updates?.value.orEmpty()
+        val groups = rooms.map { room ->
+            val links = room.profiles.filter { it.tool in room.members && it.confirmed() }.map { member ->
                 identities.bindGroup(room.id, member)
+                val key = sessionMemberKey(member.tool, member.session_id, member.conversation_id)
+                ProjectGroup.Link(
+                    key, sessionMemberKey(member.tool, member.session_id, null), fields.hasPlacement(key),
+                )
             }
-            val fresh = linked.filterNot { it.projectKey() in seen[room.id].orEmpty() }
-            if (fresh.isNotEmpty()) next = next.admit(room, fresh)
+            ProjectGroup(room.id, room.name, links)
         }
-        if (updated == seen && next == value) return
-        seen = updated
-        value = next
-        if (!demo) prefs.edit().putString(storageKey, Json.encodeToString(next))
-            .putString(bindingsKey, Json.encodeToString(seen)).apply()
+        commit(snapshot.acceptGroups(groups, listing, tr(R.string.docklet_new_project)))
     }
 }
 
 @Composable
 internal fun rememberConversationProjects(bridge: String, demo: Boolean = false): ConversationProjectsState {
     val context = LocalContext.current.applicationContext
-    return remember(context, bridge, demo) { ConversationProjectsState(context, bridge, demo) }
+    return remember(context, bridge, demo) {
+        val sync = if (!demo && bridge.isNotBlank()) MetadataSync.forBridge(context, bridge) else null
+        ConversationProjectsState(PreferenceProjectRepository(
+            context.getSharedPreferences("conversation_view", 0), bridge, readOnly = demo, sync = sync,
+        ))
+    }
 }
 
 private fun AgentGroupMember.confirmed() = tool.isNotBlank() && session_id.isNotBlank() &&
     conversation_id.isNotBlank() && !conversation_id.startsWith("_pending_")
-
-private fun AgentGroupMember.projectKey() = sessionMemberKey(tool, session_id, conversation_id)
-
-private fun List<ConversationProject>.admit(room: AgentGroup, fresh: List<AgentGroupMember>): List<ConversationProject> {
-    val occupied = flatMapTo(mutableSetOf()) { it.members }
-    val unowned = fresh.filterNot {
-        it.projectKey() in occupied || sessionMemberKey(it.tool, it.session_id, null) in occupied
-    }.mapTo(linkedSetOf()) { it.projectKey() }
-    if (unowned.isEmpty()) return this
-    val id = "group:${room.id}"
-    val prior = firstOrNull { it.id == id }
-    // 名称相同也不能并入不相关的手建工程。点名一位时就要保留单成员工程。
-    if (prior == null) return this + ConversationProject(id, projectTitle(room.name, this), unowned)
-    return map { if (it.id == id) it.copy(members = it.members + unowned) else it }
-}
 
 /** 用户发完消息立刻返回列表时，Bridge 可能还在启动工作会话。只在可见时补读，不发送任务。 */
 @Composable

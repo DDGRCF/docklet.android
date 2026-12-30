@@ -296,6 +296,27 @@ class DatabaseTest {
     }
 
     @Test
+    fun conversationTitleSurvivesNewInstanceAndPlaceholderRefresh() = runTest {
+        val dao = db.sessionDao()
+        val original = SessionEntity("b", "old", "pi", "/work", "进度", "42", true, 1, 1)
+        dao.mergeSession(original)
+        dao.markClosed("b", "old")
+        val resumed = original.copy(sid = "new", title = "42", updatedMs = 99_000_000_000L)
+        dao.mergeSession(resumed)
+        assertEquals("进度", dao.getOne("b", "new")?.title)
+        dao.mergeSession(resumed.copy(title = "2026"))
+        dao.replaceByBridge("b", listOf(resumed.copy(title = "new")))
+        assertEquals("2026", dao.getOne("b", "new")?.title)
+        dao.mergeSession(resumed.copy(sid = "another", tool = "codex", title = null))
+        assertEquals(null, dao.getOne("b", "another")?.title)
+        val history = db.historyDao()
+        val row = HistoryEntity("b", "42", "pi", "/work", "历史标题", null, 1, null)
+        history.mergePage("b", listOf(row))
+        history.mergePage("b", listOf(row.copy(updatedMs = Long.MAX_VALUE, title = "42")))
+        assertEquals("历史标题", history.listByBridge("b").single().title)
+    }
+
+    @Test
     fun replaceByBridgePreservesNonEmptyTitlesAndPreviews() = runTest {
         val sessions = db.sessionDao()
         sessions.upsertAll(
