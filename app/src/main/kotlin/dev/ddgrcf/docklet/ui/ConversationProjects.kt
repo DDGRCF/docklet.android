@@ -273,7 +273,7 @@ internal fun ProjectFolder(project: ConversationProject, rows: List<SessionEntit
         }
         IconButton(onClick = onMenu) {
             Icon(Icons.Rounded.MoreHoriz, tr(R.string.docklet_project_actions, project.name),
-                Modifier.size(19.dp), tint = colors.onSurfaceVariant)
+                Modifier.size(19.dp), tint = colors.onSurfaceVariant.copy(alpha = 0.6f))
         }
     }
 }

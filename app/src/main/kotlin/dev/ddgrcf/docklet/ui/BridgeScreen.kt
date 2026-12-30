@@ -786,11 +786,7 @@ internal fun BridgeContent(
                                     else -> onBack()
                                 }
                             }) {
-                                Icon(
-                                    Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = tr(R.string.docklet_back),
-                                    modifier = Modifier.size(22.dp),
-                                )
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = tr(R.string.docklet_back))
                             }
                         },
                         actions = {
@@ -802,7 +798,6 @@ internal fun BridgeContent(
                                     ActionIcons.Groups,
                                     contentDescription = tr(dev.ddgrcf.docklet.groups.R.string.group_title),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(22.dp),
                                 )
                             }
                             if (tabIdx == 1 && (hasArchive || showArchived)) {
@@ -814,7 +809,6 @@ internal fun BridgeContent(
                                         imageVector = if (showArchived) WorkspaceIcons.Unarchive else WorkspaceIcons.Archive,
                                         contentDescription = if (showArchived) tr(R.string.docklet_back_to_history) else tr(R.string.docklet_view_archive),
                                         tint = if (showArchived) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(22.dp),
                                     )
                                 }
                             }
@@ -828,14 +822,12 @@ internal fun BridgeContent(
                                     ActionIcons.Search,
                                     contentDescription = tr(R.string.docklet_search_sessions),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(22.dp),
                                 )
                             }
                             RefreshIconButton(
                                 refreshing = toolbarRefreshing,
                                 enabled = !pullRefreshing,
                                 contentDescription = tr(R.string.docklet_refresh),
-                                iconModifier = Modifier.size(22.dp),
                                 onClick = {
                                     DockletHaptics.tick(view)
                                     refreshFromToolbar = true

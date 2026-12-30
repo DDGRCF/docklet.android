@@ -152,6 +152,7 @@ internal fun DockletSearchField(
                 imageVector = ActionIcons.Search,
                 contentDescription = null,
                 tint = iconTint,
+                modifier = Modifier.size(18.dp),
             )
             Spacer(Modifier.width(8.dp))
             Box(
@@ -276,7 +277,7 @@ internal fun DockletTopSearchBar(
                 value = query,
                 onValueChange = onQueryChange,
                 placeholder = placeholder,
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(12.dp),
                 focusRequester = focusRequester,
                 fieldTestTag = fieldTestTag,
                 onSearch = onSearch,
