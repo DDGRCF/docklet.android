@@ -61,6 +61,7 @@ internal class MessageSyncCoordinator(
                         repo.fetchMessages(bid, backend, cid, sid = session, forceTailRefresh = true, replaceTail = reset)
                     }
                     if (result.isSuccess) {
+                        if (reset && result.getOrThrow() && route() == current) onReset()
                         reset = false
                         break
                     }

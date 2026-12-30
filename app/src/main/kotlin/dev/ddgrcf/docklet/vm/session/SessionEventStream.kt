@@ -53,7 +53,8 @@ internal class SessionEventStream(
             }
             SubscriptionCursor.Event.GAP -> {
                 ChatTrace.w("event.sequence", "gap $previous -> $seq sid=${event.session_id}")
-                resync()
+                // 重置帧会拉取完整尾页，无需再为同一缺口发起增量请求。
+                if (event.reset != true) resync()
             }
             SubscriptionCursor.Event.ACCEPT -> Unit
         }

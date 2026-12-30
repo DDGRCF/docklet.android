@@ -221,18 +221,32 @@ class DatabaseTest {
         fun row(seq: Long, text: String = "live") = MessageEntity("b", "c", seq, "USER", text, createdMs = 1, model = null)
         dao.upsertAll(listOf(row(70), row(72), row(73)))
         assertEquals(70L, dao.firstTailGap("b", "c", 73))
-        assertEquals(false, dao.mergeHistoryPage("b", "c", 70, listOf(row(71), row(72, "stale")), false, 71))
+        assertEquals(HistoryMerge.REJECTED, dao.mergeHistoryPage("b", "c", 70, listOf(row(71), row(72, "stale")), false, 71))
         assertEquals(null, dao.firstTailGap("b", "c", 73))
         val rows = dao.observeMessages("b", "c").first()
         assertEquals(listOf(70L, 71L, 72L, 73L), rows.map { it.seq })
         assertEquals("live", rows.first { it.seq == 72L }.partsJson)
-        assertEquals(false, dao.mergeHistoryPage("b", "c", 72, listOf(row(1)), true, null))
+        assertEquals(HistoryMerge.REJECTED, dao.mergeHistoryPage("b", "c", 72, listOf(row(1)), true, null))
         assertEquals(73L, dao.maxSeq("b", "c"))
         dao.upsertAll(listOf(row(73, "completed")))
-        assertEquals(false, dao.mergeHistoryPage("b", "c", 73, listOf(row(73, "running")), false, null, row(73)))
+        assertEquals(HistoryMerge.REJECTED, dao.mergeHistoryPage("b", "c", 73, listOf(row(73, "running")), false, null, row(73)))
         assertEquals("completed", dao.latestMessages("b", "c", 1).single().partsJson)
-        assertEquals(true, dao.mergeHistoryPage("b", "c", 73, listOf(row(1)), true, null))
+        assertEquals(HistoryMerge.APPLIED, dao.mergeHistoryPage("b", "c", 73, listOf(row(1)), true, null))
         assertEquals(listOf(1L), dao.observeMessages("b", "c").first().map { it.seq })
+    }
+
+    @Test
+    fun repeatedResetChecksTheWholePageEvenWhenTheLastRowMatches() = runTest {
+        val dao = db.messageDao()
+        fun row(seq: Long) = MessageEntity("b", "c", seq, "ROLE_ASSISTANT", "text", "m-$seq", seq, null)
+        dao.upsertAll(listOf(row(1), row(2), row(3)))
+        suspend fun reset(second: MessageEntity) =
+            dao.mergeHistoryPage("b", "c", 3, listOf(second, row(3)), true, null, row(3))
+        assertEquals(HistoryMerge.UNCHANGED, reset(row(2)))
+        val done = row(2).copy(partsJson = "done")
+        assertEquals(HistoryMerge.APPLIED, reset(done))
+        assertEquals(HistoryMerge.UNCHANGED, reset(done))
+        assertEquals(listOf(row(1), done, row(3)), dao.observeMessages("b", "c").first())
     }
 
     @Test
@@ -240,14 +254,14 @@ class DatabaseTest {
         val dao = db.messageDao()
         fun row(seq: Long) = MessageEntity("b", "c", seq, "ROLE_ASSISTANT", "text-$seq", messageId = "m-$seq", createdMs = seq, model = null)
         dao.upsertAll(listOf(row(1), row(2), row(3)))
-        assertEquals(false, dao.mergeHistoryPage("b", "c", 3, emptyList(), true, null, row(3)))
-        assertEquals(false, dao.mergeHistoryPage("b", "c", 3, listOf(row(1), row(2)), true, null, row(3)))
-        assertEquals(false, dao.mergeHistoryPage("b", "c", 3, listOf(row(2)), false, 2, row(3)))
+        assertEquals(HistoryMerge.REJECTED, dao.mergeHistoryPage("b", "c", 3, emptyList(), true, null, row(3)))
+        assertEquals(HistoryMerge.REJECTED, dao.mergeHistoryPage("b", "c", 3, listOf(row(1), row(2)), true, null, row(3)))
+        assertEquals(HistoryMerge.REJECTED, dao.mergeHistoryPage("b", "c", 3, listOf(row(2)), false, 2, row(3)))
         assertEquals(row(3), dao.latestMessages("b", "c", 1).single())
-        assertEquals(true, dao.mergeHistoryPage("b", "c", 3, listOf(row(2), row(3), row(4)), true, null, row(3)))
+        assertEquals(HistoryMerge.APPLIED, dao.mergeHistoryPage("b", "c", 3, listOf(row(2), row(3), row(4)), true, null, row(3)))
         assertEquals(listOf(1L, 2L, 3L, 4L), dao.observeMessages("b", "c").first().map { it.seq })
         val rewritten = row(1).copy(messageId = "rewritten", partsJson = "new")
-        assertEquals(true, dao.mergeHistoryPage("b", "c", 4, listOf(rewritten), true, null, row(4)))
+        assertEquals(HistoryMerge.APPLIED, dao.mergeHistoryPage("b", "c", 4, listOf(rewritten), true, null, row(4)))
         assertEquals(listOf(rewritten), dao.observeMessages("b", "c").first())
     }
 

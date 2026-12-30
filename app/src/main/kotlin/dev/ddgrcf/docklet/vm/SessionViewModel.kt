@@ -1528,15 +1528,16 @@ class SessionViewModel @Inject constructor(
         firstOutput.reset()
         incomingTiming = null
         streaming.reset()
-        reanchorOptimisticAfterReset()
         val realCid = convId
         if (realCid.isNotBlank()) {
+            // 尾页校验接管尚未完成的入场检查和缺帧补拉，避免旧任务继续重试。
+            historySync.cancel()
             _syncingHistory.value = true
             try {
                 runCatchingNonCancel {
                     repo.fetchMessages(bridgeId, tool, realCid, sid = activeSid, replaceTail = true)
-                }.onSuccess {
-                    _toast.value = tr(R.string.docklet_history_refreshed)
+                }.onSuccess { changed ->
+                    if (changed) onHistoryReset()
                 }.onFailure {
                     ChatTrace.w("vm.event", "reset fetch failed", it)
                     _toast.value = tr(R.string.docklet_refresh_failed_local_messages_retained)
@@ -1690,7 +1691,8 @@ class SessionViewModel @Inject constructor(
         }
     }
 
-    private fun reanchorOptimisticAfterReset() {
+    private fun onHistoryReset() {
+        _historyExhausted.value = false
         lastPromptMaxSeq = 0L
         val cur = optimisticUserMessages.value
         if (cur.isNotEmpty()) {
@@ -1718,10 +1720,7 @@ class SessionViewModel @Inject constructor(
 
     private val historySync = MessageSyncCoordinator(
         viewModelScope, repo, ::route, { routeSid }, { previewingHistory }, _syncingHistory,
-        onReset = {
-            _historyExhausted.value = false
-            reanchorOptimisticAfterReset()
-        },
+        onReset = ::onHistoryReset,
     )
 
     private fun resyncAfterGap(replaceTail: Boolean = false) = historySync.resyncAfterGap(replaceTail)

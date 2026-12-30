@@ -3,6 +3,7 @@ package dev.ddgrcf.docklet.data
 import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.i18n.tr
 import dev.ddgrcf.docklet.core.relay.RelaySocketManager
+import dev.ddgrcf.docklet.core.store.HistoryMerge
 import dev.ddgrcf.docklet.core.store.MessageEntity
 import dev.ddgrcf.docklet.core.store.DockletDatabase
 import dev.ddgrcf.docklet.proto.v1.Frame
@@ -162,7 +163,9 @@ internal class TranscriptRepository(
                 high == null && pendingCompactSeq != null && cursor < base -> cursor
                 else -> null
             }
-            val applied = dao.mergeHistoryPage(bridgeId, convId, base, rows, replacing, prune, expectedTail)
+            val merge = dao.mergeHistoryPage(bridgeId, convId, base, rows, replacing, prune, expectedTail)
+            if (merge == HistoryMerge.UNCHANGED) return false
+            val applied = merge == HistoryMerge.APPLIED
             if (replacing || !applied || rows.any { it.seq > base }) {
                 ChatTrace.i("history.merge", "conv=$convId cursor=$cursor first=${rows.firstOrNull()?.seq} last=$high reset=$replacing applied=$applied")
             }

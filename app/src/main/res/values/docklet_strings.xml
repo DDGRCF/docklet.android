@@ -695,7 +695,6 @@
         <item quantity="one">%1$s history item hidden</item>
         <item quantity="other">%1$s history items hidden</item>
     </plurals>
-    <string name="docklet_history_refreshed">History refreshed</string>
     <string name="docklet_history_sync_failed">History sync failed</string>
     <string name="docklet_hold_briefly_to_confirm">Hold briefly to confirm</string>
     <string name="docklet_host_does_not_support_this_size">The workstation does not support this size. Update docklet-bridge.</string>

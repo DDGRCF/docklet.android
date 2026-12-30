@@ -84,6 +84,8 @@ private fun MessageEntity.isStaleStartAfter(old: MessageEntity): Boolean =
         (old.partsJson.contains("\"kind\":\"compact_completed\"") ||
             old.partsJson.contains("\"kind\":\"compact_failed\""))
 
+enum class HistoryMerge { APPLIED, UNCHANGED, REJECTED }
+
 @Dao
 interface MessageDao {
     /** 沿现有会话主键倒序分页，字面匹配不把百分号和下划线解释为通配符。 */
@@ -251,26 +253,30 @@ interface MessageDao {
     suspend fun mergeHistoryPage(
         bridgeId: String, convId: String, expectedMax: Long, items: List<MessageEntity>,
         reset: Boolean, pruneAfter: Long?, expectedTail: MessageEntity? = null,
-    ): Boolean {
+    ): HistoryMerge {
         val current = latestMessages(bridgeId, convId, 1).firstOrNull()
         if ((current?.seq ?: 0L) != expectedMax || (expectedTail != null && current != expectedTail)) {
             // 请求发出后推送已落库。迟到的历史页只补空位，不能覆盖或删除新消息。
             if (!reset && items.isNotEmpty()) insertMissing(items)
-            return false
+            return HistoryMerge.REJECTED
         }
         require(!reset || pruneAfter == null)
         if (reset && current != null) {
             // 重连时 Bridge 可能仍在加载。空页和同链的短前缀不能证明尾部已删除。
-            if (items.isEmpty()) return false
+            if (items.isEmpty()) return HistoryMerge.REJECTED
             val bySeq = items.associateBy { it.seq }
             val overlap = bySeq.keys.chunked(500).flatMap { rowsAt(bridgeId, convId, it) }
+            // 分页会话每次订阅都可能要求校验。必须核对整页，工具结果可在同序号原地更新。
+            if (bySeq.size == items.size && overlap.size == items.size &&
+                bySeq.keys.max() == current.seq && overlap.all { it == bySeq[it.seq] }
+            ) return HistoryMerge.UNCHANGED
             val sameChain = overlap.isNotEmpty() && overlap.all { old ->
                 val remote = bySeq.getValue(old.seq)
                 old.role == remote.role && old.messageId == remote.messageId &&
                     old.createdMs == remote.createdMs &&
                     (old.messageId.isNotBlank() || old.partsJson == remote.partsJson)
             }
-            if (sameChain && bySeq.keys.max() < current.seq) return false
+            if (sameChain && bySeq.keys.max() < current.seq) return HistoryMerge.REJECTED
             // 窗口刷新仅覆盖已确认的行，保留用户之前加载的更早分页。
             if (!sameChain) resetMessages(bridgeId, convId)
         }
@@ -278,14 +284,14 @@ interface MessageDao {
             // 压缩占位符可撤销，不能顺带裁掉其后的回答。
             if (current.seq != pruneAfter + 1 || !current.role.contains("SYSTEM") ||
                 !current.partsJson.contains("compact_started")
-            ) return false
+            ) return HistoryMerge.REJECTED
         }
         if (items.isNotEmpty()) {
             if (items.all { it.seq > expectedMax }) upsertAll(items)
             else saveChanged(bridgeId, convId, items)
         }
         if (pruneAfter != null) deleteMessagesAfterSeq(bridgeId, convId, pruneAfter)
-        return true
+        return HistoryMerge.APPLIED
     }
 
     @Upsert

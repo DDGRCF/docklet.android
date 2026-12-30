@@ -679,7 +679,6 @@
     <plurals name="docklet_history_items_hidden">
         <item quantity="other">已隐藏 %1$s 条历史</item>
     </plurals>
-    <string name="docklet_history_refreshed">历史已刷新</string>
     <string name="docklet_history_sync_failed">历史同步失败</string>
     <string name="docklet_hold_briefly_to_confirm">停留片刻确认</string>
     <string name="docklet_host_does_not_support_this_size">主机不支持此大小，请更新 Bridge</string>

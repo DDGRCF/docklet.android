@@ -61,6 +61,16 @@ class SessionEventStreamTest {
         assertEquals(listOf("1", "sync", "3", "reset", "snapshot", "1", "2"), actions)
     }
 
+    @Test fun resetAlreadyRecoversTheGapAndDuplicateFramesAreIgnored() = runTest {
+        val reset = PeerFrameEvent("bridge", Frame(event = SessionEvent(
+            session_id = "one", event_seq = 4L, reset = true,
+        )))
+        stream.collect("bridge", flowOf(event(1), reset, reset, event(5))) {
+            actions.add(if (it.reset == true) "tail" else it.event_seq.toString())
+        }
+        assertEquals(listOf("1", "tail", "5"), actions)
+    }
+
     @Test fun failedFrameDoesNotEndCollectionButCancellationDoes() = runTest {
         var cancelled = false
         try {
