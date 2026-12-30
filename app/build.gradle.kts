@@ -10,7 +10,7 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
-// Formal APK replaces the original OMS installation. Lab requires -PomsOfficial=false.
+// 使用独立的实验包时传入 -PomsOfficial=false。
 val official = providers.gradleProperty("omsOfficial").map { it.toBooleanStrict() }.orElse(true).get()
 val callbackScheme = if (official) "docklet" else "oms-rust-lab"
 
@@ -26,7 +26,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = if (official) "dev.ddgrcf.sidekick" else "dev.ddgrcf.sidekick.rustlab"
+        applicationId = if (official) "dev.ddgrcf.docklet" else "dev.ddgrcf.docklet.rustlab"
         manifestPlaceholders["authScheme"] = callbackScheme
         buildConfigField("String", "AUTH_SCHEME", "\"$callbackScheme\"")
         val handoff = if (official) providers.environmentVariable("OMS_HANDOFF_SHA256").orNull.orEmpty() else ""
