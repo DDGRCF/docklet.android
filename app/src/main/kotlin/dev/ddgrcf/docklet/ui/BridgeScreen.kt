@@ -41,7 +41,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.runtime.CompositionLocalProvider
@@ -787,7 +786,11 @@ internal fun BridgeContent(
                                     else -> onBack()
                                 }
                             }) {
-                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = tr(R.string.docklet_back))
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = tr(R.string.docklet_back),
+                                    modifier = Modifier.size(22.dp),
+                                )
                             }
                         },
                         actions = {
@@ -796,9 +799,10 @@ internal fun BridgeContent(
                                 onOpenGroups()
                             }) {
                                 Icon(
-                                    Icons.Rounded.Groups,
+                                    ActionIcons.Groups,
                                     contentDescription = tr(dev.ddgrcf.docklet.groups.R.string.group_title),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(22.dp),
                                 )
                             }
                             if (tabIdx == 1 && (hasArchive || showArchived)) {
@@ -810,6 +814,7 @@ internal fun BridgeContent(
                                         imageVector = if (showArchived) WorkspaceIcons.Unarchive else WorkspaceIcons.Archive,
                                         contentDescription = if (showArchived) tr(R.string.docklet_back_to_history) else tr(R.string.docklet_view_archive),
                                         tint = if (showArchived) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(22.dp),
                                     )
                                 }
                             }
@@ -823,12 +828,14 @@ internal fun BridgeContent(
                                     ActionIcons.Search,
                                     contentDescription = tr(R.string.docklet_search_sessions),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(22.dp),
                                 )
                             }
                             RefreshIconButton(
                                 refreshing = toolbarRefreshing,
                                 enabled = !pullRefreshing,
                                 contentDescription = tr(R.string.docklet_refresh),
+                                iconModifier = Modifier.size(22.dp),
                                 onClick = {
                                     DockletHaptics.tick(view)
                                     refreshFromToolbar = true
@@ -857,7 +864,11 @@ internal fun BridgeContent(
                         hoveredElevation = 2.dp,
                     ),
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = tr(R.string.docklet_new_session_2))
+                    Icon(
+                        Icons.Rounded.Add,
+                        contentDescription = tr(R.string.docklet_new_session_2),
+                        modifier = Modifier.size(26.dp),
+                    )
                 }
             }
         },

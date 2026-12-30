@@ -208,9 +208,9 @@ private fun DesktopBrowser(actions: DesktopActions, dismiss: () -> Unit, visible
                 val entry = candidate.entry ?: return@items
                 Row(Modifier.fillMaxWidth().clickable(enabled = !loading) { picked = candidate }.padding(vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(Modifier.size(36.dp).background(
-                        colors.surfaceContainerLow, ProjectTileShape,
-                    ), contentAlignment = Alignment.Center) { AgentToolIcon(entry.tool) }
+                    Box(Modifier.size(ProjectIconSlot), contentAlignment = Alignment.Center) {
+                        ToolIcon(entry.tool, size = 23.dp, contentDescription = null)
+                    }
                     Column(Modifier.weight(1f)) {
                         Text(entry.caption(), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Row {

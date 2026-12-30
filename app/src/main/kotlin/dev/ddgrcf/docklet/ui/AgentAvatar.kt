@@ -440,7 +440,7 @@ internal fun SessionAvatar(
         identities.getOrNull(sessionKey, tool)
     } else null
     val avatarSize = size ?: when (slot) {
-        SessionAvatarSlot.LIST_ROW -> 42.dp
+        SessionAvatarSlot.LIST_ROW -> 46.dp
         SessionAvatarSlot.MENU_TILE -> 36.dp
         SessionAvatarSlot.DRAFT -> 32.dp
         SessionAvatarSlot.STAGE -> 52.dp
@@ -448,7 +448,8 @@ internal fun SessionAvatar(
         SessionAvatarSlot.MENTION -> 20.dp
     }
     val iconSize = defaultSize ?: when (slot) {
-        SessionAvatarSlot.LIST_ROW, SessionAvatarSlot.MENU_TILE -> 22.dp
+        SessionAvatarSlot.LIST_ROW -> if (tool.equals("shell", ignoreCase = true)) 24.dp else 23.dp
+        SessionAvatarSlot.MENU_TILE -> 22.dp
         SessionAvatarSlot.DRAFT -> 18.dp
         SessionAvatarSlot.STAGE -> 36.dp
         SessionAvatarSlot.REPLY_LIVE, SessionAvatarSlot.REPLY_STILL -> ReplyIconSize
@@ -481,13 +482,7 @@ internal fun SessionAvatar(
                         )
                     }
                 } else {
-                    Box(
-                        Modifier.size(ProjectIconSlot).background(
-                            MaterialTheme.colorScheme.surfaceContainer,
-                            ProjectTileShape,
-                        ),
-                        contentAlignment = Alignment.Center,
-                    ) {
+                    Box(Modifier.size(ProjectIconSlot), contentAlignment = Alignment.Center) {
                         ToolIcon(tool = tool, size = iconSize, contentDescription = contentDescription)
                     }
                 }
@@ -1062,7 +1057,7 @@ private fun AvatarPictureView(
         }
         // 固定在头像框上，独立于模型的旋转、平移和粒子。
         if (!badgeTool.isNullOrBlank()) {
-            AgentBadge(badgeTool, Modifier.align(Alignment.BottomEnd).offset(2.dp, 2.dp))
+            AgentBadge(badgeTool, Modifier.align(Alignment.BottomEnd).offset(1.dp, 1.dp))
         }
     }
 }
@@ -1076,7 +1071,7 @@ private fun AgentBadge(tool: String, modifier: Modifier) {
             .semantics { contentDescription = ToolVisuals.label(tool) },
         contentAlignment = Alignment.Center,
     ) {
-        ToolIcon(tool, size = 10.dp, contentDescription = null)
+        ToolIcon(tool, size = 9.dp, contentDescription = null)
     }
 }
 

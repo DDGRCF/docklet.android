@@ -20,7 +20,8 @@ private fun outline(name: String, path: String, size: Int = 24, strokeWidth: Flo
         ).build()
 
 internal val TerminalIcon = outline("Terminal",
-    "M5 4H19Q22 4 22 7V17Q22 20 19 20H5Q2 20 2 17V7Q2 4 5 4Z M6 9L9 12L6 15 M12 15H17")
+    "M5 4H19Q22 4 22 7V17Q22 20 19 20H5Q2 20 2 17V7Q2 4 5 4Z M6 9L9 12L6 15 M12 15H17",
+    strokeWidth = 2.0f)
 internal val FolderIcon = outline("Folder",
     "M2 6Q2 4 4 4H10L13 7H20Q22 7 22 9V18Q22 20 20 20H4Q2 20 2 18Z")
 internal val OpenFolderIcon = outline("OpenFolder",
@@ -71,12 +72,15 @@ internal object ActionIcons {
     val Pin = outline("Pin", "M7 3H17 M9 3V10L5 14V15H19V14L15 10V3 M12 15V22")
     val Smile = outline("Smile",
         "M12 3A9 9 0 1 0 12 21A9 9 0 1 0 12 3Z M9 11H9.1 M15 11H15.1 M9 15Q12 18 15 15")
+    val Groups = outline("Groups",
+        "M6.5 8.5A3 3 0 1 0 12.5 8.5A3 3 0 1 0 6.5 8.5Z " +
+            "M3.5 18.5C3.5 15.7 6.1 14 9.5 14C12.9 14 15.5 15.7 15.5 18.5 " +
+            "M14.2 9.5A2.3 2.3 0 1 0 18.8 9.5A2.3 2.3 0 1 0 14.2 9.5Z " +
+            "M17 14.3C19 14.6 20.5 15.9 20.5 18")
     val Search = outline("Search",
-        "M2.7 9.5A6.8 6.8 0 1 0 16.3 9.5A6.8 6.8 0 1 0 2.7 9.5Z M14.3 14.3L19.3 19.3",
-        size = 22, strokeWidth = 1.8f)
+        "M4.6 10.8A6.2 6.2 0 1 0 17 10.8A6.2 6.2 0 1 0 4.6 10.8Z M15.4 15.4L20 20")
     val Refresh = outline("Refresh",
-        "M18.75 13.5A8.15 8.15 0 1 1 18.4 7.5 M13.5 7.5H18.4V2.6",
-        size = 22, strokeWidth = 1.8f)
+        "M19.2 13.8A7.3 7.3 0 1 1 18.6 8.3 M14.2 8.3H18.8V3.7")
     val ModelSettings = outline("ModelSettings",
         "M3 7H7 M12 7H21 M3 17H12 M17 17H21 M7 7A2.5 2.5 0 1 0 12 7A2.5 2.5 0 1 0 7 7Z " +
             "M12 17A2.5 2.5 0 1 0 17 17A2.5 2.5 0 1 0 12 17Z")
