@@ -1,5 +1,7 @@
 package dev.ddgrcf.docklet.ui
 
+import dev.ddgrcf.docklet.ui.runtime.QuestionDetailHoverDialog
+import dev.ddgrcf.docklet.ui.runtime.QuestionHoverPreview
 import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.i18n.tr
 import androidx.compose.animation.core.Animatable
@@ -425,10 +427,7 @@ internal fun ChatView(
     streamingDraft: StreamingMessageState,
     lastEventMs: Long = 0L,
     decodeParts: (String) -> List<UiPart>,
-    fetchedMediaPaths: Map<String, String>,
-    mediaDownloadProgress: Map<String, Pair<Long, Long>> = emptyMap(),
-    mediaDownloadErrors: Map<String, String> = emptyMap(),
-    mediaDownloadSpeed: Map<String, Long> = emptyMap(),
+    mediaDownloads: MediaDownloadsUi = MediaDownloadsUi(),
     onDismissMediaDownloadError: (String) -> Unit = {},
     onMediaSavedToPublic: (String, String, String) -> Unit = { _, _, _ -> },
     fileDownloads: Map<String, FileDownloadUi> = emptyMap(),
@@ -934,10 +933,7 @@ internal fun ChatView(
                                         }
                                         if (turn.groupInput == null || turn.mediaParts.isNotEmpty()) UserPromptTurn(
                                             parts = if (turn.groupInput == null) turn.textParts + turn.mediaParts else turn.mediaParts,
-                                            fetchedMediaPaths = fetchedMediaPaths,
-                                            mediaDownloadProgress = mediaDownloadProgress,
-                                            mediaDownloadErrors = mediaDownloadErrors,
-                                            mediaDownloadSpeed = mediaDownloadSpeed,
+                                            mediaDownloads = mediaDownloads,
                                             onDismissMediaDownloadError = onDismissMediaDownloadError,
                                             onMediaSavedToPublic = onMediaSavedToPublic,
                                             highlightedMediaId = highlightedMediaId,
@@ -966,10 +962,7 @@ internal fun ChatView(
                                                 else workLogs[turn.key] = value
                                             },
                                             onLongPressTurn = { target -> assistantMenuTarget = target },
-                                            fetchedMediaPaths = fetchedMediaPaths,
-                                            mediaDownloadProgress = mediaDownloadProgress,
-                                            mediaDownloadErrors = mediaDownloadErrors,
-                                            mediaDownloadSpeed = mediaDownloadSpeed,
+                                            mediaDownloads = mediaDownloads,
                                             onDismissMediaDownloadError = onDismissMediaDownloadError,
                                             onMediaSavedToPublic = onMediaSavedToPublic,
                                             workspaceCwd = workspaceCwd,
@@ -993,10 +986,7 @@ internal fun ChatView(
                             is ChatItem.Optimistic -> {
                                 UserPromptTurn(
                                     parts = listOf(UiPart.Text(item.message.text)),
-                                    fetchedMediaPaths = fetchedMediaPaths,
-                                    mediaDownloadProgress = mediaDownloadProgress,
-                                    mediaDownloadErrors = mediaDownloadErrors,
-                                    mediaDownloadSpeed = mediaDownloadSpeed,
+                                    mediaDownloads = mediaDownloads,
                                     onDismissMediaDownloadError = onDismissMediaDownloadError,
                                     onMediaSavedToPublic = onMediaSavedToPublic,
                                     onLongPressText = { text, thumb -> bubbleMenuText = text to thumb },
@@ -1224,10 +1214,7 @@ private fun ModernAssistantTurn(
     disclosure: WorkLogDisclosure,
     onDisclosureChange: (WorkLogDisclosure) -> Unit,
     onLongPressTurn: (AssistantTurnMenuTarget) -> Unit = {},
-    fetchedMediaPaths: Map<String, String>,
-    mediaDownloadProgress: Map<String, Pair<Long, Long>> = emptyMap(),
-    mediaDownloadErrors: Map<String, String> = emptyMap(),
-    mediaDownloadSpeed: Map<String, Long> = emptyMap(),
+    mediaDownloads: MediaDownloadsUi = MediaDownloadsUi(),
     onDismissMediaDownloadError: (String) -> Unit = {},
     onMediaSavedToPublic: (String, String, String) -> Unit = { _, _, _ -> },
     workspaceCwd: String = "",
@@ -1344,10 +1331,10 @@ private fun ModernAssistantTurn(
                     ) {
                         MediaPartCard(
                             media = media,
-                            resolvedPath = fetchedMediaPaths[media.mediaId],
-                            downloadProgress = mediaDownloadProgress[media.mediaId],
-                            downloadError = mediaDownloadErrors[media.mediaId],
-                            downloadSpeed = mediaDownloadSpeed[media.mediaId] ?: 0L,
+                            resolvedPath = mediaDownloads.paths[media.mediaId],
+                            downloadProgress = mediaDownloads.progress[media.mediaId],
+                            downloadError = mediaDownloads.errors[media.mediaId],
+                            downloadSpeed = mediaDownloads.bytesPerSecond[media.mediaId] ?: 0L,
                             onDismissDownloadError = { onDismissMediaDownloadError(media.mediaId) },
                             onMediaSaved = onMediaSavedToPublic,
                             onAutoFetch = { onAutoFetchMedia(media) },
@@ -1408,10 +1395,10 @@ private fun ModernAssistantTurn(
                 ) {
                     MediaPartCard(
                         media = media,
-                        resolvedPath = fetchedMediaPaths[media.mediaId],
-                        downloadProgress = mediaDownloadProgress[media.mediaId],
-                        downloadError = mediaDownloadErrors[media.mediaId],
-                        downloadSpeed = mediaDownloadSpeed[media.mediaId] ?: 0L,
+                        resolvedPath = mediaDownloads.paths[media.mediaId],
+                        downloadProgress = mediaDownloads.progress[media.mediaId],
+                        downloadError = mediaDownloads.errors[media.mediaId],
+                        downloadSpeed = mediaDownloads.bytesPerSecond[media.mediaId] ?: 0L,
                         onDismissDownloadError = { onDismissMediaDownloadError(media.mediaId) },
                         onMediaSaved = onMediaSavedToPublic,
                         onAutoFetch = { onAutoFetchMedia(media) },
@@ -2111,10 +2098,7 @@ private fun UploadedFileRow(path: String) {
 @Composable
 private fun UserPromptTurn(
     parts: List<UiPart>,
-    fetchedMediaPaths: Map<String, String>,
-    mediaDownloadProgress: Map<String, Pair<Long, Long>> = emptyMap(),
-    mediaDownloadErrors: Map<String, String> = emptyMap(),
-    mediaDownloadSpeed: Map<String, Long> = emptyMap(),
+    mediaDownloads: MediaDownloadsUi = MediaDownloadsUi(),
     onDismissMediaDownloadError: (String) -> Unit = {},
     onMediaSavedToPublic: (String, String, String) -> Unit = { _, _, _ -> },
     highlightedMediaId: String? = null,
@@ -2143,7 +2127,7 @@ private fun UserPromptTurn(
     ) {
         mediaParts.forEach { media ->
             val original = upload.paths.firstOrNull { media.path == it || media.path.endsWith("/$it") }
-            if (original != null && media.mediaId in mediaDownloadErrors && media.mediaId !in fetchedMediaPaths) {
+            if (original != null && media.mediaId in mediaDownloads.errors && media.mediaId !in mediaDownloads.paths) {
                 UploadedFileRow(original)
                 return@forEach
             }
@@ -2159,10 +2143,10 @@ private fun UserPromptTurn(
             ) {
                 MediaPartCard(
                     media = media,
-                    resolvedPath = fetchedMediaPaths[media.mediaId],
-                    downloadProgress = mediaDownloadProgress[media.mediaId],
-                    downloadError = mediaDownloadErrors[media.mediaId],
-                    downloadSpeed = mediaDownloadSpeed[media.mediaId] ?: 0L,
+                    resolvedPath = mediaDownloads.paths[media.mediaId],
+                    downloadProgress = mediaDownloads.progress[media.mediaId],
+                    downloadError = mediaDownloads.errors[media.mediaId],
+                    downloadSpeed = mediaDownloads.bytesPerSecond[media.mediaId] ?: 0L,
                     onDismissDownloadError = { onDismissMediaDownloadError(media.mediaId) },
                     onMediaSaved = onMediaSavedToPublic,
                     onAutoFetch = { onAutoFetchMedia(media) },

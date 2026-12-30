@@ -1,5 +1,7 @@
 package dev.ddgrcf.docklet.ui
 
+import dev.ddgrcf.docklet.ui.runtime.QuotaWindowRows
+import dev.ddgrcf.docklet.ui.runtime.usageSeverityColor
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable

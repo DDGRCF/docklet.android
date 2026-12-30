@@ -332,7 +332,7 @@ fun DemoPreviewFlow(
                 screenRevision = screenRevision,
                 isDemo = true,
                 pendingAttachments = pendingAttachments.toList(),
-                fetchedMediaPaths = demoFetchedMediaPaths.toMap(),
+                mediaDownloads = MediaDownloadsUi(paths = demoFetchedMediaPaths.toMap()),
                 fileSuggestions = filteredDemoFiles,
                 slashCommands = remember(cur.tool) { DemoSampleData.sampleCommands(cur.tool) },
                 availableTools = DemoSampleData.tools,

@@ -1,5 +1,9 @@
 package dev.ddgrcf.docklet.ui
 
+import dev.ddgrcf.docklet.ui.runtime.DockedUserInputCard
+import dev.ddgrcf.docklet.ui.runtime.RequestCountdown
+import dev.ddgrcf.docklet.ui.runtime.SessionSettingsBottomSheet
+import dev.ddgrcf.docklet.ui.runtime.WorkspaceContextSheet
 import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.data.terminalReturn
 import dev.ddgrcf.docklet.proto.v1.Backend
@@ -268,6 +272,17 @@ fun SessionScreen(
     val mediaDownloadProgress by vm.mediaDownloadProgress.collectAsStateWithLifecycle()
     val mediaDownloadSpeed by vm.mediaDownloadSpeed.collectAsStateWithLifecycle()
     val mediaDownloadErrors by vm.mediaDownloadError.collectAsStateWithLifecycle()
+    val mediaDownloads = remember(
+        fetchedMediaPaths, loadingMediaIds, mediaDownloadProgress, mediaDownloadErrors, mediaDownloadSpeed,
+    ) {
+        MediaDownloadsUi(
+            paths = fetchedMediaPaths,
+            loading = loadingMediaIds,
+            progress = mediaDownloadProgress,
+            errors = mediaDownloadErrors,
+            bytesPerSecond = mediaDownloadSpeed,
+        )
+    }
     val fileSuggestions by vm.fileSuggestions.collectAsStateWithLifecycle()
     val slashCommands by vm.slashCommands.collectAsStateWithLifecycle()
     val availableTools by vm.availableTools.collectAsStateWithLifecycle()
@@ -474,11 +489,7 @@ fun SessionScreen(
             screenLines = screenLines,
             screenRevision = vm.screenRevision.value,
             pendingAttachments = pendingAttachments,
-            fetchedMediaPaths = fetchedMediaPaths,
-            loadingMediaIds = loadingMediaIds,
-            mediaDownloadProgress = mediaDownloadProgress,
-            mediaDownloadErrors = mediaDownloadErrors,
-            mediaDownloadSpeed = mediaDownloadSpeed,
+            mediaDownloads = mediaDownloads,
             workspaceCwd = workspaceContext?.cwd.orEmpty().ifBlank { fileBrowser.rootCwd }.ifBlank { resumeCwd },
             fileSuggestions = fileSuggestions,
             slashCommands = slashCommands,
@@ -690,11 +701,7 @@ fun SessionContent(
     turnStartedMs: Long? = null,
     lastEventMs: Long = 0L,
     pendingAttachments: List<PendingAttachment> = emptyList(),
-    fetchedMediaPaths: Map<String, String> = emptyMap(),
-    loadingMediaIds: Set<String> = emptySet(),
-    mediaDownloadProgress: Map<String, Pair<Long, Long>> = emptyMap(),
-    mediaDownloadErrors: Map<String, String> = emptyMap(),
-    mediaDownloadSpeed: Map<String, Long> = emptyMap(),
+    mediaDownloads: MediaDownloadsUi = MediaDownloadsUi(),
     workspaceCwd: String = "",
     fileSuggestions: List<WorkspaceFileSuggestion> = emptyList(),
     slashCommands: List<SlashCommandSuggestion> = remember(tool) { coreBuiltinSlashCommands(tool) },
@@ -1506,10 +1513,7 @@ fun SessionContent(
                     lastEventMsFlow = lastEventMsFlow,
                     turnStartedMs = turnStartedMs,
                     decodeParts = decodeParts,
-                    fetchedMediaPaths = fetchedMediaPaths,
-                    mediaDownloadProgress = mediaDownloadProgress,
-                    mediaDownloadErrors = mediaDownloadErrors,
-                    mediaDownloadSpeed = mediaDownloadSpeed,
+                    mediaDownloads = mediaDownloads,
                     workspaceCwd = workspaceCwd,
                     fileDownloads = fileDownloads,
                     onCopyText = { txt, label ->
@@ -1683,8 +1687,8 @@ fun SessionContent(
                 }
             },
             media = media,
-            resolvedPath = fetchedMediaPaths[media.mediaId],
-            isLoading = loadingMediaIds.contains(media.mediaId),
+            resolvedPath = mediaDownloads.paths[media.mediaId],
+            isLoading = mediaDownloads.loading.contains(media.mediaId),
             onDismiss = { lightboxMedia = null },
         )
         }
@@ -1693,11 +1697,11 @@ fun SessionContent(
     videoPlayerMedia?.let { media ->
         VideoPlayerDialog(
             media = media,
-            resolvedPath = fetchedMediaPaths[media.mediaId],
-            isLoading = loadingMediaIds.contains(media.mediaId),
+            resolvedPath = mediaDownloads.paths[media.mediaId],
+            isLoading = mediaDownloads.loading.contains(media.mediaId),
             isDemo = isDemo,
-            progress = mediaDownloadProgress[media.mediaId],
-            downloadError = mediaDownloadErrors[media.mediaId],
+            progress = mediaDownloads.progress[media.mediaId],
+            downloadError = mediaDownloads.errors[media.mediaId],
             onRetryDownload = { onRequestMedia(media) },
             onDismiss = { videoPlayerMedia = null },
         )
@@ -1865,7 +1869,7 @@ fun SessionContent(
             attachments = sessionAttachments,
             initialDownloadKey = downloadTarget,
             onDownloadLocated = { downloadTarget = null },
-            fetchedMediaPaths = fetchedMediaPaths,
+            fetchedMediaPaths = mediaDownloads.paths,
             onLocate = { entry ->
                 showAttachmentsSheet = false
                 val seq = (jumpToAttachmentRequest?.first ?: 0) + 1

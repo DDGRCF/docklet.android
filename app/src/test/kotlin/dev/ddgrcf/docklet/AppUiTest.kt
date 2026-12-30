@@ -99,21 +99,22 @@ import dev.ddgrcf.docklet.ui.BackgroundTaskStatus
 import dev.ddgrcf.docklet.ui.BridgeContent
 import dev.ddgrcf.docklet.ui.BtwBottomSheet
 import dev.ddgrcf.docklet.ui.DemoPreviewFlow
-import dev.ddgrcf.docklet.ui.DockedUserInputCard
+import dev.ddgrcf.docklet.ui.runtime.DockedUserInputCard
 import dev.ddgrcf.docklet.ui.HomeContent
 import dev.ddgrcf.docklet.ui.LoginContent
 import dev.ddgrcf.docklet.ui.PairContent
+import dev.ddgrcf.docklet.ui.MediaDownloadsUi
 import dev.ddgrcf.docklet.ui.SessionContent
-import dev.ddgrcf.docklet.ui.SessionSettingsBottomSheet
+import dev.ddgrcf.docklet.ui.runtime.SessionSettingsBottomSheet
 import dev.ddgrcf.docklet.ui.SettingsContent
 import dev.ddgrcf.docklet.ui.TaskOverview
 import dev.ddgrcf.docklet.ui.TaskSheet
-import dev.ddgrcf.docklet.ui.WorkspaceContextSheet
-import dev.ddgrcf.docklet.ui.clampThinkingLevel
-import dev.ddgrcf.docklet.ui.resolveActiveThinkingLevels
+import dev.ddgrcf.docklet.ui.runtime.WorkspaceContextSheet
+import dev.ddgrcf.docklet.ui.runtime.clampThinkingLevel
+import dev.ddgrcf.docklet.ui.runtime.resolveActiveThinkingLevels
 import dev.ddgrcf.docklet.vm.confirmsSelection
 import dev.ddgrcf.docklet.ui.theme.DockletTheme
-import dev.ddgrcf.docklet.ui.thinkingEffortAccentColor
+import dev.ddgrcf.docklet.ui.runtime.thinkingEffortAccentColor
 import dev.ddgrcf.docklet.vm.AgentDefaultUi
 import dev.ddgrcf.docklet.vm.BtwSheetState
 import dev.ddgrcf.docklet.vm.BtwTurnUi
@@ -298,7 +299,7 @@ class AppUiTest {
         }
         fun checkRow(window: QuotaWindowUi) {
             val label = composeRule.onNodeWithText(window.label, substring = true).fetchSemanticsNode().boundsInRoot
-            val reset = dev.ddgrcf.docklet.ui.formatQuotaResetTime(window.resetsAtUnixSec)
+            val reset = dev.ddgrcf.docklet.ui.runtime.formatQuotaResetTime(window.resetsAtUnixSec)
             val time = composeRule.onNodeWithText(reset).fetchSemanticsNode().boundsInRoot
             assertEquals(window.label, label.center.y, time.center.y, 2f)
         }
@@ -310,7 +311,7 @@ class AppUiTest {
         }
         gemini.forEach(::checkRow)
         other.forEach {
-            composeRule.onNodeWithText(dev.ddgrcf.docklet.ui.formatQuotaResetTime(it.resetsAtUnixSec)).assertDoesNotExist()
+            composeRule.onNodeWithText(dev.ddgrcf.docklet.ui.runtime.formatQuotaResetTime(it.resetsAtUnixSec)).assertDoesNotExist()
         }
     }
 
@@ -340,7 +341,7 @@ class AppUiTest {
         var usage by mutableStateOf<ContextUsageUi?>(null)
         composeRule.setContent {
             DockletTheme(darkTheme = false) {
-                dev.ddgrcf.docklet.ui.SessionUsageSection(
+                dev.ddgrcf.docklet.ui.runtime.SessionUsageSection(
                     usage = usage, quota = null, isRunning = false,
                     onCompactContext = null, onRefreshUsage = null,
                 )
@@ -2605,7 +2606,7 @@ class AppUiTest {
         )
         composeRule.setContent {
             DockletTheme(darkTheme = false) {
-                dev.ddgrcf.docklet.ui.DockedApprovalCard(request, onDecision = { decision = it })
+                dev.ddgrcf.docklet.ui.runtime.DockedApprovalCard(request, onDecision = { decision = it })
             }
         }
         composeRule.onNodeWithContentDescription("更多授权范围").performClick()
@@ -2623,7 +2624,7 @@ class AppUiTest {
     fun missingOptionsNeverGrantApproval() {
         composeRule.setContent {
             DockletTheme(darkTheme = false) {
-                dev.ddgrcf.docklet.ui.DockedApprovalCard(
+                dev.ddgrcf.docklet.ui.runtime.DockedApprovalCard(
                     request = RuntimeRequestUi(
                         requestId = "empty", kind = RuntimeRequestKindUi.APPROVAL, title = "请求权限",
                     ),
@@ -2640,7 +2641,7 @@ class AppUiTest {
         var decision = ""
         composeRule.setContent {
             DockletTheme(darkTheme = false) {
-                dev.ddgrcf.docklet.ui.DockedApprovalCard(
+                dev.ddgrcf.docklet.ui.runtime.DockedApprovalCard(
                     request = RuntimeRequestUi(
                         requestId = "perm", kind = RuntimeRequestKindUi.APPROVAL, title = "请求额外权限",
                         approvalOptions = listOf(RuntimeRequestOptionUi("accept", "允许本轮"), RuntimeRequestOptionUi("decline", "拒绝")),
@@ -4453,8 +4454,10 @@ class AppUiTest {
                     screenLines = emptyList(),
                     screenRevision = 1L,
                     toast = null,
-                    fetchedMediaPaths = fetchedState.value,
-                    mediaDownloadProgress = progressState.value,
+                    mediaDownloads = MediaDownloadsUi(
+                        paths = fetchedState.value,
+                        progress = progressState.value,
+                    ),
                     onRequestMedia = { autoFetchCalls++ },
                     onOpenFile = { openCalls++ },
                     onCancelFileDownload = { cancelledId = it },

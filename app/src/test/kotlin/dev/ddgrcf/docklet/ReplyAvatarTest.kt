@@ -87,7 +87,7 @@ class ReplyAvatarTest {
                             tool = "codex", messages = emptyList(), syncingHistory = false,
                             precomputedTurns = turns.value, streamingDraft = draft.value,
                             optimisticUserMessages = emptyList(), decodeParts = { emptyList() },
-                            fetchedMediaPaths = emptyMap(), onCopyText = { _, _ -> }, onQuoteMessage = { _, _, _ -> },
+                            onCopyText = { _, _ -> }, onQuoteMessage = { _, _, _ -> },
                             onAutoFetchMedia = {}, onOpenImage = {}, onOpenVideo = {},
                         )
                     }

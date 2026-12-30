@@ -1,5 +1,7 @@
 package dev.ddgrcf.docklet.ui
 
+import dev.ddgrcf.docklet.ui.runtime.formatCompactTokens
+import dev.ddgrcf.docklet.ui.runtime.usageSeverityColor
 import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.i18n.tr
 import androidx.compose.foundation.gestures.awaitEachGesture

@@ -1,6 +1,6 @@
 package dev.ddgrcf.docklet
 
-import dev.ddgrcf.docklet.ui.formatCompactTokens
+import dev.ddgrcf.docklet.ui.runtime.formatCompactTokens
 import dev.ddgrcf.docklet.ui.parseBtwAsideMessage
 import dev.ddgrcf.docklet.vm.BtwSheetState
 import dev.ddgrcf.docklet.vm.BtwTurnUi

@@ -1,5 +1,8 @@
 package dev.ddgrcf.docklet.ui
 
+import dev.ddgrcf.docklet.ui.runtime.ComposerConfigIcon
+import dev.ddgrcf.docklet.ui.runtime.DockedApprovalCard
+import dev.ddgrcf.docklet.ui.runtime.DockedUserInputCard
 import dev.ddgrcf.docklet.data.hostLeaf
 import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.i18n.quantity

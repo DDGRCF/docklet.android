@@ -29,7 +29,7 @@ class BindingWindowTest {
     fun quotaResetsUsePhoneCalendarAndDoNotPresentExpiredTimesAsUpcoming() {
         val now = java.time.Instant.parse("2026-12-19T15:30:00Z")
         val zone = java.time.ZoneId.of("Asia/Hong_Kong")
-        fun label(after: Long) = dev.ddgrcf.docklet.ui.formatQuotaResetTime(now.epochSecond + after, now, zone)
+        fun label(after: Long) = dev.ddgrcf.docklet.ui.runtime.formatQuotaResetTime(now.epochSecond + after, now, zone)
         assertEquals("今天 23:40 重置", label(600))
         assertEquals("明天 00:30 重置", label(3600))
         assertEquals("12-21 23:30 重置", label(172800))
