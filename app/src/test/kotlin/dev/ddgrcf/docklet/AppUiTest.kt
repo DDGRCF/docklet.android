@@ -33,6 +33,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasParent
@@ -580,8 +582,11 @@ class AppUiTest {
                 )
             }
         }
-        composeRule.onNodeWithText(if (BuildConfig.OFFICIAL) "Docklet" else "Docklet Rust Lab").assertIsDisplayed()
-        composeRule.onNodeWithText("使用 GitHub 登录").performClick()
+        val title = if (BuildConfig.OFFICIAL) "DOCKLET" else "DOCKLET RUST LAB"
+        composeRule.onNodeWithText(title).performScrollTo().assertIsDisplayed()
+        if (!BuildConfig.OFFICIAL) composeRule.onNode(hasSetTextAction()).performTextInput("test-code")
+        val action = if (BuildConfig.OFFICIAL) "使用 GitHub 登录" else "连接工作站"
+        composeRule.onNodeWithText(action).performScrollTo().assertIsEnabled().performClick()
         assertTrue(clicked)
     }
 
@@ -600,8 +605,11 @@ class AppUiTest {
                 )
             }
         }
-        composeRule.onNodeWithText("正在连接…").assertIsNotEnabled()
-        composeRule.onNodeWithText("离线预览界面").performClick()
+        val progress = hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)
+        composeRule.onNode(hasClickAction() and hasAnyDescendant(progress), useUnmergedTree = true)
+            .performScrollTo().assertIsNotEnabled()
+        composeRule.onNode(progress, useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("离线预览界面").performScrollTo().performClick()
         assertTrue(preview)
     }
 
