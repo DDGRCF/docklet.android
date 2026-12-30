@@ -1,0 +1,24 @@
+<resources>
+    <string name="station_sampling">正在采集电脑数据…</string>
+    <string name="station_resources">工作站资源</string>
+    <string name="station_retrying">暂时无法读取资源占用，正在重试…</string>
+    <string name="station_memory">内存</string>
+    <string name="station_gib">%1$.1f GiB</string>
+    <string name="station_uptime">Bridge 运行时长 · %1$s</string>
+    <string name="station_processes">进程</string>
+    <string name="station_other">其他</string>
+    <string name="station_process_hint">仅列出 Bridge 及其子进程。CPU 占用按整机计算，RSS 会按进程重复计入共享内存。</string>
+    <string name="station_graphics">显卡与投屏</string>
+    <string name="station_devices">检测到的显卡</string>
+    <string name="station_candidates">候选编码器</string>
+    <string name="station_preferred">优先选择</string>
+    <string name="station_actual">实际格式与编码器</string>
+    <string name="station_inactive">未投屏</string>
+    <string name="station_probing">探测中…</string>
+    <string name="station_cost">编码耗时</string>
+    <string name="station_encode_time">%1$.1f 毫秒/帧</string>
+    <string name="station_efficient">低功耗编码</string>
+    <string name="station_yes">是</string>
+    <string name="station_no">否</string>
+    <string name="station_hardware_hint">仅凭编码偏好或低功耗标记，无法确认正在使用硬件编码。</string>
+</resources>

@@ -89,6 +89,7 @@ internal fun DesktopPreview(
     bridgeId: String,
     layout: DesktopLayout,
     request: suspend (String, DesktopPreviewRequest) -> DesktopPreviewResponse,
+    stationStats: StatsRequest,
     dismiss: () -> Unit,
 ) {
     val owner = LocalLifecycleOwner.current
@@ -268,8 +269,9 @@ internal fun DesktopPreview(
                         factory = { ctx -> SurfaceViewRenderer(ctx).also { ready.complete(it) } },
                     )
                     if (live && layout.showStats) {
+                        val host = rememberStationSample(bridgeId, stationStats).snapshot?.previewLabel()
                         Text(
-                            stats.ifEmpty { tr(R.string.docklet_sampling) },
+                            listOfNotNull(stats.ifEmpty { tr(R.string.docklet_sampling) }, host).joinToString("\n"),
                             modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
                                 .background(Color.Black.copy(alpha = .66f), MaterialTheme.shapes.small)
                                 .padding(horizontal = 8.dp, vertical = 4.dp),

@@ -96,7 +96,38 @@ message Frame {
     DesktopSessionsResponse desktop_sessions_resp = 99;
     WebPreviewRequest web_preview = 100;
     WebPreviewResponse web_preview_resp = 101;
+    WorkstationStatsRequest workstation_stats = 102;
+    WorkstationStatsResponse workstation_stats_resp = 103;
   }
+}
+
+// Read only. One bounded snapshot per request, never a subscription.
+message WorkstationStatsRequest {}
+
+// Only fixed process categories are exposed. CPU is normalized to all logical
+// CPUs (1000 = 100%, -1 = unknown). Memory is summed RSS, not unique pages.
+message ResourceGroup {
+  string name = 1;
+  uint32 processes = 2;
+  int64 cpu_permille = 3;
+  uint64 rss_bytes = 4;
+}
+
+message WorkstationStatsResponse {
+  uint64 total_bytes = 1;
+  uint64 used_bytes = 2;
+  int64 cpu_permille = 3;
+  uint64 uptime_seconds = 4; // Bridge uptime.
+  repeated ResourceGroup groups = 5;
+  repeated string devices = 6; // Detected graphics adapters, no serials.
+  repeated string encoders = 7; // Candidates discovered by the platform.
+  string preferred = 8; // Local selection policy, not proof of hardware use.
+  bool streaming = 9;
+  string codec = 10; // Live fields are empty when unavailable.
+  string encoder = 11;
+  string efficient = 12; // WebRTC powerEfficientEncoder: yes, no, or empty.
+  uint32 encode_us = 13; // Average time per encoded frame, zero if unavailable.
+  bool probing = 14;
 }
 
 // web_preview_v1. A stream belongs to one authenticated connection.

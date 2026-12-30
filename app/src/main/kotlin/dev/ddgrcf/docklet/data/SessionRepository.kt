@@ -72,6 +72,7 @@ import dev.ddgrcf.docklet.proto.v1.StopSessionRequest
 import dev.ddgrcf.docklet.proto.v1.SwitchToTerminalRequest
 import dev.ddgrcf.docklet.proto.v1.ToolInfo
 import dev.ddgrcf.docklet.proto.v1.Workspace
+import dev.ddgrcf.docklet.proto.v1.WorkstationStatsRequest
 import dev.ddgrcf.docklet.proto.v1.WorkspaceContext
 import dev.ddgrcf.docklet.service.AgentEventNotifier
 import dev.ddgrcf.docklet.util.ChatTrace
@@ -395,6 +396,11 @@ class SessionRepository @Inject constructor(
             preview.watch { while (channel.active()) kotlinx.coroutines.delay(1_000) }
         }
     }
+
+    internal suspend fun workstationStats(bridgeId: String) =
+        socketManager.request(bridgeId, timeoutMs = 6_000L) { id ->
+            Frame(id = id, workstation_stats = WorkstationStatsRequest())
+        }.workstation_stats_resp ?: error("missing workstation_stats_resp")
 
     internal suspend fun desktopPreview(
         bridgeId: String, request: dev.ddgrcf.docklet.proto.v1.DesktopPreviewRequest,

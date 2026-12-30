@@ -12,6 +12,9 @@ import dev.ddgrcf.docklet.proto.v1.Message
 import dev.ddgrcf.docklet.proto.v1.Part
 import dev.ddgrcf.docklet.proto.v1.ProtocolVersion
 import dev.ddgrcf.docklet.proto.v1.Role
+import dev.ddgrcf.docklet.proto.v1.ResourceGroup
+import dev.ddgrcf.docklet.proto.v1.WorkstationStatsRequest
+import dev.ddgrcf.docklet.proto.v1.WorkstationStatsResponse
 import dev.ddgrcf.docklet.proto.v1.TextPart
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
@@ -25,6 +28,22 @@ import java.io.ByteArrayOutputStream
 import java.util.zip.GZIPOutputStream
 
 class FrameCodecTest {
+    @Test
+    fun workstationStatsKeepUnknownCpuAndSeparatePreferenceFromActualEncoder() {
+        val request = Frame(id = 7L, workstation_stats = WorkstationStatsRequest())
+        val stats = WorkstationStatsResponse(
+            total_bytes = 32L shl 30, cpu_permille = -1,
+            groups = listOf(ResourceGroup(name = "Bridge", processes = 1, cpu_permille = 0, rss_bytes = 1L shl 26)),
+            devices = listOf("GPU A", "GPU B"), encoders = listOf("va", "nvenc"), preferred = "va",
+            streaming = true, codec = "H264", encoder = "nvenc", encode_us = 875, efficient = "yes",
+        )
+        val reply = Frame(reply_to = request.id, workstation_stats_resp = stats)
+        for (frame in listOf(request, reply)) {
+            val normalized = frame.copy(version = ProtocolVersion.PROTOCOL_VERSION_3)
+            assertEquals(normalized, FrameCodec.decode(FrameCodec.encode(normalized)))
+        }
+    }
+
     @Test
     fun agentDefaultFramesRoundTrip() {
         val default = AgentDefault(tool = "pi", model = "openai/gpt-5", thinking_level = "xhigh")

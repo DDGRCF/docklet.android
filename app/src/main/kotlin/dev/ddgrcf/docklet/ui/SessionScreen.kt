@@ -594,7 +594,7 @@ fun SessionScreen(
         LocalHtmlSession provides rememberHtmlSession(bridgeId, avatarSession),
     ) {
         DesktopHost(preview, preview = { layout ->
-            DesktopPreview(bridgeId, layout, vm::desktopPreview) { preview = null }
+            DesktopPreview(bridgeId, layout, vm::desktopPreview, vm::workstationStats) { preview = null }
         }, chat = chat)
         attachment?.let { source -> AttachmentPreview(source) { attachment = null } }
         webTarget?.let { target ->

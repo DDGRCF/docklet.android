@@ -2868,6 +2868,8 @@ class SessionViewModel @Inject constructor(
     internal suspend fun openWebPreview(bridgeId: String, target: dev.ddgrcf.docklet.data.WebPreviewTarget) =
         repo.openWebPreview(bridgeId, target)
 
+    internal suspend fun workstationStats(id: String) = repo.workstationStats(id)
+
     internal suspend fun desktopPreview(bridgeId: String, request: dev.ddgrcf.docklet.proto.v1.DesktopPreviewRequest) =
         repo.desktopPreview(bridgeId, request)
 

@@ -1,0 +1,24 @@
+<resources>
+    <string name="station_sampling">Sampling workstation…</string>
+    <string name="station_resources">Workstation resources</string>
+    <string name="station_retrying">Could not read resource usage. Retrying…</string>
+    <string name="station_memory">Memory</string>
+    <string name="station_gib">%1$.1f GiB</string>
+    <string name="station_uptime">Bridge uptime · %1$s</string>
+    <string name="station_processes">Processes</string>
+    <string name="station_other">Other</string>
+    <string name="station_process_hint">Only Bridge and its child processes are listed. CPU is measured against total capacity. RSS counts shared pages once per process.</string>
+    <string name="station_graphics">Graphics and screen sharing</string>
+    <string name="station_devices">Detected GPUs</string>
+    <string name="station_candidates">Encoder candidates</string>
+    <string name="station_preferred">Preferred path</string>
+    <string name="station_actual">Live codec and encoder</string>
+    <string name="station_inactive">No active stream</string>
+    <string name="station_probing">Checking…</string>
+    <string name="station_cost">Encoding time</string>
+    <string name="station_encode_time">%1$.1f ms/frame</string>
+    <string name="station_efficient">Power-efficient encoding</string>
+    <string name="station_yes">Yes</string>
+    <string name="station_no">No</string>
+    <string name="station_hardware_hint">Encoder preferences and power efficiency alone cannot confirm hardware encoding.</string>
+</resources>

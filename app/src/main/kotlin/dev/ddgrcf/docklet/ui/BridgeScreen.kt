@@ -209,6 +209,7 @@ fun BridgeScreen(
                     session.conversation?.id.orEmpty(), !session.id.isDesktopLink() && vm.isStructured(session.tool))
             },
         ) else null,
+        stats = vm::workstationStats,
         onOpenGroups = if (station != null) ({ groupsOpen = true }) else null,
         bridgeName = bridgeName ?: tr(R.string.docklet_workstation),
         bridgeId = bridgeId,
@@ -330,6 +331,7 @@ internal fun BridgeContent(
     bridgeId: String = "",
     desktop: DesktopActions? = null,
     onOpenGroups: (() -> Unit)? = null,
+    stats: StatsRequest? = null,
     projectState: ConversationProjectsState = rememberConversationProjects(bridgeId, isDemo),
 ) {
     var tabIdx by rememberSaveable { mutableIntStateOf(0) }
@@ -769,8 +771,12 @@ internal fun BridgeContent(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text(bridgeName, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (isDemo) DemoTag()
+                                if (stats != null && !isDemo) {
+                                    WorkstationTitle(bridgeId, bridgeName, online, stats)
+                                } else {
+                                    Text(bridgeName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (isDemo) DemoTag()
+                                }
                             }
                         },
                         navigationIcon = {

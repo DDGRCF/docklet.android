@@ -59,6 +59,8 @@ class BridgeViewModel @Inject constructor(
     private val secretStore: SecretStore,
     private val coordinator: dev.ddgrcf.docklet.data.SessionSubscriptionCoordinator,
 ) : ViewModel() {
+    internal suspend fun workstationStats(id: String) = repo.workstationStats(id)
+
     internal fun bridgeOnline(id: String) = repo.observeBridgeOnline(id)
     internal fun workstationName(id: String) = secretStore.prefs.workstationName(id)
     private val _readyStation = MutableStateFlow<ReadyStation?>(null)
