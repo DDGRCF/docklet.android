@@ -259,6 +259,7 @@ fun HomeContent(
                 RefreshListColumn(
                     state = listState,
                     showProgress = refreshing && !pullRefreshing && bridges.isNotEmpty(),
+                    topSpacing = 0.dp,
                 ) {
                     if (!error.isNullOrBlank()) {
                         item {

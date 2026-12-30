@@ -13,6 +13,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** PullToRefreshBox handles the drag. Keep loading feedback outside the list's measured height. */
@@ -20,6 +21,7 @@ import androidx.compose.ui.unit.dp
 internal fun BoxScope.RefreshListColumn(
     state: LazyListState,
     showProgress: Boolean,
+    topSpacing: Dp = 4.dp,
     content: LazyListScope.() -> Unit,
 ) {
     LazyColumn(
@@ -30,7 +32,7 @@ internal fun BoxScope.RefreshListColumn(
     ) {
         // At the top, anchor the existing gap instead of following the previous first row
         // when a refreshed session moves up. Further down, normal stable row keys take over.
-        item { Spacer(Modifier.height(4.dp)) }
+        item { Spacer(Modifier.height(topSpacing)) }
         content()
     }
     if (showProgress) {
