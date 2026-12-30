@@ -31,7 +31,6 @@ import dev.ddgrcf.docklet.proto.v1.ErrorCode
 import dev.ddgrcf.docklet.proto.v1.Key
 import dev.ddgrcf.docklet.proto.v1.PresenceSource
 import dev.ddgrcf.docklet.proto.v1.RuntimeAnswer
-import dev.ddgrcf.docklet.proto.v1.SlashCommandSource
 import dev.ddgrcf.docklet.proto.v1.Stream
 import dev.ddgrcf.docklet.proto.v1.ToolInfo
 import dev.ddgrcf.docklet.ui.ChatTurn
@@ -242,11 +241,17 @@ class SessionViewModel @Inject constructor(
     val mediaDownloadSpeed = mediaController.mediaDownloadSpeed
     val snackbarAction = mediaController.snackbarAction
 
-    private val _fileSuggestions = MutableStateFlow<List<WorkspaceFileSuggestion>>(emptyList())
-    val fileSuggestions: StateFlow<List<WorkspaceFileSuggestion>> = _fileSuggestions.asStateFlow()
-
-    private val _slashCommands = MutableStateFlow<List<SlashCommandSuggestion>>(emptyList())
-    val slashCommands: StateFlow<List<SlashCommandSuggestion>> = _slashCommands.asStateFlow()
+    private val suggestions = ComposerSuggestionsController(
+        scope = viewModelScope,
+        route = { route().copy(cwd = fileBrowseCwd()) },
+        listFiles = { target, query ->
+            repo.listFiles(target.bridge, target.session, query, limit = 40, cwd = target.cwd)
+        },
+        listCommands = { repo.listCommands(it.bridge, it.session, it.tool) },
+        isRpc = { rpcSession },
+    )
+    val fileSuggestions = suggestions.files
+    val slashCommands = suggestions.commands
 
     private val _availableTools = MutableStateFlow<List<ToolInfo>>(emptyList())
     val availableTools: StateFlow<List<ToolInfo>> = _availableTools.asStateFlow()
@@ -336,17 +341,18 @@ class SessionViewModel @Inject constructor(
     val loadingOlder: StateFlow<Boolean> = _loadingOlder.asStateFlow()
     private val _historyExhausted = MutableStateFlow(false)
 
-    private val _workspaceContext = MutableStateFlow<WorkspaceContextUi?>(null)
-    val workspaceContext: StateFlow<WorkspaceContextUi?> = _workspaceContext.asStateFlow()
+    private val workspace = WorkspaceContextController(
+        scope = viewModelScope,
+        load = { target, diff -> repo.getWorkspaceContext(target.bridge, target.session, target.cwd, diff) },
+        route = ::route,
+        onDirectory = { sessionCwd = it },
+    )
+    val workspaceContext = workspace.context
+    val workspaceContextLoading = workspace.loading
 
     private val browser = WorkspaceBrowser(viewModelScope, repo, downloads.workspaceCopies, ::route, ::fileBrowseCwd)
     val fileBrowser = browser.fileBrowser
     val fileViewer = browser.fileViewer
-
-    private var workspaceJob: Job? = null
-    private var workspaceRequest: Pair<String, Boolean>? = null
-    private val _workspaceContextLoading = MutableStateFlow(false)
-    val workspaceContextLoading: StateFlow<Boolean> = _workspaceContextLoading.asStateFlow()
 
     private val _sessionConfigRefreshing = MutableStateFlow(false)
     val sessionConfigRefreshing: StateFlow<Boolean> = _sessionConfigRefreshing.asStateFlow()
@@ -367,7 +373,6 @@ class SessionViewModel @Inject constructor(
     // "no events for Xm" — a uniform spinner cannot distinguish alive from stuck.
     private val _lastEventMs = MutableStateFlow(0L)
     val lastEventMs: StateFlow<Long> = _lastEventMs.asStateFlow()
-
 
     private var bridgeId: String = ""
     private var sid: String = ""
@@ -396,7 +401,7 @@ class SessionViewModel @Inject constructor(
     private var messagesJob: Job? = null
     private var resumeJob: Job? = null
     private var resumeError: String? = null
-    private var fileSearchJob: Job? = null
+
     private val _compactingInFlight = MutableStateFlow(false)
     val isCompacting: StateFlow<Boolean> = combine(_compactingInFlight, messageRows, _sessionConfig) { inFlight, msgs, cfg ->
         inFlight || (cfg?.isRunning == true && isCompactingTail(msgs.orEmpty()))
@@ -525,7 +530,7 @@ class SessionViewModel @Inject constructor(
         if ((!previewingHistory && !_sessionClosed.value) || _switchingMode.value != null) return
         val target = sid
         val cid = _activeConvId.value
-        val cwd = sessionCwd.ifBlank { _workspaceContext.value?.cwd.orEmpty() }
+        val cwd = fileBrowseCwd()
         val key = RestoreKey(bridgeId, tool, cid, cwd)
         if (joinOnly) {
             val status = repo.restoreStatus.value[key]
@@ -915,10 +920,7 @@ class SessionViewModel @Inject constructor(
         _interactiveDialog.value = null
         latestToolQuota = null
         _sessionConfig.value = null
-        workspaceJob?.cancel()
-        workspaceRequest = null
-        _workspaceContext.value = null
-        _workspaceContextLoading.value = false
+        workspace.reset()
         configRefreshGen++
         configRefreshJob?.cancel()
         configRefreshJob = null
@@ -956,7 +958,7 @@ class SessionViewModel @Inject constructor(
         _pendingConvAwaiting.value = !freshSession && structuredHistory && convId.isBlank()
         _activeConvId.value = convId.ifBlank { "_pending_$sid" }
         android.util.Log.i("DockletAttach", "initial _activeConvId='${_activeConvId.value}'")
-        _slashCommands.value = coreBuiltinSlashCommands(tool)
+        suggestions.reset()
 
         val cachedTools = repo.cachedTools(bridgeId)
         if (cachedTools != null) {
@@ -1062,7 +1064,7 @@ class SessionViewModel @Inject constructor(
                     self?.cwd?.takeIf { it.isNotBlank() }?.let { cwd ->
                         if (sessionCwd != cwd) {
                             sessionCwd = cwd
-                            if (_workspaceContext.value?.cwd != cwd) refreshWorkspaceContext()
+                            if (workspaceContext.value?.cwd != cwd) refreshWorkspaceContext()
                         }
                     }
                     // Route parameters can carry no conversation id (history rows resolve
@@ -1130,7 +1132,7 @@ class SessionViewModel @Inject constructor(
                     desiredStreams(structuredHistory, _livePtyStreamEnabled.value),
                     resolvedConvId,
                 )
-                launch { refreshCommands() }
+                launch { suggestions.refreshCommands() }
                 refreshWorkspaceContext(includeDiff = false)
                 runCatchingNonCancel { readCurrentConfig(bridgeId, sess.id) }.getOrNull()?.let { cfg ->
                     applyServerConfig(cfg)
@@ -1146,7 +1148,7 @@ class SessionViewModel @Inject constructor(
                     bridgeId, sid, desiredStreams(structuredHistory, _livePtyStreamEnabled.value), resolvedConvId,
                 )
                 checkHistory(resolvedConvId, showProgress = !freshSession)
-                launch { refreshCommands() }
+                launch { suggestions.refreshCommands() }
                 launch { refreshWorkspaceContext(includeDiff = false) }
             } else {
                 coordinator.setContentDemand(
@@ -1162,7 +1164,7 @@ class SessionViewModel @Inject constructor(
                         _pendingConvAwaiting.value = false
                     }
                 }
-                launch { refreshCommands() }
+                launch { suggestions.refreshCommands() }
                 launch { refreshWorkspaceContext(includeDiff = false) }
             }
 
@@ -2196,43 +2198,7 @@ class SessionViewModel @Inject constructor(
         }
     }
 
-    fun refreshWorkspaceContext(includeDiff: Boolean = false) {
-        val currentBridgeId = bridgeId
-        val currentSid = sid
-        val fallbackCwd = sessionCwd.ifBlank { _workspaceContext.value?.cwd.orEmpty() }
-        if (currentBridgeId.isBlank() || (currentSid.isBlank() && fallbackCwd.isBlank())) return
-        val key = currentSid to includeDiff
-        val previous = workspaceRequest
-        if (workspaceJob?.isActive == true && previous?.first == currentSid && (previous.second || !includeDiff)) return
-        workspaceJob?.cancel()
-        workspaceRequest = key
-        workspaceJob = viewModelScope.launch {
-            _workspaceContextLoading.value = true
-            try {
-                val wc = runCatchingNonCancel {
-                    repo.getWorkspaceContext(currentBridgeId, currentSid, fallbackCwd, includeDiff)
-                }.onFailure {
-                    ChatTrace.w("vm.workspace", "workspace unavailable sid=$currentSid type=${it.javaClass.simpleName}")
-                }.getOrNull()
-                if (bridgeId != currentBridgeId || workspaceRequest !== key) return@launch
-                val latest = sessionCwd
-                if (wc == null) {
-                    if (latest.isNotBlank() && latest != fallbackCwd) {
-                        workspaceRequest = null
-                        refreshWorkspaceContext(includeDiff)
-                    }
-                    return@launch
-                }
-                val ui = wc.toUi()
-                val old = _workspaceContext.value
-                _workspaceContext.value = if (!includeDiff && old?.cwd == ui.cwd && old.gitBranch == ui.gitBranch &&
-                    ui.gitDiff.isBlank() && ui.changedFiles.isNotEmpty()) ui.copy(gitDiff = old.gitDiff) else ui
-                if (ui.cwd.isNotBlank()) sessionCwd = ui.cwd
-            } finally {
-                if (workspaceRequest === key) _workspaceContextLoading.value = false
-            }
-        }
-    }
+    fun refreshWorkspaceContext(includeDiff: Boolean = false) = workspace.refresh(includeDiff)
 
     fun takeOverAsRpc(onReady: (sid: String, tool: String, title: String, convId: String, structured: Boolean) -> Unit) {
         if (_switchingMode.value != null) {
@@ -2258,7 +2224,7 @@ class SessionViewModel @Inject constructor(
         val currentBridgeId = bridgeId
         val owner = activeJob
         val handoff = terminalReturn(tool, sid, _activeConvId.value.ifBlank { convId }, _sessionBackend.value)
-        val cwd = sessionCwd.ifBlank { _workspaceContext.value?.cwd.orEmpty() }
+        val cwd = fileBrowseCwd()
         if (currentBridgeId.isBlank() || handoff == null || cwd.isBlank()) {
             _toast.value = tr(R.string.docklet_getting_session_information_try_again_shortly)
             return
@@ -2768,7 +2734,7 @@ class SessionViewModel @Inject constructor(
     }
 
     internal fun fileBrowseCwd(): String =
-        sessionCwd.ifBlank { _workspaceContext.value?.cwd.orEmpty() }
+        sessionCwd.ifBlank { workspaceContext.value?.cwd.orEmpty() }
 
     fun openFileBrowser() = browser.openFileBrowser()
     fun reloadFileBrowser() = browser.reloadFileBrowser()
@@ -2805,63 +2771,8 @@ class SessionViewModel @Inject constructor(
 
     fun dismissFileDownloadError(relPath: String) = cancelFileDownload(relPath)
 
-    fun searchWorkspaceFiles(query: String) {
-        fileSearchJob?.cancel()
-        if (bridgeId.isBlank() || sid.isBlank()) return
-        val cwd = fileBrowseCwd()
-        fileSearchJob = viewModelScope.launch {
-            delay(160)
-            runCatching { repo.listFiles(bridgeId, sid, query.trim(), limit = 40, cwd = cwd) }
-                .onSuccess { list ->
-                    _fileSuggestions.value = list.map {
-                        WorkspaceFileSuggestion(
-                            relPath = it.rel_path,
-                            isDir = it.is_dir,
-                            sizeBytes = it.size_bytes,
-                        )
-                    }
-                }
-        }
-    }
-
-    private var commandsAt = 0L
-    fun requestCommands() {
-        if (android.os.SystemClock.elapsedRealtime() - commandsAt < 3_000L) return
-        viewModelScope.launch { refreshCommands() }
-    }
-
-    private suspend fun refreshCommands() {
-        if (bridgeId.isBlank() || sid.isBlank()) return
-        val target = sid
-        val bridge = bridgeId
-        commandsAt = android.os.SystemClock.elapsedRealtime()
-        val remote = runCatchingNonCancel { repo.listCommands(bridge, target, tool) }.getOrNull().orEmpty()
-        if (sid != target || bridgeId != bridge) return
-        if (remote.isEmpty()) return
-        val mapped = remote.map { cmd ->
-            val src = when (cmd.source) {
-                SlashCommandSource.SLASH_COMMAND_SOURCE_SKILL -> SlashCommandSourceUi.SKILL
-                SlashCommandSource.SLASH_COMMAND_SOURCE_PROJECT -> SlashCommandSourceUi.PROJECT
-                SlashCommandSource.SLASH_COMMAND_SOURCE_USER -> SlashCommandSourceUi.USER
-                SlashCommandSource.SLASH_COMMAND_SOURCE_PLUGIN -> SlashCommandSourceUi.PLUGIN
-                else -> SlashCommandSourceUi.BUILTIN
-            }
-            SlashCommandSuggestion(
-                name = cmd.name,
-                description = cmd.description,
-                argsHint = cmd.args_hint,
-                source = src,
-            )
-        }
-        if (rpcSession) {
-            _slashCommands.value = mapped
-            return
-        }
-        val merged = LinkedHashMap<String, SlashCommandSuggestion>()
-        for (c in coreBuiltinSlashCommands(tool)) merged[c.name.lowercase()] = c
-        for (c in mapped) merged.putIfAbsent(c.name.lowercase(), c)
-        _slashCommands.value = merged.values.toList()
-    }
+    fun searchWorkspaceFiles(query: String) = suggestions.searchFiles(query)
+    fun requestCommands() = suggestions.requestCommands()
 
     internal fun workstationName(id: String) = secretStore.prefs.workstationName(id)
 

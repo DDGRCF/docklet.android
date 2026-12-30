@@ -105,6 +105,7 @@ import dev.ddgrcf.docklet.ui.LoginContent
 import dev.ddgrcf.docklet.ui.PairContent
 import dev.ddgrcf.docklet.ui.MediaDownloadsUi
 import dev.ddgrcf.docklet.ui.SessionContent
+import dev.ddgrcf.docklet.ui.SessionTerminalUi
 import dev.ddgrcf.docklet.ui.runtime.SessionSettingsBottomSheet
 import dev.ddgrcf.docklet.ui.SettingsContent
 import dev.ddgrcf.docklet.ui.TaskOverview
@@ -6371,15 +6372,17 @@ class AppUiTest {
                     onSendKey = {},
                     onFocusChanged = {},
                     viewMode = viewModeState.value,
-                    nativeTerminal = terminalState.value,
                     onSetViewMode = { viewModeState.value = it },
-                    onSendPtyBytes = { sentBytes += it },
-                    onToggleTerminalForceFit = { _, _ ->
-                        toggleFitClicks++
-                        terminalState.value = terminalState.value.copy(forceFitPhone = !terminalState.value.forceFitPhone)
-                    },
                     onTakeOverAsRpc = { takeOverClicks++ },
-                    onSwitchToNativeTerminal = { _, _ -> switchToTerminalClicks++ },
+                    terminal = SessionTerminalUi(
+                        state = terminalState.value,
+                        send = { sentBytes += it },
+                        toggleForceFit = { _, _ ->
+                            toggleFitClicks++
+                            terminalState.value = terminalState.value.copy(forceFitPhone = !terminalState.value.forceFitPhone)
+                        },
+                        switchToTerminal = { _, _ -> switchToTerminalClicks++ },
+                    ),
                 )
             }
         }

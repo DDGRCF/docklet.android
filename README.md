@@ -50,13 +50,15 @@
 
 ### 常见改动从哪里入手
 
-- **进入会话与加载历史**　`ui/SessionScreen.kt` 绑定页面，`vm/SessionViewModel.kt` 管理订阅。`vm/HistorySync.kt` 决定进入时如何同步，`data/HistorySync.kt` 执行分页。滚动定位看 `ui/ChatHistoryScroll.kt`。
-- **消息与附件**　`ChatTimeline.kt` 展示消息，`ChatComposer.kt` 处理输入。时间线和预览通过 `MediaDownloadsUi` 读取同一份下载状态，实际下载与缓存分别由 `MediaController` 和 `MediaRepository` 负责。
+- **进入会话**　`ui/SessionScreen.kt` 订阅 ViewModel、处理导航和预览入口。`ui/SessionContent.kt` 组合页面，管理输入焦点、搜索和弹层。`ui/SessionTerminalUi.kt` 集中传递终端状态、PTY 输出和切换操作。
+- **历史与滚动**　`vm/SessionViewModel.kt` 管理订阅，`vm/HistorySync.kt` 决定何时同步，`data/HistorySync.kt` 执行分页。`ui/ChatItems.kt` 决定消息顺序与列表键，`ui/ChatTimeline.kt` 控制列表和跟随底部，`ui/ChatHistoryScroll.kt` 在加载较早消息时保持阅读位置。
+- **消息与附件**　用户消息、助手回复和引用分别看 `ui/UserPromptTurn.kt`、`ui/AssistantReply.kt` 和 `ui/QuotedPrompt.kt`。时间线和预览通过 `MediaDownloadsUi` 读取同一份下载状态，下载与缓存分别由 `MediaController` 和 `MediaRepository` 负责。
+- **工程与输入补全**　`vm/WorkspaceContextController.kt` 管理工程摘要和差异加载。`vm/ComposerSuggestionsController.kt` 管理文件搜索防抖与命令列表刷新。`ui/ChatComposer.kt` 负责输入交互，文件树浏览由 `vm/WorkspaceBrowser.kt` 管理。
 - **审批和提问**　请求状态看 `vm/session/RuntimeRequests.kt`。界面看 `ui/runtime/ApprovalCard.kt` 和 `UserInputCard.kt`。倒计时和共用按钮在 `RequestCardComponents.kt`。
 - **模型、额度和工程**　设置入口在 `ui/runtime/SessionSettingsSheet.kt`，思考强度、用量和工作区分别在 `ThinkingEffort.kt`、`SessionUsage.kt` 和 `WorkspaceContextSheet.kt`。
 
 ### 验证与构建文件
 
-App 测试在 [app/src/test/](app/src/test/)。`kotlin/` 包含单元测试与 Compose 界面测试，`robolectric/` 放测试环境配置。修改会话入口可先看 `ChatEntryTest`，审批、提问与附件交互可看 `AppUiTest` 和 `RuntimeRequestsTest`。
+App 测试在 [app/src/test/](app/src/test/)。`kotlin/` 包含单元测试与 Compose 界面测试，`robolectric/` 放测试环境配置。修改会话入口可先看 `ChatEntryTest`，审批、提问与附件交互可看 `AppUiTest` 和 `RuntimeRequestsTest`。工程请求与补全的并发场景见 `SessionControllersTest`。
 
 正式版和实验版的资源分别在 `app/src/official/` 与 `app/src/lab/`。移动启动路径上的 Kotlin 文件时，同步核对 [baseline-prof.txt](app/src/main/baseline-prof.txt) 中的类路径。各模块的 `build/` 是生成目录，源码和手写资源放在 `src/` 下。

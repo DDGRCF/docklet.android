@@ -6,6 +6,7 @@ Ldev/ddgrcf/docklet/nav/DockletNavHostKt;
 Ldev/ddgrcf/docklet/ui/HomeScreenKt;
 Ldev/ddgrcf/docklet/ui/BridgeScreenKt;
 Ldev/ddgrcf/docklet/ui/SessionScreenKt;
+Ldev/ddgrcf/docklet/ui/SessionContentKt;
 Ldev/ddgrcf/docklet/ui/ComponentsKt;
 Ldev/ddgrcf/docklet/ui/ChatTurnTranslatorKt;
 Ldev/ddgrcf/docklet/ui/MarkdownAstKt;
