@@ -53,6 +53,9 @@
 - **进入会话**　`ui/SessionScreen.kt` 订阅 ViewModel、处理导航和预览入口。`ui/SessionContent.kt` 组合页面，管理输入焦点、搜索和弹层。`ui/SessionTerminalUi.kt` 集中传递终端状态、PTY 输出和切换操作。
 - **历史与滚动**　`vm/SessionViewModel.kt` 管理订阅，`vm/HistorySync.kt` 决定何时同步，`data/HistorySync.kt` 执行分页。`ui/ChatItems.kt` 决定消息顺序与列表键，`ui/ChatTimeline.kt` 控制列表和跟随底部，`ui/ChatHistoryScroll.kt` 在加载较早消息时保持阅读位置。
 - **消息与附件**　用户消息、助手回复和引用分别看 `ui/UserPromptTurn.kt`、`ui/AssistantReply.kt` 和 `ui/QuotedPrompt.kt`。时间线和预览通过 `MediaDownloadsUi` 读取同一份下载状态，下载与缓存分别由 `MediaController` 和 `MediaRepository` 负责。
+- **发送与重试**　`vm/SessionSendController.kt` 管理待发附件和 Agent 引用。纯文字先在本地显示，带附件的消息等上传完成后再显示。两者共用发送失败时的回滚逻辑。
+- **配置与维护**　`vm/SessionConfigController.kt` 协调配置读取、模型选择和运行模式切换。`vm/AgentMaintenanceController.kt` 检查版本、安装和重启，重启成功后由会话层重新订阅。
+- **上下文压缩**　`vm/CompactionController.kt` 结合受理回执、实时事件和消息末尾的压缩记录判断进度，决定是否隐藏思考占位和补拉消息。
 - **工程与输入补全**　`vm/WorkspaceContextController.kt` 管理工程摘要和差异加载。`vm/ComposerSuggestionsController.kt` 管理文件搜索防抖与命令列表刷新。`ui/ChatComposer.kt` 负责输入交互，文件树浏览由 `vm/WorkspaceBrowser.kt` 管理。
 - **事件与重连**　`vm/session/SessionEventStream.kt` 按工作站和当前会话过滤帧，交给 `SubscriptionCursor.kt` 检查序号。消息、草稿和审批顺序分发。运行中长时间没有事件时，`SessionWatchdog.kt` 触发配置查询，运行状态仍以 Agent 返回的配置和流式状态为准。
 - **终端和预览**　`vm/SessionTerminalController.kt` 处理终端输入、输出重放、尺寸和屏幕快照。附件列表与媒体预览共用 `ui/SessionMediaOverlay.kt`。工程面板和聊天内的文件链接通过 `ui/SessionWorkspaceUi.kt` 复用文件查看器。
@@ -61,6 +64,6 @@
 
 ### 验证与构建文件
 
-App 测试在 [app/src/test/](app/src/test/)。`kotlin/` 包含单元测试与 Compose 界面测试，`robolectric/` 放测试环境配置。修改会话入口可先看 `ChatEntryTest`，审批、提问与附件交互可看 `AppUiTest` 和 `RuntimeRequestsTest`。工程请求与补全的并发场景见 `SessionControllersTest`。重连与状态查询看 `SessionEventStreamTest`，终端会话隔离看 `SessionTerminalControllerTest`，附件预览恢复看 `SessionMediaOverlayTest`。
+App 测试在 [app/src/test/](app/src/test/)。`kotlin/` 包含单元测试与 Compose 界面测试，`robolectric/` 放测试环境配置。修改会话入口可先看 `ChatEntryTest`，审批、提问与附件交互可看 `AppUiTest` 和 `RuntimeRequestsTest`。工程请求与补全的并发场景见 `SessionControllersTest`。重连与状态查询看 `SessionEventStreamTest`，终端会话隔离看 `SessionTerminalControllerTest`，附件预览恢复看 `SessionMediaOverlayTest`。发送与重试见 `SessionSendControllerTest`，配置响应乱序、维护期间切换对话和压缩事件时序见 `SessionOperationsTest`。
 
 正式版和实验版的资源分别在 `app/src/official/` 与 `app/src/lab/`。移动启动路径上的 Kotlin 文件时，同步核对 [baseline-prof.txt](app/src/main/baseline-prof.txt) 中的类路径。各模块的 `build/` 是生成目录，源码和手写资源放在 `src/` 下。
