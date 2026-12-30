@@ -140,20 +140,19 @@ fun LoginContent(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
                 .imePadding(),
         ) {
             val minViewportHeight = maxHeight
-            // 顶部居中径向光晕 + 极淡渐变点阵，按画布比例自适应不同分辨率
+            // 顶部背景延伸至状态栏下方（Edge-to-Edge），消除状态栏底部的色差硬切线
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(minViewportHeight * 0.56f),
+                    .height(minViewportHeight * 0.58f),
             ) {
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(haloTint, Color.Transparent),
-                        center = Offset(size.width * 0.5f, size.height * 0.22f),
+                        center = Offset(size.width * 0.5f, size.height * 0.28f),
                         radius = size.maxDimension * 0.68f,
                     ),
                 )
@@ -178,6 +177,7 @@ fun LoginContent(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .heightIn(min = minViewportHeight)
+                    .padding(padding)
                     .padding(horizontal = 26.dp, vertical = 24.dp),
                 horizontalAlignment = Alignment.Start,
             ) {
