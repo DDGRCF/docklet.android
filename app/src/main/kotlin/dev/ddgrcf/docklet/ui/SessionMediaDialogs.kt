@@ -91,9 +91,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -130,16 +132,36 @@ private fun PreviewCaption(
     detail: String?,
     overflow: TextOverflow,
     modifier: Modifier = Modifier,
+    overMedia: Boolean = true,
 ) {
+    val colors = MaterialTheme.colorScheme
+    val hairline = DockletThemeExtras.colors.hairline
+    val bg = if (overMedia) Color(0xAD25272B) else colors.onSurface.copy(alpha = 0.055f)
+    val iconTint = if (overMedia) Color.White.copy(alpha = 0.88f) else colors.onSurfaceVariant
+    val textTint = if (overMedia) Color.White else colors.onSurface
+    val detailTint = if (overMedia) Color.White else colors.onSurfaceVariant
     Row(
-        modifier.fillMaxWidth().background(Color(0xAD25272B)).padding(horizontal = 10.dp, vertical = 6.dp),
+        modifier
+            .fillMaxWidth()
+            .background(bg)
+            .then(
+                if (overMedia) Modifier else Modifier.drawBehind {
+                    drawLine(
+                        color = hairline,
+                        start = Offset.Zero,
+                        end = Offset(size.width, 0f),
+                        strokeWidth = 0.5.dp.toPx(),
+                    )
+                },
+            )
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Icon(icon, null, Modifier.size(15.dp), tint = Color.White.copy(alpha = 0.88f))
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = Color.White,
+        Icon(icon, null, Modifier.size(15.dp), tint = iconTint)
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = textTint,
             maxLines = 1, overflow = overflow)
-        if (detail != null) Text(detail, style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1)
+        if (detail != null) Text(detail, style = MaterialTheme.typography.labelSmall, color = detailTint, maxLines = 1)
     }
 }
 
@@ -358,42 +380,67 @@ internal fun MediaPartCard(
                         }
                     }
                 } else {
+                    val colors = MaterialTheme.colorScheme
+                    val placeholderDetail = when {
+                        media.caption.isNotBlank() -> null
+                        media.sizeBytes > 0L -> formatByteSize(media.sizeBytes)
+                        media.width > 0 && media.height > 0 -> "${media.width}×${media.height}"
+                        else -> null
+                    }
+                    val imageBusy = downloadProgress != null || (
+                        downloadError == null &&
+                            resolvedPath == null &&
+                            media.localUri == null &&
+                            media.mediaId.isNotBlank() &&
+                            visible
+                        )
                     Surface(
                         onClick = onOpenImage,
                         modifier = imagePreviewBounds(media),
                         shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        color = colors.surfaceContainerLow,
+                        border = BorderStroke(0.5.dp, extras.hairline),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Icon(
-                                imageVector = AttachmentIcons.Image,
-                                contentDescription = media.name.ifBlank { null },
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(24.dp),
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = imageLabel,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    maxLines = 1,
-                                    overflow = labelOverflow,
+                        Box(Modifier.fillMaxSize()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(bottom = 28.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(
+                                    imageVector = AttachmentIcons.Image,
+                                    contentDescription = media.name.ifBlank { null },
+                                    tint = colors.onSurfaceVariant.copy(alpha = 0.34f),
+                                    modifier = Modifier.size(34.dp),
                                 )
-                                val meta = buildList {
-                                    if (media.width > 0 && media.height > 0) add("${media.width}×${media.height}")
-                                    if (media.sizeBytes > 0) add(formatByteSize(media.sizeBytes))
-                                }.joinToString(" · ")
-                                if (media.caption.isBlank() && meta.isNotBlank()) {
+                                if (imageBusy) {
+                                    Spacer(Modifier.height(8.dp))
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(15.dp),
+                                        strokeWidth = 1.8.dp,
+                                        color = colors.primary,
+                                    )
+                                } else if (downloadError != null) {
+                                    Spacer(Modifier.height(6.dp))
                                     Text(
-                                        text = meta,
+                                        text = tr(R.string.docklet_failed_to_load_tap_to_retry),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = colors.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }
+                            PreviewCaption(
+                                icon = AttachmentIcons.Image,
+                                label = imageLabel,
+                                detail = placeholderDetail,
+                                overflow = labelOverflow,
+                                modifier = Modifier.align(Alignment.BottomStart),
+                                overMedia = false,
+                            )
                         }
                     }
                 }
@@ -433,18 +480,37 @@ internal fun MediaPartCard(
                     color = extras.terminalBg,
                 ) {
                     Box(
-                        modifier = Modifier.fillMaxWidth().then(
-                            if (media.thumbnailB64.isNullOrBlank() && media.localUri == null && !smallClip) Modifier.height(136.dp)
-                            else Modifier.heightIn(max = 260.dp).aspectRatio(16f / 9f)
-                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (media.thumbnailB64.isNullOrBlank() && media.localUri == null && !smallClip) Modifier.height(136.dp)
+                                else Modifier.heightIn(max = 260.dp).aspectRatio(16f / 9f)
+                            )
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(extras.terminalBg, extras.terminalBg.copy(alpha = 0.86f), Color(0xFF222630)),
+                                ),
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
                         poster?.let {
                             Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                         }
-                        Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.58f), modifier = Modifier.size(48.dp)) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.PlayArrow, tr(R.string.docklet_video_preview), Modifier.size(26.dp), tint = Color.White)
+                        Box(
+                            modifier = Modifier.padding(bottom = 18.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (poster == null && downloadProgress != null) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(54.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.58f), modifier = Modifier.size(48.dp)) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Rounded.PlayArrow, tr(R.string.docklet_video_preview), Modifier.size(26.dp), tint = Color.White)
+                                }
                             }
                         }
                         PreviewCaption(AttachmentIcons.Video, label, detail, labelOverflow, Modifier.align(Alignment.BottomStart))

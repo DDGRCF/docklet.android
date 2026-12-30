@@ -11,6 +11,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -148,6 +149,7 @@ private suspend fun capture(
 @Composable
 internal fun BoxWithConstraintsScope.DocumentSnapshot(
     code: String, svg: Boolean, visible: Boolean, hint: String,
+    showHintBadge: Boolean = true,
     onMeasured: ((Int) -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -181,7 +183,82 @@ internal fun BoxWithConstraintsScope.DocumentSnapshot(
         Image(image, tr(R.string.docklet_document_preview), Modifier.fillMaxSize(),
             alignment = Alignment.TopCenter,
             contentScale = if (adaptive) ContentScale.FillWidth else ContentScale.FillBounds)
-    } else Text(hint, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    } else {
+        DocumentPlaceholderCanvas(
+            busy = !paused,
+            label = if (showHintBadge) hint else null,
+        )
+    }
+}
+
+@Composable
+private fun DocumentPlaceholderCanvas(
+    busy: Boolean,
+    label: String?,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val extras = DockletThemeExtras.colors
+    Box(modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 14.dp, top = 14.dp, end = 14.dp, bottom = 42.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth(0.48f)
+                    .height(11.dp)
+                    .background(colors.surfaceContainerHighest.copy(alpha = 0.78f), RoundedCornerShape(4.dp)),
+            )
+            Box(
+                Modifier
+                    .fillMaxWidth(0.76f)
+                    .height(9.dp)
+                    .background(colors.surfaceContainerHighest.copy(alpha = 0.58f), RoundedCornerShape(4.dp)),
+            )
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(top = 2.dp)
+                    .background(colors.surfaceContainerHighest.copy(alpha = 0.45f), RoundedCornerShape(8.dp)),
+            )
+        }
+        if (!label.isNullOrBlank()) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(8.dp),
+                shape = RoundedCornerShape(8.dp),
+                color = colors.surface.copy(alpha = 0.92f),
+                border = BorderStroke(0.5.dp, extras.hairline),
+                shadowElevation = 1.dp,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (busy) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(12.dp),
+                            strokeWidth = 1.6.dp,
+                            color = colors.primary,
+                        )
+                    }
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
 }
 
 // 同一条回复可能有多个文档。占位、失败、读缓存和缩略图必须使用同一布局尺寸。
@@ -209,7 +286,7 @@ internal fun DocumentThumbnail(lang: String, code: String, open: () -> Unit) {
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
         } else {
-            DocumentSnapshot(code, svg, visible, tr(R.string.docklet_tap_for_full_preview))
+            DocumentSnapshot(code, svg, visible, tr(R.string.docklet_tap_for_full_preview), showHintBadge = false)
         }
         PreviewFullscreenBadge(
             modifier = Modifier
@@ -358,29 +435,23 @@ internal fun DocumentAttachment(
         border = BorderStroke(0.5.dp, extras.hairline)) {
         Column {
             if (text != null) DocumentThumbnail(lang, text, open)
-            else Box(Modifier.fillMaxWidth().height(DocumentPreviewHeight).clickable(onClick = open),
-                contentAlignment = Alignment.Center) {
+            else {
                 val busyState = openWhenReady || saving || loading
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                ) {
-                    if (busyState) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(14.dp),
-                            strokeWidth = 1.75.dp,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    Text(when {
-                        openWhenReady -> tr(R.string.docklet_opens_automatically_when_ready)
-                        saving -> tr(R.string.docklet_preview_available_after_download)
-                        loading -> tr(R.string.docklet_preparing_preview)
-                        error != null -> tr(R.string.docklet_failed_to_load_tap_to_retry)
-                        else -> tr(R.string.docklet_tap_to_view)
-                    }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val statusLabel = when {
+                    openWhenReady -> tr(R.string.docklet_opens_automatically_when_ready)
+                    saving -> tr(R.string.docklet_preview_available_after_download)
+                    loading -> tr(R.string.docklet_preparing_preview)
+                    error != null -> tr(R.string.docklet_failed_to_load_tap_to_retry)
+                    else -> tr(R.string.docklet_tap_to_view)
                 }
+                DocumentPlaceholderCanvas(
+                    busy = busyState,
+                    label = statusLabel,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(DocumentPreviewHeight)
+                        .clickable(onClick = open),
+                )
             }
             HairlineDivider()
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {

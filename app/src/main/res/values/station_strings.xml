@@ -21,4 +21,14 @@
     <string name="station_yes">Yes</string>
     <string name="station_no">No</string>
     <string name="station_hardware_hint">Encoder preferences and power efficiency alone cannot confirm hardware encoding.</string>
+    <string name="station_load_normal">Normal</string>
+    <string name="station_load_elevated">Elevated</string>
+    <string name="station_load_high">High</string>
+    <string name="station_cpu_subtitle">Total system load</string>
+    <string name="station_memory_total">of %1$s</string>
+    <string name="station_streaming_active">Streaming</string>
+    <string name="station_streaming_idle">Idle</string>
+    <string name="station_streaming_idle_hint">No active screen sharing stream</string>
+    <string name="station_offline_hint">Reconnect the workstation to view live CPU, memory, and GPU status.</string>
+    <string name="station_retrying_hint">Checking again automatically every 2 seconds. Make sure Bridge is running and up to date.</string>
 </resources>

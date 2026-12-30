@@ -21,4 +21,14 @@
     <string name="station_yes">是</string>
     <string name="station_no">否</string>
     <string name="station_hardware_hint">仅凭编码偏好或低功耗标记，无法确认正在使用硬件编码。</string>
+    <string name="station_load_normal">正常</string>
+    <string name="station_load_elevated">较高</string>
+    <string name="station_load_high">高负载</string>
+    <string name="station_cpu_subtitle">整机实时占用</string>
+    <string name="station_memory_total">共 %1$s</string>
+    <string name="station_streaming_active">投屏中</string>
+    <string name="station_streaming_idle">空闲</string>
+    <string name="station_streaming_idle_hint">当前无活跃投屏流</string>
+    <string name="station_offline_hint">工作站重新上线后可查看实时 CPU、内存与显卡状态。</string>
+    <string name="station_retrying_hint">每 2 秒自动重试一次，请确认电脑端 Bridge 正在运行且为最新版本。</string>
 </resources>
