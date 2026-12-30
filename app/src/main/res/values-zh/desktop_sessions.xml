@@ -10,6 +10,7 @@
     <string name="desktop_older">加载更早的对话</string>
     <string name="desktop_user">你</string>
     <string name="desktop_no_text">暂无对话文本</string>
+    <string name="desktop_scanning">正在扫描桌面会话…</string>
     <string name="desktop_empty">未发现可识别的桌面会话。请确认 Agent 在已允许的工作目录中运行。</string>
     <string name="desktop_no_match">没有匹配的会话</string>
     <string name="desktop_hint">仅显示工作站上运行的 Agent。预览不会添加会话。</string>

@@ -84,15 +84,8 @@ internal fun WorkstationTitle(id: String, name: String, online: Boolean, request
             .heightIn(min = 48.dp)
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
-        Text(name, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Icon(
-            ActionIcons.Gauge,
-            title,
-            Modifier.size(18.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-        )
+        Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
     if (!open) return
     val sample = if (online) rememberStationSample(id, request) else null

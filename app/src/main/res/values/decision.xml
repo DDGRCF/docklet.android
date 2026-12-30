@@ -1,6 +1,6 @@
 <resources>
     <string name="decision_engine">LiteRT-LM inference engine</string>
-    <string name="decision_engine_hint">Install the matching engine and reopen the app before enabling or testing. Model downloads run separately in the background.</string>
+    <string name="decision_engine_hint">Install the matching engine and reopen the app to download and configure the on-device companion model.</string>
     <string name="decision_title">On-device companion</string>
     <string name="decision_intro">Choose reactions in individual and group chats on this device</string>
     <string name="decision_on">On · Individual and group chats</string>
@@ -47,7 +47,6 @@
     <string name="decision_gpu">Use GPU only. Unsupported devices will report an error.</string>
     <string name="decision_gpu_failed">GPU failed to load or run. Reactions are off. Try Automatic or CPU.</string>
     <string name="decision_engine_section">Inference component</string>
-    <string name="decision_need_engine">Model downloaded · Engine required</string>
     <string name="decision_resources">Battery and memory</string>
     <string name="decision_power">Pause automatic inference to save power</string>
     <string name="decision_power_hint">Pause warm-up and automatic reactions when unplugged below 20% or when Battery Saver is on. Manual tests remain available.</string>

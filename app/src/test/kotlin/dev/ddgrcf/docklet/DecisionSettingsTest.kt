@@ -154,4 +154,17 @@ class DecisionSettingsTest {
         compose.waitUntil(5000) { !model.state.value.pauseLowBattery }
         check(!model.state.value.enabled && !model.state.value.loaded)
     }
+
+    @Test fun hidesLowerOptionsUntilEngineIsInstalled() {
+        compose.setContent {
+            DockletTheme(darkTheme = false) { DecisionSettingsPage(engineAvailableOverride = false) }
+        }
+        compose.onNodeWithText(tr(R.string.decision_engine_section)).assertIsDisplayed()
+        compose.onNodeWithText(tr(R.string.decision_engine)).assertIsDisplayed()
+        compose.onNodeWithText(tr(R.string.decision_general)).assertDoesNotExist()
+        compose.onNodeWithText(tr(R.string.decision_backend)).assertDoesNotExist()
+        compose.onNodeWithText(tr(R.string.decision_model)).assertDoesNotExist()
+        compose.onNodeWithText(tr(R.string.decision_resources)).assertDoesNotExist()
+        compose.onNodeWithText(tr(R.string.decision_download)).assertDoesNotExist()
+    }
 }

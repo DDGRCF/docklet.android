@@ -31,8 +31,10 @@ import dev.ddgrcf.docklet.i18n.tr
 
 @Composable
 internal fun decisionSummary(): String {
-    val state by DecisionModel.get(LocalContext.current).state.collectAsStateWithLifecycle()
+    val model = DecisionModel.get(LocalContext.current)
+    val state by model.state.collectAsStateWithLifecycle()
     return tr(when {
+        !model.engineAvailable -> R.string.decision_intro
         state.enabled && state.powerPaused -> R.string.decision_power_paused
         state.enabled -> R.string.decision_on
         state.installed -> R.string.decision_off
@@ -41,9 +43,18 @@ internal fun decisionSummary(): String {
 }
 
 @Composable
-internal fun DecisionSettingsPage() {
+internal fun DecisionSettingsPage(engineAvailableOverride: Boolean? = null) {
     val context = LocalContext.current
     val model = DecisionModel.get(context)
+    val engineAvailable = engineAvailableOverride ?: model.engineAvailable
+    if (!engineAvailable) {
+        // Keep the installer and its download scope alive when it scrolls offscreen.
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 4.dp, bottom = 32.dp)) {
+            SettingsSectionTitle(tr(R.string.decision_engine_section), isFirst = true)
+            SettingsGroupCard { EngineInstaller(NativeEngine.LITERT) }
+        }
+        return
+    }
     val release = decisionRelease
     val state by model.state.collectAsStateWithLifecycle()
     val manager = remember(context) { WorkManager.getInstance(context) }
@@ -106,20 +117,15 @@ internal fun DecisionSettingsPage() {
         },
     )
 
-    // Keep the installer and its download scope alive when it scrolls offscreen.
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 4.dp, bottom = 32.dp)) {
-        if (!model.engineAvailable) {
-            SettingsSectionTitle(tr(R.string.decision_engine_section), isFirst = true)
-            SettingsGroupCard { EngineInstaller(NativeEngine.LITERT) }
-        }
-        SettingsSectionTitle(tr(R.string.decision_general), isFirst = model.engineAvailable)
+        SettingsSectionTitle(tr(R.string.decision_general), isFirst = true)
         SettingsGroupCard {
             SettingsSwitchRow(
                 icon = Icons.Rounded.Pets,
                 title = tr(R.string.decision_switch),
                 subtitle = tr(R.string.decision_privacy),
                 checked = state.enabled,
-                enabled = model.engineAvailable && state.installed,
+                enabled = state.installed,
                 onCheckedChange = model::enable,
             )
         }
@@ -175,7 +181,7 @@ internal fun DecisionSettingsPage() {
                     if (state.installed) {
                         DecisionActions(
                             first = tr(R.string.decision_test), firstIcon = Icons.Rounded.Speed,
-                            onFirst = model::benchmark, firstEnabled = model.engineAvailable && !state.busy,
+                            onFirst = model::benchmark, firstEnabled = !state.busy,
                             second = tr(R.string.decision_manage), secondIcon = Icons.Rounded.Tune,
                             onSecond = { details = true },
                         )
@@ -211,7 +217,6 @@ internal fun DecisionSettingsPage() {
                 } else {
                     Column(Modifier.padding(SettingsTokens.CardContentPadding), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         val status = tr(when {
-                            !model.engineAvailable -> R.string.decision_need_engine
                             state.busy -> R.string.decision_running
                             state.enabled && state.powerPaused -> R.string.decision_power_paused
                             state.loaded -> R.string.decision_loaded

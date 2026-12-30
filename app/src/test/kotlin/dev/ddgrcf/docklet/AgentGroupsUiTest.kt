@@ -28,7 +28,7 @@ import dev.ddgrcf.docklet.ui.WorkstationGroups
 import dev.ddgrcf.docklet.ui.ProjectGap
 import dev.ddgrcf.docklet.ui.ProjectIconSlot
 import dev.ddgrcf.docklet.ui.ProjectInset
-import dev.ddgrcf.docklet.ui.SessionHeaderHeight
+import dev.ddgrcf.docklet.ui.TopBarHeight
 import dev.ddgrcf.docklet.ui.WorkstationGroupAttachments
 import dev.ddgrcf.docklet.ui.WorkstationGroupAvatars
 import dev.ddgrcf.docklet.ui.theme.DockletTheme
@@ -355,7 +355,7 @@ class AgentGroupsUiTest {
         val header = compose.onNodeWithText("Agent 群聊", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         with(compose.density) {
             assertEquals((ProjectInset + ProjectIconSlot + ProjectGap).toPx(), title.left, 1f)
-            assertEquals(SessionHeaderHeight.toPx() / 2, header.center.y, 1f)
+            assertEquals(TopBarHeight.toPx() / 2, header.center.y, 1f)
         }
         preview("inbox")
         compose.runOnIdle {

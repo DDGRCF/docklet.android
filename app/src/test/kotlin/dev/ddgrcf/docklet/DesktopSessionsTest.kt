@@ -117,9 +117,11 @@ class DesktopSessionsTest {
         val pages = ui.onNodeWithTag("session_pages")
         val height = pages.getUnclippedBoundsInRoot()
         ui.onNodeWithText("桌面会话").performClick()
+        ui.onNodeWithText("正在扫描桌面会话…").assertIsDisplayed()
         assertEquals(height, pages.getUnclippedBoundsInRoot())
         ui.runOnIdle { result.complete(DesktopSessionsResponse()) }
         ui.waitForIdle()
+        ui.onNodeWithText("未发现可识别的桌面会话", substring = true).assertIsDisplayed()
         assertEquals(height, pages.getUnclippedBoundsInRoot())
         assertEquals(listOf("scan"), calls)
     }

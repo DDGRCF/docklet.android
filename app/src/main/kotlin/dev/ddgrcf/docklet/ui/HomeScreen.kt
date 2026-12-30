@@ -26,7 +26,6 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.QrCodeScanner
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -170,6 +169,7 @@ fun HomeContent(
         topBar = {
             Column {
                 TopAppBar(
+                    expandedHeight = TopBarHeight,
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.background,
                     ),
@@ -202,16 +202,11 @@ fun HomeContent(
                                 onRefresh()
                             },
                         )
-                        IconButton(onClick = {
-                            DockletHaptics.tick(view)
-                            onOpenSettings()
-                        }) {
-                            Icon(
-                                Icons.Rounded.Settings,
-                                contentDescription = tr(R.string.docklet_settings),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                        TopBarActionButton(
+                            icon = ActionIcons.Settings,
+                            contentDescription = tr(R.string.docklet_settings),
+                            onClick = onOpenSettings,
+                        )
                     },
                 )
                 HairlineDivider()

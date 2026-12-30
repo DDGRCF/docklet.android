@@ -75,7 +75,7 @@ internal fun ConversationSearch(
     Column(Modifier.fillMaxWidth()) {
         DockletTopSearchBar(
             query = query,
-            barHeight = SessionHeaderHeight,
+            barHeight = TopBarHeight,
             onSearch = { if (hits.isNotEmpty()) onTarget(hits.getOrNull(index - 1) ?: hits.last()) },
             onQueryChange = {
                 query = it

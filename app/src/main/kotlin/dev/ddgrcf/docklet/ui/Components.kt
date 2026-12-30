@@ -373,6 +373,36 @@ fun ErrorBanner(
     }
 }
 
+/** 统一顶栏右侧操作图标按钮：收口光学尺寸、着色与触觉反馈。 */
+@Composable
+internal fun TopBarActionButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    iconSize: Dp = DockletIconTokens.TopBarAction,
+    strongHaptic: Boolean = false,
+) {
+    val view = LocalView.current
+    IconButton(
+        onClick = {
+            if (strongHaptic) DockletHaptics.click(view) else DockletHaptics.tick(view)
+            onClick()
+        },
+        enabled = enabled,
+        modifier = modifier,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (enabled) tint else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+            modifier = Modifier.size(iconSize),
+        )
+    }
+}
+
 @Composable
 internal fun RefreshIconButton(
     refreshing: Boolean,

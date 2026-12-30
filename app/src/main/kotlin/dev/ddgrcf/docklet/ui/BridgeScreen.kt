@@ -762,6 +762,7 @@ internal fun BridgeContent(
                     )
                 } else {
                     TopAppBar(
+                        expandedHeight = TopBarHeight,
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = MaterialTheme.colorScheme.background,
                         ),
@@ -790,40 +791,30 @@ internal fun BridgeContent(
                             }
                         },
                         actions = {
-                            if (onOpenGroups != null) IconButton(onClick = {
-                                DockletHaptics.click(view)
-                                onOpenGroups()
-                            }) {
-                                Icon(
-                                    ActionIcons.Groups,
-                                    contentDescription = tr(dev.ddgrcf.docklet.groups.R.string.group_title),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                            if (onOpenGroups != null) TopBarActionButton(
+                                icon = ActionIcons.Groups,
+                                contentDescription = tr(dev.ddgrcf.docklet.groups.R.string.group_title),
+                                onClick = onOpenGroups,
+                                strongHaptic = true,
+                            )
                             if (tabIdx == 1 && (hasArchive || showArchived)) {
-                                IconButton({
-                                    DockletHaptics.tick(view)
-                                    showArchived = !showArchived
-                                }) {
-                                    Icon(
-                                        imageVector = if (showArchived) WorkspaceIcons.Unarchive else WorkspaceIcons.Archive,
-                                        contentDescription = if (showArchived) tr(R.string.docklet_back_to_history) else tr(R.string.docklet_view_archive),
-                                        tint = if (showArchived) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                            IconButton({
-                                DockletHaptics.tick(view)
-                                if (projectDialog is ProjectDialog.Create) projectDialog = null
-                                focusOnOpen = true
-                                searching = true
-                            }) {
-                                Icon(
-                                    ActionIcons.Search,
-                                    contentDescription = tr(R.string.docklet_search_sessions),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                TopBarActionButton(
+                                    icon = if (showArchived) WorkspaceIcons.Unarchive else WorkspaceIcons.Archive,
+                                    contentDescription = if (showArchived) tr(R.string.docklet_back_to_history) else tr(R.string.docklet_view_archive),
+                                    tint = if (showArchived) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    iconSize = DockletIconTokens.TopBarFullGridAction,
+                                    onClick = { showArchived = !showArchived },
                                 )
                             }
+                            TopBarActionButton(
+                                icon = ActionIcons.Search,
+                                contentDescription = tr(R.string.docklet_search_sessions),
+                                onClick = {
+                                    if (projectDialog is ProjectDialog.Create) projectDialog = null
+                                    focusOnOpen = true
+                                    searching = true
+                                },
+                            )
                             RefreshIconButton(
                                 refreshing = toolbarRefreshing,
                                 enabled = !pullRefreshing,

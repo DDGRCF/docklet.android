@@ -10,6 +10,7 @@
     <string name="desktop_older">Load earlier messages</string>
     <string name="desktop_user">You</string>
     <string name="desktop_no_text">No conversation text yet</string>
+    <string name="desktop_scanning">Scanning desktop sessions…</string>
     <string name="desktop_empty">No desktop sessions found. Check that the agent is running in an allowed workspace.</string>
     <string name="desktop_no_match">No matching sessions</string>
     <string name="desktop_hint">Running agents on this workstation. Previewing keeps them out of your session list.</string>

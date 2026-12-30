@@ -52,7 +52,7 @@ internal fun WorkstationGroups(
             response
         }, avatars = avatars,
         messages = remember(htmlSession) { WorkstationGroupMessages(htmlSession) },
-        layout = GroupLayout(SessionHeaderHeight, ProjectInset, ProjectIconSlot, ProjectGap, DockletThemeExtras.colors.hairline),
+        layout = GroupLayout(TopBarHeight, ProjectInset, ProjectIconSlot, ProjectGap, DockletThemeExtras.colors.hairline),
         action = { running, ready, send, stop ->
             ComposerTrailingControls(
                 isRunning = running, hasPayload = ready, onSend = send, onInterrupt = stop,

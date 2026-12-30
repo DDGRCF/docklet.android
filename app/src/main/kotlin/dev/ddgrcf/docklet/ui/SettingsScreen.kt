@@ -274,6 +274,7 @@ fun SettingsContent(
         topBar = {
             Column {
                 TopAppBar(
+                    expandedHeight = TopBarHeight,
                     scrollBehavior = scrollBehavior,
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.background,

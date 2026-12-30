@@ -8,6 +8,17 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
 
+/** 全应用顶栏统一高度（首页、工作站、搜索、单聊、群聊、设置、配对页共用）。 */
+internal val TopBarHeight = 56.dp
+
+/** 全应用顶栏与搜索框图标光学尺寸规范（统一 ~17dp 视觉基准）。 */
+internal object DockletIconTokens {
+    val TopBarAction = 22.dp
+    val TopBarFullGridAction = 20.dp
+    val TopBarNav = 24.dp
+    val SearchField = 18.dp
+}
+
 /** 路径以默认显示尺寸为网格，颜色由使用处提供。 */
 private fun outline(name: String, path: String, size: Int = 24, strokeWidth: Float = 1.9f) =
     ImageVector.Builder(name, size.dp, size.dp, size.toFloat(), size.toFloat())
@@ -18,6 +29,10 @@ private fun outline(name: String, path: String, size: Int = 24, strokeWidth: Flo
             strokeLineCap = StrokeCap.Round,
             strokeLineJoin = StrokeJoin.Round,
         ).build()
+
+/** 顶栏线性图标统一采用 22dp 网格、1.8f 线宽与 ~17dp 光学安全区。 */
+private fun topBarOutline(name: String, path: String) =
+    outline(name, path, size = 22, strokeWidth = 1.8f)
 
 internal val TerminalIcon = outline("Terminal",
     "M5 4H19Q22 4 22 7V17Q22 20 19 20H5Q2 20 2 17V7Q2 4 5 4Z M6 9L9 12L6 15 M12 15H17",
@@ -72,21 +87,23 @@ internal object ActionIcons {
     val Pin = outline("Pin", "M7 3H17 M9 3V10L5 14V15H19V14L15 10V3 M12 15V22")
     val Smile = outline("Smile",
         "M12 3A9 9 0 1 0 12 21A9 9 0 1 0 12 3Z M9 11H9.1 M15 11H15.1 M9 15Q12 18 15 15")
-    val Groups = outline("Groups",
-        "M5.5 7.7A3 3 0 1 0 11.5 7.7A3 3 0 1 0 5.5 7.7Z " +
-            "M2.4 17.5C2.4 14.7 5.1 13 8.5 13C11.9 13 14.6 14.7 14.6 17.5 " +
-            "M13.5 8.6A2.3 2.3 0 1 0 18.1 8.6A2.3 2.3 0 1 0 13.5 8.6Z " +
-            "M16.2 13.3C18.3 13.6 19.8 14.9 19.8 17.1",
-        size = 22, strokeWidth = 1.8f)
-    val Gauge = outline("Gauge",
-        "M3.5 16.5A8.2 8.2 0 1 1 18.5 16.5 M11 13.6L15 9.1 M9.7 13.8A1.3 1.3 0 1 0 12.3 13.8A1.3 1.3 0 1 0 9.7 13.8Z",
-        size = 22, strokeWidth = 1.8f)
-    val Search = outline("Search",
-        "M2.7 9.5A6.8 6.8 0 1 0 16.3 9.5A6.8 6.8 0 1 0 2.7 9.5Z M14.3 14.3L19.3 19.3",
-        size = 22, strokeWidth = 1.8f)
-    val Refresh = outline("Refresh",
-        "M18.75 13.5A8.15 8.15 0 1 1 18.4 7.5 M13.5 7.5H18.4V2.6",
-        size = 22, strokeWidth = 1.8f)
+    val Groups = topBarOutline("Groups",
+        "M5.7 7.4A2.9 2.9 0 1 0 11.5 7.4A2.9 2.9 0 1 0 5.7 7.4Z " +
+            "M2.9 17.4C2.9 14.5 5.4 12.8 8.6 12.8C11.8 12.8 14.3 14.5 14.3 17.4 " +
+            "M13.3 8.5A2.2 2.2 0 1 0 17.7 8.5A2.2 2.2 0 1 0 13.3 8.5Z " +
+            "M15.8 13.2C17.8 13.6 19.1 14.9 19.1 17.1")
+    val Settings = topBarOutline("Settings",
+        "M8.3 11A2.7 2.7 0 1 0 13.7 11A2.7 2.7 0 1 0 8.3 11Z " +
+            "M9.6 3.4H12.4L13.1 5.4L14.7 6.3L16.7 5.6L18.1 8L16.6 9.7V12.3" +
+            "L18.1 14L16.7 16.4L14.7 15.7L13.1 16.6L12.4 18.6H9.6" +
+            "L8.9 16.6L7.3 15.7L5.3 16.4L3.9 14L5.4 12.3V9.7" +
+            "L3.9 8L5.3 5.6L7.3 6.3L8.9 5.4Z")
+    val Gauge = topBarOutline("Gauge",
+        "M3.5 16.5A8.2 8.2 0 1 1 18.5 16.5 M11 13.6L15 9.1 M9.7 13.8A1.3 1.3 0 1 0 12.3 13.8A1.3 1.3 0 1 0 9.7 13.8Z")
+    val Search = topBarOutline("Search",
+        "M3.7 9.8A6.1 6.1 0 1 0 15.9 9.8A6.1 6.1 0 1 0 3.7 9.8Z M14.1 14.1L18.3 18.3")
+    val Refresh = topBarOutline("Refresh",
+        "M18.13 13.32A7.5 7.5 0 1 1 17.74 7.71 M13.3 7.71H17.74V3.27")
     val ModelSettings = outline("ModelSettings",
         "M3 7H7 M12 7H21 M3 17H12 M17 17H21 M7 7A2.5 2.5 0 1 0 12 7A2.5 2.5 0 1 0 7 7Z " +
             "M12 17A2.5 2.5 0 1 0 17 17A2.5 2.5 0 1 0 12 17Z")

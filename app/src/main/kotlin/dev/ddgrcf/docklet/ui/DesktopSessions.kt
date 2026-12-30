@@ -146,14 +146,20 @@ private fun DesktopBrowser(actions: DesktopActions, dismiss: () -> Unit, visible
                 query = it
                 list.requestScrollToItem(0)
             }, tr(R.string.desktop_search), Modifier.weight(1f))
-            RefreshIconButton(loading, tr(R.string.docklet_refresh), { refresh++ })
+            RefreshIconButton(
+                refreshing = loading && rows.isNotEmpty(),
+                enabled = !loading,
+                contentDescription = tr(R.string.docklet_refresh),
+                onClick = { refresh++ },
+                iconModifier = Modifier.size(DockletIconTokens.TopBarAction),
+            )
         }
+        val colors = MaterialTheme.colorScheme
         if (loading && rows.isEmpty()) {
-            LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 16.dp))
+            DesktopPlaceholderState(scanning = true, message = tr(R.string.desktop_scanning))
             return@Column
         }
         val matches = rows.matchingDesktop(query)
-        val colors = MaterialTheme.colorScheme
         if (error != null) {
             Box(Modifier.padding(top = 12.dp)) {
                 ErrorBanner(
@@ -165,35 +171,7 @@ private fun DesktopBrowser(actions: DesktopActions, dismiss: () -> Unit, visible
             if (matches.isEmpty()) return@Column
         } else if (matches.isEmpty()) {
             val hint = if (rows.isEmpty()) R.string.desktop_empty else R.string.desktop_no_match
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 28.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Surface(
-                    modifier = Modifier.size(44.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    color = colors.surfaceContainerLow,
-                    border = BorderStroke(0.75.dp, DockletThemeExtras.colors.hairline),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = ProjectIcons.Desktop,
-                            contentDescription = null,
-                            tint = colors.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = tr(hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-            }
+            DesktopPlaceholderState(scanning = false, message = tr(hint))
             return@Column
         } else {
             Text(
@@ -228,6 +206,48 @@ private fun DesktopBrowser(actions: DesktopActions, dismiss: () -> Unit, visible
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DesktopPlaceholderState(scanning: Boolean, message: String) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Surface(
+            modifier = Modifier.size(44.dp),
+            shape = RoundedCornerShape(12.dp),
+            color = colors.surfaceContainerLow,
+            border = BorderStroke(0.75.dp, DockletThemeExtras.colors.hairline),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                if (scanning) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp,
+                        color = colors.primary,
+                    )
+                } else {
+                    Icon(
+                        imageVector = ProjectIcons.Desktop,
+                        contentDescription = null,
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -372,8 +392,18 @@ private fun DesktopTranscript(entry: HistoryEntry, actions: DesktopActions) {
         }
         item {
             issue?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-            else if (more || issue != null) TextButton({ page++ }) {
+            if (loading) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            } else if (more || issue != null) TextButton({ page++ }) {
                 Text(tr(if (issue != null) R.string.docklet_retry else R.string.desktop_older))
             } else if (rows.isEmpty()) Text(tr(R.string.desktop_no_text))
         }

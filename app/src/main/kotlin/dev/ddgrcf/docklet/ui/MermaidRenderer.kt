@@ -207,6 +207,7 @@ internal fun MermaidFullscreenDialog(
         ) {
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 TopAppBar(
+                    expandedHeight = TopBarHeight,
                     windowInsets = WindowInsets(0),
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                     navigationIcon = {
