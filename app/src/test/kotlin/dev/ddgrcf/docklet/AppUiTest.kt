@@ -106,6 +106,7 @@ import dev.ddgrcf.docklet.ui.PairContent
 import dev.ddgrcf.docklet.ui.MediaDownloadsUi
 import dev.ddgrcf.docklet.ui.SessionContent
 import dev.ddgrcf.docklet.ui.SessionTerminalUi
+import dev.ddgrcf.docklet.ui.SessionWorkspaceUi
 import dev.ddgrcf.docklet.ui.runtime.SessionSettingsBottomSheet
 import dev.ddgrcf.docklet.ui.SettingsContent
 import dev.ddgrcf.docklet.ui.TaskOverview
@@ -1164,7 +1165,7 @@ class AppUiTest {
                     decodeParts = { listOf(UiPart.Text("[网页](file://$path)")) },
                     screenLines = emptyList(), screenRevision = 0L, toast = null, onClearToast = {}, onBack = {},
                     onSendInput = { _, _ -> error("must not automatically send") }, onSendKey = {}, onFocusChanged = {},
-                    fileDownloads = mapOf(path to failure),
+                    workspace = SessionWorkspaceUi(fileDownloads = mapOf(path to failure)),
                     downloadNotices = notices,
                 )
             }

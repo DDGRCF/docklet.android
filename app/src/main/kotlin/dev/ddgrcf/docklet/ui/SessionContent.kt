@@ -3,7 +3,6 @@ package dev.ddgrcf.docklet.ui
 import dev.ddgrcf.docklet.ui.runtime.DockedUserInputCard
 import dev.ddgrcf.docklet.ui.runtime.RequestCountdown
 import dev.ddgrcf.docklet.ui.runtime.SessionSettingsBottomSheet
-import dev.ddgrcf.docklet.ui.runtime.WorkspaceContextSheet
 import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.i18n.tr
 import androidx.compose.material3.SnackbarDuration
@@ -102,12 +101,9 @@ import dev.ddgrcf.docklet.vm.RuntimeRequestUi
 import dev.ddgrcf.docklet.vm.SessionConfigUi
 import dev.ddgrcf.docklet.vm.SessionViewMode
 import dev.ddgrcf.docklet.vm.SlashCommandSuggestion
-import dev.ddgrcf.docklet.vm.FileDownloadUi
 import dev.ddgrcf.docklet.vm.StreamingMessageState
 import dev.ddgrcf.docklet.vm.TranscriptLoadState
-import dev.ddgrcf.docklet.vm.WorkspaceFileBrowserUi
 import dev.ddgrcf.docklet.vm.WorkspaceFileSuggestion
-import dev.ddgrcf.docklet.vm.WorkspaceFileViewerUi
 import dev.ddgrcf.docklet.vm.coreBuiltinSlashCommands
 import dev.ddgrcf.docklet.vm.rpcSlashCommands
 import kotlinx.coroutines.delay
@@ -250,20 +246,9 @@ fun SessionContent(
     onRespondApproval: (requestId: String, decision: String, feedback: String) -> Unit = { _, _, _ -> },
     onRespondUserInput: (requestId: String, answers: List<RuntimeAnswerInput>, cancelled: Boolean) -> Unit = { _, _, _ -> },
     onInterruptTurn: () -> Unit = { onSendKey(Key.KEY_CTRL_C) },
-    onRefreshWorkspaceContext: (Boolean) -> Unit = {},
-    fileBrowser: WorkspaceFileBrowserUi = WorkspaceFileBrowserUi(),
-    fileViewer: WorkspaceFileViewerUi = WorkspaceFileViewerUi(),
-    onOpenFileBrowser: () -> Unit = {},
-    onToggleDir: (String) -> Unit = {},
-    onRetryDir: (String) -> Unit = {},
-    onReloadFileBrowser: () -> Unit = {},
-    onCollapseLastDir: () -> Boolean = { false },
-    onOpenWorkspaceFile: (String) -> Unit = {},
-    onDownloadWorkspaceFile: (String) -> Unit = {},
-    fileDownloads: Map<String, FileDownloadUi> = emptyMap(),
+    workspace: SessionWorkspaceUi = SessionWorkspaceUi(),
     downloadNotices: kotlinx.coroutines.flow.Flow<DownloadNotice>? = null,
-    onLoadMoreFile: () -> Unit = {},
-    onCloseFileViewer: () -> Unit = {},
+
     onTakeOverAsRpc: (() -> Unit)? = null,
     onSearchFiles: (String) -> Unit = {},
     onRequestCommands: () -> Unit = {},
@@ -275,9 +260,7 @@ fun SessionContent(
     onCancelFileDownload: (String) -> Unit = {},
     onDismissMediaDownloadError: (String) -> Unit = {},
     onMediaSavedToPublic: (String, String, String) -> Unit = { _, _, _ -> },
-    onCancelWorkspaceDownload: (String) -> Unit = {},
-    onDismissFileDownloadError: (String) -> Unit = {},
-    onOpenDownloadedFile: (String) -> Unit = {},
+
     onHandoverSession: (targetTool: String, targetSid: String?, note: String, includeContext: Boolean) -> Unit = { _, _, _, _ -> },
     precomputedTurns: List<ChatTurn>? = null,
     precomputedAttachments: List<SessionAttachmentEntry>? = null,
@@ -306,12 +289,14 @@ fun SessionContent(
     var peekTrigger by rememberSaveable { mutableIntStateOf(0) }
     var confirmFork by remember(sessionId) { mutableStateOf(false) }
     var showOverflow by remember { mutableStateOf(false) }
-    var showAttachmentsSheet by rememberSaveable(sessionId) { mutableStateOf(false) }
-    var downloadTarget by rememberSaveable(sessionId) { mutableStateOf<String?>(null) }
+    var mediaOverlay by rememberSessionMediaOverlay(sessionId)
     fun openAttachments(downloadKey: String? = null) {
         onExpandTranscript()
-        downloadTarget = downloadKey
-        showAttachmentsSheet = true
+        mediaOverlay = SessionMediaOverlay.Attachments(downloadKey)
+    }
+    fun previewMedia(media: UiPart.Media) {
+        onRequestMedia(media)
+        mediaOverlay = SessionMediaOverlay.Preview(media)
     }
     var showHandoverSheet by rememberSaveable { mutableStateOf(false) }
     var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
@@ -323,8 +308,11 @@ fun SessionContent(
         onRefreshAgentDefault()
         if (live) onRefreshSessionConfig(false)
     }
-    var showWorkspaceSheet by rememberSaveable { mutableStateOf(false) }
-    var workspaceSheetInitialTab by rememberSaveable { mutableStateOf("diff") }
+    var workspaceTab by rememberSaveable(sessionId) { mutableStateOf<String?>(null) }
+    fun openWorkspace(tab: String) {
+        workspaceTab = tab
+        workspace.onRefreshWorkspaceContext(true)
+    }
     var jumpToAttachmentRequest by remember(sessionId, viewMode) { mutableStateOf<Triple<Int, Int, String>?>(null) }
     val turns = precomputedTurns ?: remember(messages, decodeParts) {
         groupMessagesIntoChatTurns(messages, decodeParts)
@@ -333,19 +321,11 @@ fun SessionContent(
         collectSessionAttachments(turns, ToolVisuals.label(tool))
     }
     var pendingInsertSnippet by remember { mutableStateOf<Pair<Int, String>?>(null) }
+    fun insertSnippet(text: String) {
+        pendingInsertSnippet = ((pendingInsertSnippet?.first ?: 0) + 1) to text
+    }
     val stateJson = remember { Json { ignoreUnknownKeys = true } }
-    var lightboxMedia by rememberSaveable(
-        stateSaver = Saver<UiPart.Media?, String>(
-            save = { m -> m?.let { stateJson.encodeToString(it) } ?: "" },
-            restore = { raw -> if (raw.isBlank()) null else runCatching { stateJson.decodeFromString<UiPart.Media>(raw) }.getOrNull() },
-        ),
-    ) { mutableStateOf<UiPart.Media?>(null) }
-    var videoPlayerMedia by rememberSaveable(
-        stateSaver = Saver<UiPart.Media?, String>(
-            save = { m -> m?.let { stateJson.encodeToString(it) } ?: "" },
-            restore = { raw -> if (raw.isBlank()) null else runCatching { stateJson.decodeFromString<UiPart.Media>(raw) }.getOrNull() },
-        ),
-    ) { mutableStateOf<UiPart.Media?>(null) }
+
     var quotedMessage by rememberSaveable(
         sessionId,
         stateSaver = Saver<QuotedMessage?, String>(
@@ -358,7 +338,7 @@ fun SessionContent(
     val snackbarHostState = notices?.host ?: remember { SnackbarHostState() }
     if (downloadNotices != null) {
         DownloadNotifications(downloadNotices, snackbarHostState, onViewDownload = ::openAttachments) { request ->
-            pendingInsertSnippet = ((pendingInsertSnippet?.first ?: 0) + 1) to request
+            insertSnippet(request)
         }
     }
     val scope = rememberCoroutineScope()
@@ -655,9 +635,7 @@ fun SessionContent(
                     onRefreshTasks()
                 }) else null,
                 onOpenWorkspaceSheet = if (live) ({
-                    workspaceSheetInitialTab = "files"
-                    showWorkspaceSheet = true
-                    onRefreshWorkspaceContext(true)
+                    openWorkspace("files")
                 }) else null,
                 onOpenOverflow = { showOverflow = true },
                 onFork = onFork?.let { { confirmFork = true } },
@@ -792,9 +770,7 @@ fun SessionContent(
                 },
                 onRequestCommands = onRequestCommands,
                 onOpenDiff = {
-                    workspaceSheetInitialTab = "diff"
-                    showWorkspaceSheet = true
-                    onRefreshWorkspaceContext(true)
+                    openWorkspace("diff")
                 },
                 screenLines = screenLines,
                 onPopupVisibleChanged = { hasComposerPopup = it },
@@ -1028,7 +1004,7 @@ fun SessionContent(
                     decodeParts = decodeParts,
                     mediaDownloads = mediaDownloads,
                     workspaceCwd = workspaceCwd,
-                    fileDownloads = fileDownloads,
+                    fileDownloads = workspace.fileDownloads,
                     onCopyText = { txt, label ->
                         DockletHaptics.tick(view)
                         clipboard.setText(AnnotatedString(txt))
@@ -1045,22 +1021,16 @@ fun SessionContent(
                     },
                     onReeditMessage = { txt ->
                         DockletHaptics.tick(view)
-                        pendingInsertSnippet = ((pendingInsertSnippet?.first ?: 0) + 1) to txt
+                        insertSnippet(txt)
                     },
                     onAutoFetchMedia = onRequestMedia,
-                    onOpenImage = { media ->
-                        onRequestMedia(media)
-                        lightboxMedia = media
-                    },
-                    onOpenVideo = { media ->
-                        onRequestMedia(media)
-                        videoPlayerMedia = media
-                    },
+                    onOpenImage = ::previewMedia,
+                    onOpenVideo = ::previewMedia,
                     onOpenFile = onOpenFile,
                     onCancelFileDownload = onCancelFileDownload,
                     onDismissMediaDownloadError = onDismissMediaDownloadError,
                     onMediaSavedToPublic = onMediaSavedToPublic,
-                    onCancelWorkspaceDownload = onCancelWorkspaceDownload,
+                    onCancelWorkspaceDownload = workspace.onCancelWorkspaceDownload,
                     onTimelineDrag = {
                         focusManager.clearFocus()
                         dismissSignal++
@@ -1186,40 +1156,6 @@ fun SessionContent(
         }
     }
 
-    lightboxMedia?.let { media ->
-        val gallery = remember(sessionAttachments) {
-            sessionAttachments.map { it.media }.filter { it.cardKind == "image" }.distinctBy { it.mediaId }
-        }
-        androidx.compose.runtime.key(media.mediaId) {
-        MediaLightboxDialog(
-            onNavigate = { delta ->
-                val index = gallery.indexOfFirst { it.mediaId == media.mediaId }
-                if (index >= 0) gallery.getOrNull(index + delta)?.let {
-                    lightboxMedia = it
-                    onRequestMedia(it)
-                }
-            },
-            media = media,
-            resolvedPath = mediaDownloads.paths[media.mediaId],
-            isLoading = mediaDownloads.loading.contains(media.mediaId),
-            onDismiss = { lightboxMedia = null },
-        )
-        }
-    }
-
-    videoPlayerMedia?.let { media ->
-        VideoPlayerDialog(
-            media = media,
-            resolvedPath = mediaDownloads.paths[media.mediaId],
-            isLoading = mediaDownloads.loading.contains(media.mediaId),
-            isDemo = isDemo,
-            progress = mediaDownloads.progress[media.mediaId],
-            downloadError = mediaDownloads.errors[media.mediaId],
-            onRetryDownload = { onRequestMedia(media) },
-            onDismiss = { videoPlayerMedia = null },
-        )
-    }
-
     if (showHandoverSheet) {
         HandoverBottomSheet(
             sourceTool = tool,
@@ -1330,87 +1266,30 @@ fun SessionContent(
             showTasks = false
         }, open = onOpenTask)
     }
-    if (showWorkspaceSheet) {
-        WorkspaceContextSheet(
-            workspaceContext = workspaceContext ?: dev.ddgrcf.docklet.vm.WorkspaceContextUi(cwd = workspaceCwd),
-            loading = workspaceContextLoading,
-            initialTab = workspaceSheetInitialTab,
-            onRefresh = onRefreshWorkspaceContext,
-            onAttachDiffSummary = {
-                val snippet = workspaceContext?.diffSummary().orEmpty()
-                if (snippet.isNotBlank()) {
-                    pendingInsertSnippet = ((pendingInsertSnippet?.first ?: 0) + 1) to snippet
-                }
-            },
-            fileBrowser = fileBrowser,
-            fileViewer = fileViewer,
-            onOpenFileBrowser = onOpenFileBrowser,
-            onToggleDir = onToggleDir,
-            onRetryDir = onRetryDir,
-            onReloadFileBrowser = onReloadFileBrowser,
-            onCollapseLastDir = onCollapseLastDir,
-            onOpenFile = onOpenWorkspaceFile,
-            onDownloadFile = onDownloadWorkspaceFile,
-            fileDownloads = fileDownloads,
-            onCancelFileDownload = onCancelWorkspaceDownload,
-            onOpenDownloadedFile = onOpenDownloadedFile,
-            onMediaSavedToPublic = onMediaSavedToPublic,
-            onDismissFileDownloadError = onDismissFileDownloadError,
-            onLoadMoreFile = onLoadMoreFile,
-            onCloseFileViewer = onCloseFileViewer,
-            onDismiss = { showWorkspaceSheet = false },
-        )
-    } else if (fileViewer.visible) {
-        // Also host the file viewer when opened directly from a `file://` link in chat prose,
-        // without requiring the user to open the workspace sheet first.
-        WorkspaceFileViewerDialog(
-            state = fileViewer,
-            onClose = onCloseFileViewer,
-            onLoadMore = onLoadMoreFile,
-            onRetry = { onOpenWorkspaceFile(fileViewer.relPath) },
-            onDownloadFull = onDownloadWorkspaceFile,
-            downloadState = fileDownloads[fileViewer.relPath] ?: FileDownloadUi(),
-            onCancelFileDownload = { onCancelWorkspaceDownload(fileViewer.relPath) },
-            onOpenDownloaded = onOpenDownloadedFile,
-            onMediaSaved = onMediaSavedToPublic,
-            onDismissDownloadError = { onDismissFileDownloadError(fileViewer.relPath) },
-        )
-    }
+    workspace.WorkspaceOverlays(
+        initialTab = workspaceTab,
+        workspaceContext = workspaceContext,
+        workspaceCwd = workspaceCwd,
+        workspaceContextLoading = workspaceContextLoading,
+        onMediaSavedToPublic = onMediaSavedToPublic,
+        insert = ::insertSnippet,
+        dismiss = { workspaceTab = null },
+    )
 
-    if (showAttachmentsSheet) {
-        SessionAttachmentsSheet(
-            attachments = sessionAttachments,
-            initialDownloadKey = downloadTarget,
-            onDownloadLocated = { downloadTarget = null },
-            fetchedMediaPaths = mediaDownloads.paths,
-            onLocate = { entry ->
-                showAttachmentsSheet = false
-                val seq = (jumpToAttachmentRequest?.first ?: 0) + 1
-                jumpToAttachmentRequest = Triple(seq, entry.turnIndex, entry.media.mediaId)
-            },
-            onOpenMedia = { media ->
-                showAttachmentsSheet = false
-                if (documentType(media.name, media.mimeType) != null) onOpenFile(media) else when (media.cardKind) {
-                    "image" -> {
-                        onRequestMedia(media)
-                        lightboxMedia = media
-                    }
-                    "video" -> {
-                        onRequestMedia(media)
-                        videoPlayerMedia = media
-                    }
-                    "audio" -> {
-                        onRequestMedia(media)
-                        val seq = (jumpToAttachmentRequest?.first ?: 0) + 1
-                        val idx = sessionAttachments.firstOrNull { it.media.mediaId == media.mediaId }?.turnIndex ?: 0
-                        jumpToAttachmentRequest = Triple(seq, idx, media.mediaId)
-                    }
-                    else -> onOpenFile(media)
-                }
-            },
-            onDismiss = { showAttachmentsSheet = false },
-        )
-    }
+    SessionMediaDialogs(
+        overlay = mediaOverlay,
+        attachments = sessionAttachments,
+        downloads = mediaDownloads,
+        isDemo = isDemo,
+        request = onRequestMedia,
+        openFile = onOpenFile,
+        preview = ::previewMedia,
+        show = { mediaOverlay = it },
+        locate = { index, id ->
+            val seq = (jumpToAttachmentRequest?.first ?: 0) + 1
+            jumpToAttachmentRequest = Triple(seq, index, id)
+        },
+    )
 
     if (btwState.visible) {
         BtwBottomSheet(
@@ -1429,7 +1308,7 @@ fun SessionContent(
             },
             onInsertToMainComposer = { answer ->
                 DockletHaptics.click(view)
-                pendingInsertSnippet = ((pendingInsertSnippet?.first ?: 0) + 1) to answer
+                insertSnippet(answer)
                 onDismissBtw()
                 notify(tr(R.string.docklet_inserted_into_main_input))
             },

@@ -40,7 +40,7 @@
 | --- | --- |
 | `di/`、`nav/` | Hilt 依赖装配、页面路由、外部 Intent 与升级交接。页面跳转从 `DockletNavHost.kt` 追踪。 |
 | `data/` | 会话订阅、历史分页、本地缓存、媒体和网页隧道。数据层不引用 Compose、页面或 ViewModel。 |
-| `vm/` | 按页面管理状态和任务生命周期。会话通过 `SessionViewModel.kt` 协调，媒体下载由 `MediaController.kt` 管理。 |
+| `vm/` | 按页面管理状态和任务生命周期。会话通过 `SessionViewModel.kt` 协调。历史预览仅读取缓存，在线会话另外订阅远端事件。 |
 | `vm/session/` | 消息写入、流式更新、订阅游标、首条输出和交互请求。通过参数接收所需能力，避免依赖整个 ViewModel。 |
 | `ui/`、`ui/theme/` | Compose 页面、可复用组件、主题与交互。键盘焦点、滚动和弹层可见性属于界面状态。 |
 | `ui/runtime/` | Agent 设置、思考强度、用量、审批、提问和工作区上下文。组件接收展示状态，通过回调上报操作。 |
@@ -54,11 +54,13 @@
 - **历史与滚动**　`vm/SessionViewModel.kt` 管理订阅，`vm/HistorySync.kt` 决定何时同步，`data/HistorySync.kt` 执行分页。`ui/ChatItems.kt` 决定消息顺序与列表键，`ui/ChatTimeline.kt` 控制列表和跟随底部，`ui/ChatHistoryScroll.kt` 在加载较早消息时保持阅读位置。
 - **消息与附件**　用户消息、助手回复和引用分别看 `ui/UserPromptTurn.kt`、`ui/AssistantReply.kt` 和 `ui/QuotedPrompt.kt`。时间线和预览通过 `MediaDownloadsUi` 读取同一份下载状态，下载与缓存分别由 `MediaController` 和 `MediaRepository` 负责。
 - **工程与输入补全**　`vm/WorkspaceContextController.kt` 管理工程摘要和差异加载。`vm/ComposerSuggestionsController.kt` 管理文件搜索防抖与命令列表刷新。`ui/ChatComposer.kt` 负责输入交互，文件树浏览由 `vm/WorkspaceBrowser.kt` 管理。
+- **事件与重连**　`vm/session/SessionEventStream.kt` 按工作站和当前会话过滤帧，交给 `SubscriptionCursor.kt` 检查序号。消息、草稿和审批顺序分发。运行中长时间没有事件时，`SessionWatchdog.kt` 触发配置查询，运行状态仍以 Agent 返回的配置和流式状态为准。
+- **终端和预览**　`vm/SessionTerminalController.kt` 处理终端输入、输出重放、尺寸和屏幕快照。附件列表与媒体预览共用 `ui/SessionMediaOverlay.kt`。工程面板和聊天内的文件链接通过 `ui/SessionWorkspaceUi.kt` 复用文件查看器。
 - **审批和提问**　请求状态看 `vm/session/RuntimeRequests.kt`。界面看 `ui/runtime/ApprovalCard.kt` 和 `UserInputCard.kt`。倒计时和共用按钮在 `RequestCardComponents.kt`。
 - **模型、额度和工程**　设置入口在 `ui/runtime/SessionSettingsSheet.kt`，思考强度、用量和工作区分别在 `ThinkingEffort.kt`、`SessionUsage.kt` 和 `WorkspaceContextSheet.kt`。
 
 ### 验证与构建文件
 
-App 测试在 [app/src/test/](app/src/test/)。`kotlin/` 包含单元测试与 Compose 界面测试，`robolectric/` 放测试环境配置。修改会话入口可先看 `ChatEntryTest`，审批、提问与附件交互可看 `AppUiTest` 和 `RuntimeRequestsTest`。工程请求与补全的并发场景见 `SessionControllersTest`。
+App 测试在 [app/src/test/](app/src/test/)。`kotlin/` 包含单元测试与 Compose 界面测试，`robolectric/` 放测试环境配置。修改会话入口可先看 `ChatEntryTest`，审批、提问与附件交互可看 `AppUiTest` 和 `RuntimeRequestsTest`。工程请求与补全的并发场景见 `SessionControllersTest`。重连与状态查询看 `SessionEventStreamTest`，终端会话隔离看 `SessionTerminalControllerTest`，附件预览恢复看 `SessionMediaOverlayTest`。
 
 正式版和实验版的资源分别在 `app/src/official/` 与 `app/src/lab/`。移动启动路径上的 Kotlin 文件时，同步核对 [baseline-prof.txt](app/src/main/baseline-prof.txt) 中的类路径。各模块的 `build/` 是生成目录，源码和手写资源放在 `src/` 下。
