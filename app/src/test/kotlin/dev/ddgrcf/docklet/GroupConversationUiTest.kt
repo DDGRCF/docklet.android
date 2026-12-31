@@ -107,6 +107,14 @@ class GroupConversationUiTest {
         ui.waitForIdle()
     }
 
+    @Test fun toolErrorsDistinguishDispatchRefusalFromBlockedCalls() {
+        posts = listOf(posts.first(), AgentGroupPost(seq = 2, author = "codex", kind = "error", text = "tool_policy"),
+            AgentGroupPost(seq = 3, author = "pi", kind = "error", text = "tool_scope"))
+        show()
+        ui.onNodeWithText("原会话不支持或未满足本群的工具权限设置，未派工。").assertIsDisplayed()
+        ui.onNodeWithText("工具调用超出本群允许的范围，已拦截。").assertIsDisplayed()
+    }
+
     @Test fun compactionAlertTracksSessionOnlyRefreshesWithoutInterruptingChat() {
         show()
         ui.onNode(hasSetTextAction()).performTextInput("等会再发")

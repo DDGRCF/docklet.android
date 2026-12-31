@@ -64,6 +64,16 @@
     <string name="group_member_alias_error">请使用不重复的字母、汉字、数字、下划线或短横线。</string>
     <string name="group_member_role_error">请使用单行文字，最多 512 字节。</string>
     <string name="group_member_model_error">请填写有效的模型 ID。</string>
+    <string name="group_restrict_tools">限制 Pi 可用工具</string>
+    <string name="group_restrict_tools_hint">限制只对本群任务生效，不改变原会话的单聊权限。</string>
+    <string name="group_tool_names">允许的工具名</string>
+    <string name="group_tool_names_hint">填写精确名称，区分大小写，逗号或换行分隔，最多 32 个。留空会禁用全部工具。</string>
+    <string name="group_tool_names_error">最多 32 个名称，不可重复。每个名称限 1–96 个英文字母、数字或符号（_ - . :），以字母、数字或 _ 开头。</string>
+    <string name="group_no_tools">禁用全部工具</string>
+    <string name="group_tool_count">仅限 %1$d 个工具</string>
+    <string name="group_approval_only">仅审批模式接单</string>
+    <string name="group_approval_only_hint">仅当原会话已确认使用默认审批模式时才派工。不会自动切换模式，审批仍在原会话处理。</string>
+    <string name="group_pause_plans_hint">更换成员、关联会话或工具权限会暂停本群自动化，核对后可到「计划」逐项恢复。</string>
     <string name="group_member_model_default">工作站默认模型</string>
     <string name="group_member_model_hint">留空使用默认模型。也可填写此工具支持的模型 ID。</string>
     <string name="group_member_assign_hint">也可以在群里说「@%1$s 你叫小林，你是审核员」。</string>
@@ -81,6 +91,8 @@
     <string name="group_member_missing">原会话已关闭或切换，请重新关联。</string>
     <string name="group_member_busy">原会话正在处理其他任务，请稍后再试。</string>
     <string name="group_member_changed">会话输入发生变化，未向群里转发回复。</string>
+    <string name="group_tool_policy_error">原会话不支持或未满足本群的工具权限设置，未派工。</string>
+    <string name="group_tool_scope_error">工具调用超出本群允许的范围，已拦截。</string>
     <string name="group_member_timeout">群聊已停止等待，请到原会话查看任务。</string>
     <string name="group_member_unavailable">该成员本轮无法参与。</string>
     <string name="group_profile_rejected">群昵称或职责未能保存，请检查成员设置。</string>
@@ -90,7 +102,7 @@
     <string name="group_member_group_count">%1$d 位成员</string>
     <string name="group_member_linked_stop">已停止群聊接话，原会话中的任务请单独停止。</string>
     <string name="group_member_id_default">默认模型</string>
-    <string name="group_member_title">称呼、角色与模型</string>
+    <string name="group_member_title">称呼、角色、模型与工具权限</string>
     <string name="group_new_short">新建</string>
     <string name="group_you">你</string>
     <string name="group_file_preview">[附件]</string>

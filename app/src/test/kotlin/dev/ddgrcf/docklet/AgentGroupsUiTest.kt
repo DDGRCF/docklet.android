@@ -162,6 +162,47 @@ class AgentGroupsUiTest {
         }
     }
 
+    @Test fun memberToolRestrictionsRoundTripAndKeepAnEmptyListDistinctFromDefaultAccess() {
+        newGroup()
+        compose.onNode(hasSetTextAction()).performTextInput("权限测试")
+        compose.onNodeWithText("Codex").performClick()
+        compose.onNodeWithText("Pi").performClick()
+        compose.onNodeWithContentDescription("Pi 的成员设置").performClick()
+        compose.onNodeWithText("限制 Pi 可用工具").performScrollTo().assertIsOff().performClick()
+        val field = compose.onNodeWithText("允许的工具名")
+        field.performScrollTo().performTextInput("read, read")
+        compose.onNodeWithText("完成").assertIsNotEnabled()
+        field.performTextReplacement("read，edit")
+        compose.onNodeWithText("重连测试").performScrollTo().performClick()
+        compose.onNodeWithText("完成").performClick()
+        compose.onNodeWithContentDescription("Codex 的成员设置").performClick()
+        compose.onNodeWithText("仅审批模式接单").performScrollTo().assertIsOff().performClick()
+        compose.onNodeWithText("允许的工具名").assertDoesNotExist()
+        compose.onNodeWithText("完成").performClick()
+        compose.onNodeWithText("创建群聊").performClick()
+        compose.onNodeWithContentDescription("管理群聊").performClick()
+        compose.runOnIdle {
+            val profiles = sent.single().profiles
+            val pi = profiles.single { it.tool == "pi" }
+            assertEquals(task.conversation_id, pi.conversation_id)
+            assertTrue(pi.restrict_tools)
+            assertEquals(listOf("read", "edit"), pi.allowed_tools)
+            assertTrue(profiles.single { it.tool == "codex" }.require_approval_mode)
+        }
+        compose.onNodeWithContentDescription("Pi 的成员设置").performClick()
+        compose.onNodeWithText("限制 Pi 可用工具").performScrollTo().assertIsOn()
+        field.performScrollTo().assertTextContains("read, edit").performTextClearance()
+        compose.onNodeWithText("完成").performClick()
+        compose.onNodeWithText("禁用全部工具", substring = true).assertExists()
+        compose.onNodeWithText("保存群聊").performClick()
+        compose.runOnIdle {
+            val pi = sent.last().profiles.single { it.tool == "pi" }
+            assertTrue(pi.restrict_tools)
+            assertTrue(pi.allowed_tools.isEmpty())
+            assertEquals(task.conversation_id, pi.conversation_id)
+        }
+    }
+
     @Test fun linkAnExistingSessionAndUnlinkWithoutClosingItOrChangingItsModel() {
         newGroup()
         compose.onNode(hasSetTextAction()).performTextInput("稳定性排查")

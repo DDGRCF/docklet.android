@@ -169,7 +169,7 @@ message WebPreviewResponse {
   bool eof = 2; // read only, true only with empty data.
 }
 
-// agent_group_v3. The authenticated Bridge owns authorship, prompts and turns.
+// agent_group_v4. The authenticated Bridge owns authorship, prompts and turns.
 // Keyed by the existing member ID. Blank model means the workstation default.
 // Bound sessions use their own model. Only the opaque ID pair is stored.
 message AgentGroupMember {
@@ -180,6 +180,11 @@ message AgentGroupMember {
   string session_id = 5;
   string conversation_id = 6;
   bool automatic = 7; // Assigned by the Bridge. Never select an unrelated existing session.
+  // Pi only. Empty while restricted means no tool calls. Exact native tool identifiers.
+  bool restrict_tools = 8;
+  repeated string allowed_tools = 9;
+  // Codex and Claude only. Check the confirmed native mode without changing it.
+  bool require_approval_mode = 10;
 }
 
 // Native session picker. No private timeline, credentials, prompts or tool output.
@@ -343,7 +348,7 @@ message Hello {
   // e.g. "docklet-bridge/0.1.0" or "docklet-android/0.1.0".
   string agent = 1;
   // Clients require chat_identity_v2. Bridge replies must also include
-  // input_delivery_v1, native_access_v1, agent_group_v3 and agent_reference_v1.
+  // input_delivery_v1, native_access_v1, agent_group_v4 and agent_reference_v1.
   repeated string capabilities = 2;
   // Bridge only: tools the phone may start and their abilities.
   repeated ToolInfo tools = 3;

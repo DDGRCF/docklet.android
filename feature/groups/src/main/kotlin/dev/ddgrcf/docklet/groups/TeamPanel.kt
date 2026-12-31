@@ -53,6 +53,8 @@ internal fun AgentGroup.renameRequest(title: String, names: Map<String, String>)
 private val plans = listOf("plan", "reminder", "rule")
 private val notes = listOf("fact", "task", "decision", "experience", "personal", "role")
 
+internal fun GroupBoard.hasActivePlans() = records.any { it.kind in plans && it.state == "active" }
+
 private const val LOG_TAB = 4
 
 @Composable

@@ -64,6 +64,16 @@
     <string name="group_member_alias_error">Use a unique name with letters, digits, underscores or hyphens.</string>
     <string name="group_member_role_error">Use a single line of up to 512 bytes.</string>
     <string name="group_member_model_error">Enter a valid model ID.</string>
+    <string name="group_restrict_tools">Restrict Pi tools</string>
+    <string name="group_restrict_tools_hint">Limits apply only to tasks from this group. Direct chat permissions stay the same.</string>
+    <string name="group_tool_names">Allowed tool names</string>
+    <string name="group_tool_names_hint">Enter up to 32 exact, case-sensitive names separated by commas or line breaks. Leave blank to disable all tools.</string>
+    <string name="group_tool_names_error">Use up to 32 unique names, each 1–96 characters. Use ASCII letters, digits or symbols (_ - . :) and start with a letter, digit or _.</string>
+    <string name="group_no_tools">All tools disabled</string>
+    <string name="group_tool_count">Allowed tools · %1$d</string>
+    <string name="group_approval_only">Require approval mode</string>
+    <string name="group_approval_only_hint">Tasks are sent only if the session confirms default approval mode. The mode stays unchanged and approvals stay in that session.</string>
+    <string name="group_pause_plans_hint">Changing members, linked sessions or tool permissions pauses automation for this group. Review and resume each item in Plans.</string>
     <string name="group_member_model_default">Workstation default</string>
     <string name="group_member_model_hint">Leave empty for the default or enter a model ID supported by this tool.</string>
     <string name="group_member_assign_hint">You can also say “@%1$s, your name is Alex and you review the work.”</string>
@@ -81,6 +91,8 @@
     <string name="group_member_missing">Session closed or changed. Link it again.</string>
     <string name="group_member_busy">Session is busy. Try again later.</string>
     <string name="group_member_changed">Session input changed. The reply was not shared.</string>
+    <string name="group_tool_policy_error">The session does not support or meet the tool requirements for this group. The task was not sent.</string>
+    <string name="group_tool_scope_error">A tool call outside the scope allowed by this group was blocked.</string>
     <string name="group_member_timeout">Group stopped waiting. Check the original session.</string>
     <string name="group_member_unavailable">Unavailable for this task.</string>
     <string name="group_profile_rejected">Could not save the group name or role. Check member settings.</string>
@@ -90,7 +102,7 @@
     <string name="group_member_group_count">%1$d members</string>
     <string name="group_member_linked_stop">Group follow-ups stopped. Stop linked tasks in their own sessions.</string>
     <string name="group_member_id_default">Default model</string>
-    <string name="group_member_title">Name, role and model</string>
+    <string name="group_member_title">Name, role, model and tool permissions</string>
     <string name="group_new_short">New</string>
     <string name="group_you">You</string>
     <string name="group_file_preview">[Attachment]</string>
