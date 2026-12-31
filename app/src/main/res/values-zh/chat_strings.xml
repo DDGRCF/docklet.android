@@ -9,6 +9,11 @@
     <string name="chat_quota_loading">正在查询额度</string>
     <string name="chat_quota_unavailable">暂无额度数据</string>
     <string name="chat_open_form">填写表单 · 共 %1$d 题</string>
-    <string name="chat_local_tool">本地工具</string>
+    <string name="chat_interactive_form">交互表单</string>
     <string name="chat_invalid_surface">此表单暂不可用，请让工具重新发送。</string>
+    <string name="chat_collapse_form_card">收起表单卡片</string>
+    <string name="chat_expand_form_card">展开表单卡片</string>
+    <string name="chat_expand_form_full_screen">全屏填写表单</string>
+    <string name="chat_form_progress_tap_to_continue">已填写 %1$d / %2$d · 点击继续填写</string>
+    <string name="chat_form_tap_to_expand">点击继续填写表单</string>
 </resources>

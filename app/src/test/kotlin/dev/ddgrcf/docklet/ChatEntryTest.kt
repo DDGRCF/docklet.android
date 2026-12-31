@@ -550,6 +550,7 @@ class ChatEntryTest {
             ))
         }
         composer.assertIsFocused().assertTextContains("草稿")
+        ui.onNodeWithTag("docked_question_custom_option_0").performClick()
         val before = shown
         val answer = ui.onNodeWithTag("answer_field_0")
         answer.performTouchInput { click() }

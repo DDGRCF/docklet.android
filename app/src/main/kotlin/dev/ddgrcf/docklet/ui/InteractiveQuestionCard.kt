@@ -2,6 +2,10 @@ package dev.ddgrcf.docklet.ui
 
 import dev.ddgrcf.docklet.ui.runtime.QuestionDetailHoverDialog
 import dev.ddgrcf.docklet.ui.runtime.QuestionHoverPreview
+import dev.ddgrcf.docklet.ui.runtime.RequestCardButtonMinHeight
+import dev.ddgrcf.docklet.ui.runtime.RequestCardButtonShape
+import dev.ddgrcf.docklet.ui.runtime.RequestCardIconBadge
+import dev.ddgrcf.docklet.ui.runtime.RequestCardShape
 import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.i18n.tr
 import androidx.compose.animation.AnimatedVisibility
@@ -105,30 +109,29 @@ internal fun InteractiveQuestionCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("interactive_question_card"),
-        shape = RoundedCornerShape(18.dp),
+        shape = RequestCardShape,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, extras.hairline),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(
-                    if (locked) Icons.Rounded.Check else Icons.Rounded.QuestionAnswer,
-                    contentDescription = null,
-                    tint = extras.success,
-                    modifier = Modifier.size(18.dp),
+                RequestCardIconBadge(
+                    icon = if (locked) Icons.Rounded.Check else Icons.Rounded.QuestionAnswer,
+                    tint = MaterialTheme.colorScheme.primary,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
                 )
                 Text(
                     text = prompt.header.ifBlank { tr(R.string.docklet_please_answer) },
-                    style = MaterialTheme.typography.titleSmall,
-                    color = extras.success,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
@@ -197,7 +200,7 @@ internal fun InteractiveQuestionCard(
                                 },
                             ),
                         shape = RoundedCornerShape(12.dp),
-                        color = if (isPicked) extras.successContainer else Color.Transparent,
+                        color = if (isPicked) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                         border = BorderStroke(
                             width = if (isPicked) 1.dp else 0.5.dp,
                             color = if (isPicked) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else extras.hairline,
@@ -214,7 +217,7 @@ internal fun InteractiveQuestionCard(
                                 imageVector = if (isPicked) Icons.Rounded.RadioButtonChecked else Icons.Rounded.RadioButtonUnchecked,
                                 contentDescription = null,
                                 tint = if (isPicked) {
-                                    extras.onSuccessContainer
+                                    MaterialTheme.colorScheme.onPrimaryContainer
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                                 },
@@ -229,7 +232,7 @@ internal fun InteractiveQuestionCard(
                                     style = MaterialTheme.typography.bodyMedium.copy(
                                         fontWeight = if (isPicked) FontWeight.SemiBold else FontWeight.Medium,
                                     ),
-                                    color = if (isPicked) extras.onSuccessContainer else MaterialTheme.colorScheme.onSurface,
+                                    color = if (isPicked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                                     maxLines = 3,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -247,13 +250,6 @@ internal fun InteractiveQuestionCard(
                     }
                 }
             }
-            if (hasLongContent) {
-                Text(
-                    text = tr(R.string.docklet_long_press_an_option_or_question),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                )
-            }
             // Free-form answer, reachable even when the agent listed options: some questions have
             // no correct choice in the list, and forcing one of them would be a wrong answer.
             if (canSelect && !locked) {
@@ -269,7 +265,7 @@ internal fun InteractiveQuestionCard(
                             selectedIdx = -1
                         },
                     shape = RoundedCornerShape(12.dp),
-                    color = if (customActive) extras.successContainer else Color.Transparent,
+                    color = if (customActive) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                     border = BorderStroke(
                         width = if (customActive) 1.dp else 0.5.dp,
                         color = if (customActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else extras.hairline,
@@ -282,11 +278,18 @@ internal fun InteractiveQuestionCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Icon(Icons.Rounded.Edit, null, Modifier.size(17.dp), tint = extras.success)
+                        Icon(
+                            Icons.Rounded.Edit,
+                            null,
+                            Modifier.size(17.dp),
+                            tint = if (customActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary,
+                        )
                         Text(
                             text = tr(R.string.docklet_other_enter_your_own),
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                            color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontWeight = if (customActive) FontWeight.SemiBold else FontWeight.Medium,
+                            ),
+                            color = if (customActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                         )
                     }
                 }
@@ -314,7 +317,7 @@ internal fun InteractiveQuestionCard(
             }
             if (canSelect && !locked) {
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RequestCardButtonShape,
                     color = if (canConfirm) {
                         MaterialTheme.colorScheme.primary
                     } else {
@@ -322,15 +325,15 @@ internal fun InteractiveQuestionCard(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .defaultMinSize(minHeight = RequestCardButtonMinHeight)
+                        .clip(RequestCardButtonShape)
                         .testTag("interactive_question_confirm")
                         .clickable(enabled = canConfirm) { submitNow() },
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 12.dp),
+                            .padding(vertical = 10.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(

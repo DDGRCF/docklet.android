@@ -196,6 +196,35 @@ class AppUiTest {
     }
 
     @Test
+    @Config(qualifiers = "zh-rCN-w360dp-h720dp")
+    fun agentSurfaceSupportsCollapseProgressPillAndFullScreenSheet() {
+        val request = dev.ddgrcf.docklet.ui.surfaceExample()
+        composeRule.setContent {
+            DockletTheme(darkTheme = false) {
+                SessionContent(
+                    title = "Docklet · 测试计划", tool = "docklet-ui", structuredHistory = false,
+                    isRpcSession = true, live = true, connectionState = ConnectionState.CONNECTED,
+                    messages = emptyList(), pendingRuntimeRequests = listOf(request), decodeParts = { emptyList() },
+                    screenLines = emptyList(), screenRevision = 1L, toast = null, onClearToast = {},
+                    onBack = {}, onFocusChanged = {}, onSendKey = {}, onSendInput = { _, _ -> },
+                )
+            }
+        }
+        composeRule.onNodeWithText("会话").performScrollTo().performClick()
+        composeRule.onNodeWithTag("agent_surface_collapse").performClick()
+        composeRule.onNodeWithTag("agent_surface").assertDoesNotExist()
+        composeRule.onNodeWithTag("agent_surface_collapsed_pill").assertIsDisplayed()
+        composeRule.onNodeWithText("已填写 1 / 2 · 点击继续填写").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("agent_surface_collapsed_pill").performClick()
+        composeRule.onNodeWithTag("agent_surface").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("agent_surface_expand").performClick()
+        composeRule.onNodeWithTag("close_agent_surface_sheet").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("close_agent_surface_sheet").assertDoesNotExist()
+    }
+
+    @Test
     fun inkThemeKeepsTextAndControlsReadableInBothModes() {
         val dark = androidx.compose.runtime.mutableStateOf(false)
         lateinit var colors: androidx.compose.material3.ColorScheme
@@ -2719,6 +2748,10 @@ class AppUiTest {
             }
         }
         composeRule.onNodeWithText("本会话允许").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("收起审批卡片").performClick()
+        composeRule.onNodeWithTag("pending_approval_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("pending_approval_pill").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("pending_approval_card").assertIsDisplayed()
         composeRule.onNodeWithText("允许本轮").performClick()
         assertEquals("accept", decision)
     }

@@ -850,24 +850,6 @@ internal fun BridgeContent(
                                 onClick = onOpenGroups,
                                 strongHaptic = true,
                             )
-                            if (tabIdx == 1 && (hasArchive || showArchived)) {
-                                TopBarActionButton(
-                                    icon = if (showArchived) WorkspaceIcons.Unarchive else WorkspaceIcons.Archive,
-                                    contentDescription = if (showArchived) tr(R.string.docklet_back_to_history) else tr(R.string.docklet_view_archive),
-                                    tint = if (showArchived) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    iconSize = DockletIconTokens.TopBarFullGridAction,
-                                    onClick = { showArchived = !showArchived },
-                                )
-                            }
-                            TopBarActionButton(
-                                icon = ActionIcons.Search,
-                                contentDescription = tr(R.string.docklet_search_sessions),
-                                onClick = {
-                                    if (projectDialog is ProjectDialog.Create) projectDialog = null
-                                    focusOnOpen = true
-                                    searching = true
-                                },
-                            )
                             if (tabIdx == 0) {
                                 IconButton(
                                     onClick = {
@@ -908,6 +890,15 @@ internal fun BridgeContent(
                                     }
                                 }
                             } else {
+                                if (hasArchive || showArchived) {
+                                    TopBarActionButton(
+                                        icon = if (showArchived) WorkspaceIcons.Unarchive else WorkspaceIcons.Archive,
+                                        contentDescription = if (showArchived) tr(R.string.docklet_back_to_history) else tr(R.string.docklet_view_archive),
+                                        tint = if (showArchived) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        iconSize = DockletIconTokens.TopBarFullGridAction,
+                                        onClick = { showArchived = !showArchived },
+                                    )
+                                }
                                 RefreshIconButton(
                                     refreshing = toolbarRefreshing,
                                     enabled = !pullRefreshing,
@@ -919,6 +910,15 @@ internal fun BridgeContent(
                                     },
                                 )
                             }
+                            TopBarActionButton(
+                                icon = ActionIcons.Search,
+                                contentDescription = tr(R.string.docklet_search_sessions),
+                                onClick = {
+                                    if (projectDialog is ProjectDialog.Create) projectDialog = null
+                                    focusOnOpen = true
+                                    searching = true
+                                },
+                            )
                         },
                     )
                 }

@@ -5,12 +5,13 @@ import dev.ddgrcf.docklet.ui.DockletMotion
 import dev.ddgrcf.docklet.ui.DockletSheet
 import dev.ddgrcf.docklet.ui.MarkdownContent
 import dev.ddgrcf.docklet.ui.sessionEditor
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,6 +59,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -294,6 +296,7 @@ internal fun DockedUserInputCard(
     } ?: if (request.blocking) tr(R.string.docklet_please_answer) else tr(R.string.docklet_optional_questions)
     val selectedMap = request.selections
     val customMap = request.custom
+    val customExpandedMap = remember(request.requestId) { mutableStateMapOf<String, Boolean>() }
     val answeredCount = request.questions.count { q ->
         !selectedMap[q.id].isNullOrEmpty() || !customMap[q.id].isNullOrBlank()
     }
@@ -387,6 +390,7 @@ internal fun DockedUserInputCard(
                             }
                             if (!multiple) {
                                 customMap.remove(q.id)
+                                customExpandedMap[q.id] = false
                             }
                         }
                         Surface(
@@ -492,20 +496,81 @@ internal fun DockedUserInputCard(
                         }
                     }
                     if (inputLabel != null) {
-                        OutlinedTextField(
-                            value = customText,
-                            onValueChange = {
-                                customMap[q.id] = it
-                                if (!multiple && it.isNotBlank()) {
-                                    selectedMap.remove(q.id)
+                        if (choices.isEmpty()) {
+                            OutlinedTextField(
+                                value = customText,
+                                onValueChange = {
+                                    customMap[q.id] = it
+                                },
+                                leadingIcon = { Icon(Icons.Rounded.Edit, null, Modifier.size(17.dp)) },
+                                placeholder = { Text(inputLabel) },
+                                maxLines = 4,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth().sessionEditor(keepVisible = true).testTag("answer_field_$fieldIndex"),
+                            )
+                        } else {
+                            val customOpen = customExpandedMap[q.id] == true || customText.isNotEmpty()
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .testTag("docked_question_custom_option_$fieldIndex")
+                                    .clickable {
+                                        DockletHaptics.tick(view)
+                                        val next = !customOpen
+                                        customExpandedMap[q.id] = next
+                                        if (next && !multiple) {
+                                            selectedMap.remove(q.id)
+                                        } else if (!next) {
+                                            customMap.remove(q.id)
+                                        }
+                                    },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (customOpen) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                                border = BorderStroke(
+                                    width = if (customOpen) 1.dp else 0.5.dp,
+                                    color = if (customOpen) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else extras.hairline,
+                                ),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Edit,
+                                        null,
+                                        Modifier.size(17.dp),
+                                        tint = if (customOpen) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary,
+                                    )
+                                    Text(
+                                        text = tr(R.string.docklet_other_enter_your_own),
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontWeight = if (customOpen) FontWeight.SemiBold else FontWeight.Medium,
+                                        ),
+                                        color = if (customOpen) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                    )
                                 }
-                            },
-                            leadingIcon = { Icon(Icons.Rounded.Edit, null, Modifier.size(17.dp)) },
-                            placeholder = { Text(inputLabel) },
-                            maxLines = 4,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth().sessionEditor(keepVisible = true).testTag("answer_field_$fieldIndex"),
-                        )
+                            }
+                            AnimatedVisibility(visible = customOpen) {
+                                OutlinedTextField(
+                                    value = customText,
+                                    onValueChange = {
+                                        customMap[q.id] = it
+                                        if (!multiple && it.isNotBlank()) {
+                                            selectedMap.remove(q.id)
+                                        }
+                                    },
+                                    placeholder = { Text(inputLabel) },
+                                    maxLines = 4,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth().sessionEditor(keepVisible = true).testTag("answer_field_$fieldIndex"),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -517,17 +582,26 @@ internal fun DockedUserInputCard(
         val hasNext = !allQuestions && index < request.questions.lastIndex
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (request.dismissible) {
-                TextButton(onClick = {
-                    DockletHaptics.tick(view)
-                    submit(true)
-                }) { Text(tr(R.string.docklet_cancel)) }
+                RequestCardSecondaryButton(
+                    label = tr(R.string.docklet_cancel),
+                    onClick = {
+                        DockletHaptics.tick(view)
+                        submit(true)
+                    },
+                )
             }
             if (!allQuestions && index > 0) {
-                TextButton(onClick = { page = index - 1 }) { Text(tr(R.string.docklet_previous_2)) }
+                RequestCardSecondaryButton(
+                    label = tr(R.string.docklet_previous_2),
+                    onClick = {
+                        DockletHaptics.tick(view)
+                        page = index - 1
+                    },
+                )
             }
             Button(
                 enabled = if (hasNext) currentAnswered else canSubmit,
@@ -535,9 +609,9 @@ internal fun DockedUserInputCard(
                     DockletHaptics.click(view)
                     if (hasNext) page = index + 1 else submit(false)
                 },
-                shape = RoundedCornerShape(12.dp),
+                shape = RequestCardButtonShape,
                 contentPadding = PaddingValues(horizontal = 8.dp),
-                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
+                modifier = Modifier.weight(1f).defaultMinSize(minHeight = RequestCardButtonMinHeight),
             ) {
                 Text(if (hasNext) tr(R.string.docklet_next_steps) else tr(R.string.docklet_submit_answer))
             }
@@ -618,11 +692,16 @@ internal fun DockedUserInputCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = 13.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
             ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                RequestCardIconBadge(
+                    icon = Icons.Rounded.QuestionAnswer,
+                    tint = MaterialTheme.colorScheme.primary,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     if (compact) {
                         Text(
                             request.questions.first().question.ifBlank { cardTitle },
@@ -637,6 +716,7 @@ internal fun DockedUserInputCard(
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
+                RequestCountdown(request.deadlineMs)
                 Icon(
                     imageVector = Icons.Rounded.ExpandLess,
                     contentDescription = tr(R.string.docklet_expand_question_card),
@@ -652,22 +732,26 @@ internal fun DockedUserInputCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("pending_user_input_card"),
-        shape = RoundedCornerShape(18.dp),
+        shape = RequestCardShape,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, extras.hairline),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Icon(Icons.Rounded.QuestionAnswer, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                RequestCardIconBadge(
+                    icon = Icons.Rounded.QuestionAnswer,
+                    tint = MaterialTheme.colorScheme.primary,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                )
                 Text(
                     text = (current?.header?.takeIf { it.isNotBlank() } ?: cardTitle) +
                         if (current?.multiSelect == true) tr(R.string.docklet_multiple_choice_2) else "",
@@ -679,44 +763,34 @@ internal fun DockedUserInputCard(
                 )
                 if (request.questions.size > 1) {
                     Text(
-                        text = "${index + 1} / ${request.questions.size}",
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        text = "${index + 1}/${request.questions.size}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                RequestCountdown(request.deadlineMs)
                 if (onOpenBtw != null) {
                     DockedCardBtwPill(
                         onClick = onOpenBtw,
                         modifier = Modifier.testTag("user_input_btw_button"),
                     )
                 }
-                IconButton(
+                RequestHeaderIconButton(
+                    icon = Icons.Rounded.OpenInFull,
+                    contentDescription = tr(R.string.docklet_expand_answers_full_screen),
                     onClick = {
                         DockletHaptics.tick(view)
                         expandedSheet = true
                     },
-                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.OpenInFull,
-                        contentDescription = tr(R.string.docklet_expand_answers_full_screen),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                IconButton(
+                )
+                RequestHeaderIconButton(
+                    icon = Icons.Rounded.ExpandMore,
+                    contentDescription = tr(R.string.docklet_collapse_question_card),
                     onClick = {
                         DockletHaptics.tick(view)
                         collapsed = true
                     },
-                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ExpandMore,
-                        contentDescription = tr(R.string.docklet_collapse_question_card),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                )
             }
             if (request.questions.size > 1) {
                 val questionProgress by animateFloatAsState(

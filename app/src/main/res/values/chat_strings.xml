@@ -9,6 +9,11 @@
     <string name="chat_quota_loading">Checking quota</string>
     <string name="chat_quota_unavailable">No quota data</string>
     <string name="chat_open_form">Open form · %1$d total</string>
-    <string name="chat_local_tool">Local tool</string>
+    <string name="chat_interactive_form">Interactive form</string>
     <string name="chat_invalid_surface">This form is unavailable. Ask the tool to send it again.</string>
+    <string name="chat_collapse_form_card">Collapse form card</string>
+    <string name="chat_expand_form_card">Expand form card</string>
+    <string name="chat_expand_form_full_screen">Fill form full screen</string>
+    <string name="chat_form_progress_tap_to_continue">Filled %1$d / %2$d · Tap to continue</string>
+    <string name="chat_form_tap_to_expand">Tap to continue form</string>
 </resources>

@@ -1057,7 +1057,12 @@ fun SessionContent(
                                     onRespondUserInput(request.requestId, answers, cancelled)
                                 }
                                 if (request.isAgentSurface) {
-                                    AgentSurfaceCard(request, form, submit)
+                                    AgentSurfaceCard(
+                                        request = request,
+                                        modifier = form,
+                                        submit = submit,
+                                        expandSignal = jumpToPendingSignal,
+                                    )
                                 } else {
                                     DockedUserInputCard(
                                         request = request,

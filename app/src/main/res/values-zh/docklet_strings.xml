@@ -1613,6 +1613,8 @@
     <string name="docklet_board_running">运行中</string>
     <string name="docklet_board_done">刚完成</string>
     <string name="docklet_board_idle">空闲</string>
+    <string name="docklet_collapse_approval_card">收起审批卡片</string>
+    <string name="docklet_expand_approval_card">展开审批卡片</string>
     <string name="docklet_you_author">你</string>
     <string name="docklet_local_matches">%1$s 条对话  ·  %2$s 条命中本机正文</string>
     <string name="docklet_upload_error">附件上传失败 (%1$s): %2$s</string>

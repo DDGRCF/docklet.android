@@ -1646,6 +1646,8 @@
     <string name="docklet_board_running">Running</string>
     <string name="docklet_board_done">Recently finished</string>
     <string name="docklet_board_idle">Idle</string>
+    <string name="docklet_collapse_approval_card">Collapse approval card</string>
+    <string name="docklet_expand_approval_card">Expand approval card</string>
     <string name="docklet_you_author">You</string>
     <string name="docklet_local_matches">Conversations: %1$s · Local matches: %2$s</string>
     <string name="docklet_upload_error">Could not upload %1$s: %2$s</string>
