@@ -53,7 +53,7 @@ class RelaySocketAndApiIntegrationTest {
     private val bridgeHello = Hello(
         agent = "test-bridge",
         capabilities = listOf(
-            "chat_identity_v2", "input_delivery_v1", "native_access_v1", "agent_group_v4", "agent_reference_v1",
+            "chat_identity_v2", "input_delivery_v1", "native_access_v1", "agent_group_v3", "agent_reference_v1",
         ),
     )
 

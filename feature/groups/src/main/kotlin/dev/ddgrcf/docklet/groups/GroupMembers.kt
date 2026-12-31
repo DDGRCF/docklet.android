@@ -74,8 +74,6 @@ internal fun memberError(error: String) = tr(when (error) {
     "session_missing" -> R.string.group_member_missing
     "session_busy" -> R.string.group_member_busy
     "session_changed" -> R.string.group_member_changed
-    "tool_policy" -> R.string.group_tool_policy_error
-    "tool_scope" -> R.string.group_tool_scope_error
     "session_timeout" -> R.string.group_member_timeout
     "session_input", "session_incomplete" -> R.string.group_member_failed
     "history_invalid", "history_repeated", "history_limit" -> R.string.group_history_error
@@ -101,8 +99,6 @@ internal fun MemberSettings(
 ) {
     val tool = original.tool
     var profile by remember(original) { mutableStateOf(original) }
-    var policy by remember(original) { mutableStateOf(ToolPolicyDraft(original)) }
-    val updated = remember(profile, policy) { policy.applyTo(profile) }
     val preview = room.copy(profiles = room.profiles.filterNot { it.tool == tool } + profile)
     val linked = profile.session_id.isNotEmpty()
     val candidates = sessions.filter { it.tool == tool }
@@ -155,7 +151,6 @@ internal fun MemberSettings(
                     Text(tr(if (validModel) R.string.group_member_model_hint else R.string.group_member_model_error),
                         style = MaterialTheme.typography.bodySmall, color = if (validModel) colors.onSurfaceVariant else colors.error)
                 }
-                ToolPolicyField(tool, policy, updated != null) { policy = it }
                 HorizontalDivider(thickness = 0.5.dp)
                 Text(tr(if (linked) R.string.group_member_linked else R.string.group_member_link),
                     style = MaterialTheme.typography.titleSmall)
@@ -190,12 +185,10 @@ internal fun MemberSettings(
                     dismiss()
                 }, shape = shape, modifier = Modifier.heightIn(min = 48.dp)) { Text(tr(R.string.group_dismiss)) }
                 Button({
-                    val member = updated ?: return@Button
                     GroupHaptics.confirm(view)
-                    apply(member.copy(name = name, role = member.role.trim(), model = if (linked && !member.automatic) "" else member.model.trim()))
+                    apply(profile.copy(name = name, role = profile.role.trim(), model = if (linked && !profile.automatic) "" else profile.model.trim()))
                 },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = shape,
-                    enabled = validName && validRole && validModel && updated != null) {
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = shape, enabled = validName && validRole && validModel) {
                     Text(tr(R.string.group_member_apply))
                 }
             }

@@ -200,11 +200,6 @@ internal fun GroupEditor(
                 Modifier.padding(horizontal = 20.dp).padding(top = 8.dp),
                 color = colors.error, style = MaterialTheme.typography.bodySmall,
             )
-            else if (room?.board?.hasActivePlans() == true) Text(
-                tr(R.string.group_pause_plans_hint),
-                Modifier.padding(horizontal = 20.dp).padding(top = 8.dp),
-                color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
-            )
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 val back = tr(R.string.group_back)
@@ -331,13 +326,7 @@ private fun GroupMemberRow(
                             else -> session.title.ifBlank { tr(R.string.group_member_linked) }
                         }
                         val label = agentName(tool).takeIf { it != name }
-                        val policy = when {
-                            profile?.restrict_tools == true -> if (profile.allowed_tools.isEmpty()) tr(R.string.group_no_tools)
-                                else tr(R.string.group_tool_count, profile.allowed_tools.size)
-                            profile?.require_approval_mode == true -> tr(R.string.group_approval_only)
-                            else -> null
-                        }
-                        Text(listOfNotNull(policy, mode, label).joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        Text(listOfNotNull(mode, label).joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     } else if (name != agentName(tool)) Text(agentName(tool),
                         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
