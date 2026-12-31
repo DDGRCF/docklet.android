@@ -79,8 +79,21 @@ internal class TranscriptRepository(
         sid: String = "",
         forceTailRefresh: Boolean = false,
         replaceTail: Boolean = false,
-    ): Boolean = syncLocks[(bridgeId.hashCode() * 31 + convId.hashCode()) and syncLocks.lastIndex].withLock {
-        fetchWindow(bridgeId, tool, convId, sid, forceTailRefresh, replaceTail)
+    ): Boolean {
+        val queued = System.nanoTime()
+        val lock = syncLocks[(bridgeId.hashCode() * 31 + convId.hashCode()) and syncLocks.lastIndex]
+        return lock.withLock {
+            val start = System.nanoTime()
+            try {
+                fetchWindow(bridgeId, tool, convId, sid, forceTailRefresh, replaceTail)
+            } finally {
+                ChatTrace.i(
+                    "history.timing",
+                    "reset=$replaceTail force=$forceTailRefresh waitMs=${(start - queued) / 1_000_000} " +
+                        "fetchMs=${(System.nanoTime() - start) / 1_000_000}",
+                )
+            }
+        }
     }
 
     private suspend fun fetchWindow(

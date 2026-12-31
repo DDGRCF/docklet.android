@@ -973,15 +973,6 @@ class SessionViewModel @Inject constructor(
         var resolvedConvId = convId.ifBlank {
             repo.getCachedSession(bridgeId, sid)?.convId.orEmpty()
         }
-        if (!freshSession && _sessionConfig.value == null) {
-            repo.loadCachedSessionConfig(bridgeId, resolvedConvId, sid, tool)?.let { cachedCfg ->
-                if (_sessionConfig.value == null) {
-                    lastSnapshot = cachedCfg
-                    val ui = cachedCfg.forDisplay(tool, live = null)
-                    _sessionConfig.value = if (latestToolQuota != null) ui.withLatestQuota(latestToolQuota) else ui
-                }
-            }
-        }
         if (resolvedConvId.isNotBlank() && this@SessionViewModel.convId != resolvedConvId) {
             if (structuredHistory && _activeConvId.value.startsWith("_pending_")) {
                 val pending = _activeConvId.value
@@ -1001,6 +992,17 @@ class SessionViewModel @Inject constructor(
             }
         }
 
+        // 配置缓存可能需要多次查库。消息订阅与首屏读取不等待，实时配置优先。
+        if (!freshSession && _sessionConfig.value == null) launch {
+            val cached = repo.loadCachedSessionConfig(bridgeId, resolvedConvId, sid, tool) ?: return@launch
+            if (_sessionConfig.value == null && this@SessionViewModel.sid == sid &&
+                this@SessionViewModel.convId == resolvedConvId
+            ) {
+                lastSnapshot = cached
+                val ui = cached.forDisplay(tool, live = null)
+                _sessionConfig.value = if (latestToolQuota != null) ui.withLatestQuota(latestToolQuota) else ui
+            }
+        }
         if (loadTools) {
             launch {
                 runCatchingNonCancel { repo.hello(bridgeId) }
@@ -1312,7 +1314,7 @@ class SessionViewModel @Inject constructor(
             }
             se.dialog != null && structuredHistory -> applyInteractiveDialog(se.dialog!!)
             se.message != null && structuredHistory -> applyMessage(bridgeId, activeSid, se.message!!)
-            se.reset == true && structuredHistory -> applyTranscriptReset(bridgeId, activeSid, tool)
+            se.reset == true && structuredHistory -> applyTranscriptReset()
             se.closed != null -> {
                 if (se.closed?.reason != "restarting") closeChat(activeSid)
             }
@@ -1520,7 +1522,7 @@ class SessionViewModel @Inject constructor(
         writer.append(MessageTarget(bridgeId, activeSid, targetCid), msg, urgent)
     }
 
-    private suspend fun applyTranscriptReset(bridgeId: String, activeSid: String, tool: String) {
+    private suspend fun applyTranscriptReset() {
         writer.flush()
         // The bridge keeps counting event_seq across a reset but starts a
         // fresh turn, so the draft revision baseline resets with it.
@@ -1528,25 +1530,7 @@ class SessionViewModel @Inject constructor(
         firstOutput.reset()
         incomingTiming = null
         streaming.reset()
-        val realCid = convId
-        if (realCid.isNotBlank()) {
-            // 尾页校验接管尚未完成的入场检查和缺帧补拉，避免旧任务继续重试。
-            historySync.cancel()
-            _syncingHistory.value = true
-            try {
-                runCatchingNonCancel {
-                    repo.fetchMessages(bridgeId, tool, realCid, sid = activeSid, replaceTail = true)
-                }.onSuccess { changed ->
-                    if (changed) onHistoryReset()
-                }.onFailure {
-                    ChatTrace.w("vm.event", "reset fetch failed", it)
-                    _toast.value = tr(R.string.docklet_refresh_failed_local_messages_retained)
-                    resyncAfterGap(replaceTail = true)
-                }
-            } finally {
-                _syncingHistory.value = false
-            }
-        }
+        resyncAfterGap(replaceTail = true)
     }
 
     fun decodeParts(partsJson: String): List<UiPart> = repo.decodeParts(partsJson)
@@ -1719,8 +1703,15 @@ class SessionViewModel @Inject constructor(
             .trim()
 
     private val historySync = MessageSyncCoordinator(
-        viewModelScope, repo, ::route, { routeSid }, { previewingHistory }, _syncingHistory,
+        viewModelScope, repo.connectionState,
+        fetch = { owner, force, replace ->
+            repo.fetchMessages(owner.bridge, owner.tool, owner.activeConversation, owner.session, force, replace)
+        },
+        refreshSessions = { repo.refreshSessions(it) },
+        route = ::route, routeId = { routeSid }, preview = { previewingHistory },
+        _syncingHistory = _syncingHistory,
         onReset = ::onHistoryReset,
+        onResetFailed = { _toast.value = tr(R.string.docklet_refresh_failed_local_messages_retained) },
     )
 
     private fun resyncAfterGap(replaceTail: Boolean = false) = historySync.resyncAfterGap(replaceTail)

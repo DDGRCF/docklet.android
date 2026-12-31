@@ -1,82 +1,111 @@
 package dev.ddgrcf.docklet.vm
 
-import dev.ddgrcf.docklet.data.SessionRepository
+import dev.ddgrcf.docklet.core.relay.ConnectionState
 import dev.ddgrcf.docklet.util.ChatTrace
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 internal class MessageSyncCoordinator(
     private val scope: CoroutineScope,
-    private val repo: SessionRepository,
+    private val connectionState: StateFlow<ConnectionState>,
+    private val fetch: suspend (SessionRoute, Boolean, Boolean) -> Boolean,
+    private val refreshSessions: suspend (String) -> Unit,
     private val route: () -> SessionRoute,
     private val routeId: () -> String,
     private val preview: () -> Boolean,
     private val _syncingHistory: MutableStateFlow<Boolean>,
     private val onReset: () -> Unit,
+    private val onResetFailed: () -> Unit,
 ) {
     private val bridgeId get() = route().bridge
     private val sid get() = route().session
-    private val tool get() = route().tool
     private val routeSid get() = routeId()
-    private val connectionState get() = repo.connectionState
     val busy get() = historyCheck?.isActive == true || gapJob?.isActive == true
     private var historyCheck: Job? = null
     private var gapJob: Job? = null
-    private var gapPending = false
+    private var recoveringReset = false
+    private var recoveryOwner: SessionRoute? = null
+    private var pending: Recovery? = null
+    private enum class Recovery { GAP, RESET }
+
+    private fun SessionRoute.sameChat(other: SessionRoute) =
+        bridge == other.bridge && session == other.session && activeConversation == other.activeConversation
 
     fun cancel() {
         generation++
         historyCheck?.cancel()
         gapJob?.cancel()
-        gapPending = false
+        recoveryOwner = null
+        recoveringReset = false
+        pending = null
         _syncingHistory.value = false
     }
 
     private var generation = 0L
-    // 同一会话的连续缺帧合并处理。补拉过程中再次发现缺口时，再检查一次尾部。
+    // 事件收集器只登记恢复请求。慢尾页不能阻塞后续的草稿、配置和审批。
     fun resyncAfterGap(replaceTail: Boolean = false) {
-        val current = route()
-        val cid = current.activeConversation
-        val bid = current.bridge
-        val session = current.session
-        val backend = current.tool
-        if (bid.isBlank() || cid.isBlank() || cid.startsWith("_pending_")) return
-        if (!replaceTail && gapJob?.isActive == true) {
-            gapPending = true
+        val owner = route()
+        val cid = owner.activeConversation
+        if (owner.bridge.isBlank() || cid.isBlank() || cid.startsWith("_pending_")) return
+        if (recoveryOwner?.sameChat(owner) == false) cancel()
+        if (replaceTail) {
+            recoveringReset = true
+            generation++
+            historyCheck?.cancel()
+            _syncingHistory.value = true
+        }
+        val request = if (replaceTail) Recovery.RESET else Recovery.GAP
+        if (gapJob?.isActive == true && recoveryOwner?.sameChat(owner) == true) {
+            // 在途请求发出后可能又有提交。只保留一次后续检查，重置覆盖增量。
+            if (pending != Recovery.RESET) pending = request
             return
         }
         gapJob?.cancel()
+        recoveryOwner = owner
+        pending = request
         gapJob = scope.launch {
-            var reset = replaceTail
-            do {
-                gapPending = false
-                for (attempt in 0..2) {
-                    if (attempt > 0) delay(400L shl (attempt - 1))
-                    val live = route()
-                    if (live.bridge != bid || live.session != session || live.activeConversation != cid) return@launch
-                    val result = runCatchingNonCancel {
-                        repo.fetchMessages(bid, backend, cid, sid = session, forceTailRefresh = true, replaceTail = reset)
+            fun current() = recoveryOwner === owner && owner.sameChat(route())
+            try {
+                while (current()) {
+                    val next = pending ?: break
+                    pending = null
+                    val reset = next == Recovery.RESET
+                    for (attempt in 0..2) {
+                        if (attempt > 0) delay(400L shl (attempt - 1))
+                        if (!current()) return@launch
+                        if (pending == Recovery.RESET) break
+                        val result = runCatchingNonCancel { fetch(owner, true, reset) }
+                        if (!current()) return@launch
+                        if (result.isSuccess) {
+                            if (result.getOrThrow()) onReset()
+                            break
+                        }
+                        ChatTrace.w("vm.event", "history recovery failed attempt=${attempt + 1}", result.exceptionOrNull()!!)
+                        if (attempt == 2 && reset && pending != Recovery.RESET) onResetFailed()
                     }
-                    if (result.isSuccess) {
-                        if (reset && result.getOrThrow() && route() == current) onReset()
-                        reset = false
-                        break
-                    }
-                    ChatTrace.w("vm.event", "gap sync failed conv=$cid attempt=${attempt + 1}", result.exceptionOrNull()!!)
                 }
-            } while (gapPending)
+            } finally {
+                if (recoveryOwner === owner) {
+                    recoveryOwner = null
+                    if (recoveringReset && historyCheck?.isActive != true) _syncingHistory.value = false
+                    recoveringReset = false
+                }
+            }
         }
     }
 
     // A warm entry only requests rows after the cached cursor. The repository also repairs
     // gaps and unsettled tool rows. Never hold the live subscription behind a retry delay.
     fun checkHistory(cid: String, showProgress: Boolean = true) {
+        val target = route()
+        if (recoveryOwner?.sameChat(target) == false) cancel()
+        if (recoveringReset) return
         historyCheck?.cancel()
         val bid = bridgeId
-        val backend = tool
         val owner = routeSid
         val gen = ++generation
         historyCheck = scope.launch {
@@ -90,9 +119,9 @@ internal class MessageSyncCoordinator(
                 ) {
                     if (pending) {
                         // observeSessions binds the real conversation and starts its first fetch.
-                        repo.refreshSessions(bid)
+                        refreshSessions(bid)
                         false
-                    } else repo.fetchMessages(bid, backend, cid, sid = if (preview()) "" else sid)
+                    } else fetch(target.copy(session = if (preview()) "" else sid), false, false)
                 }
                 if (reset == true && current()) {
                     onReset()
