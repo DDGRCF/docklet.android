@@ -705,19 +705,12 @@ class AppUiTest {
         val list = composeRule.onNode(hasScrollToIndexAction())
         val header = top("workstation")
         val first = top("Task 0")
-        val refresh = composeRule.onNodeWithContentDescription("刷新")
         composeRule.onNodeWithContentDescription("搜索会话").assertIsDisplayed()
-        refresh.performClick()
-        composeRule.onNode(hasStateDescription("正在刷新")).assertIsNotEnabled()
-        assertEquals(first, top("Task 0"), 0.1f)
-        composeRule.runOnIdle { assertEquals(1, pulls); loading = false; pulling = false; syncing = false }
-        refresh.assertIsEnabled()
+        composeRule.onNodeWithContentDescription("看板视图").assertIsDisplayed()
         list.performTouchInput { swipeDown() }
-        composeRule.runOnIdle { assertEquals(2, pulls) }
-        refresh.assertIsNotEnabled()
-        composeRule.onNode(hasStateDescription("正在刷新")).assertDoesNotExist()
+        composeRule.runOnIdle { assertEquals(1, pulls) }
         assertEquals(first, top("Task 0"), 0.1f)
-        composeRule.runOnIdle { loading = false; pulling = false }
+        composeRule.runOnIdle { loading = false; pulling = false; syncing = false }
         assertEquals(first, top("Task 0"), 0.1f)
         composeRule.runOnIdle { sessions = listOf(session(80)) + sessions; syncing = false }
         assertEquals(first, top("Task 80"), 0.1f)
@@ -729,6 +722,63 @@ class AppUiTest {
         composeRule.runOnIdle { sessions = listOf(session(81)) + sessions; syncing = true }
         assertEquals(anchor, top("Task 20"), 0.1f)
         assertEquals(header, top("workstation"), 0.1f)
+        composeRule.onNodeWithText("全部历史", substring = true).performClick()
+        val refresh = composeRule.onNodeWithContentDescription("刷新")
+        refresh.assertIsDisplayed().performClick()
+        composeRule.onNode(hasStateDescription("正在刷新")).assertIsNotEnabled()
+        composeRule.runOnIdle { assertEquals(2, pulls); loading = false; pulling = false; syncing = false }
+        refresh.assertIsEnabled()
+    }
+
+    @Test
+    fun workstationBoardToggleGroupsSessionsByStateAndCollapsesIdle() {
+        val approval = SessionEntity("b", "s-approval", "codex", "/repo", "待审批任务", "c1", true, 1000L, 1000L)
+        val running = SessionEntity("b", "s-running", "claude", "/repo", "正在跑测试", "c2", true, 1000L, 1000L)
+        val finished = SessionEntity("b", "s-done", "pi", "/repo", "刚完成重构", "c3", true, 1000L, 1000L)
+        val idle = SessionEntity("b", "s-idle", "codex", "/repo", "闲置会话", "c4", true, 1000L, 1000L)
+        val activities = mapOf(
+            "s-approval" to SessionLiveActivity(SessionActivityState.APPROVAL),
+            "s-running" to SessionLiveActivity(SessionActivityState.WORKING),
+            "s-done" to SessionLiveActivity(SessionActivityState.IDLE, unseenCompletion = true),
+            "s-idle" to SessionLiveActivity(SessionActivityState.IDLE),
+        )
+        composeRule.setContent {
+            DockletTheme(darkTheme = false) {
+                BridgeContent(
+                    bridgeName = "fedora",
+                    isDemo = true,
+                    sessions = listOf(idle, finished, running, approval),
+                    sessionActivities = activities,
+                    history = emptyList(),
+                    tools = emptyList(),
+                    workspaces = emptyList(),
+                    error = null,
+                    onBack = {},
+                    onRefresh = {},
+                    onClickSession = {},
+                    onClickHistory = {},
+                    onStartNew = { _, _, _ -> },
+                )
+            }
+        }
+        composeRule.onNodeWithContentDescription("看板视图").assertIsDisplayed().performClick()
+        composeRule.onNodeWithContentDescription("工程视图").assertIsDisplayed()
+        composeRule.onNodeWithText("待处理").assertIsDisplayed()
+        composeRule.onNodeWithText("运行中").assertIsDisplayed()
+        composeRule.onNodeWithText("刚完成").assertIsDisplayed()
+        composeRule.onNodeWithText("闲置会话").assertDoesNotExist()
+        val yApproval = composeRule.onNodeWithText("待审批任务").fetchSemanticsNode().boundsInRoot.top
+        val yRunning = composeRule.onNodeWithText("正在跑测试").fetchSemanticsNode().boundsInRoot.top
+        val yDone = composeRule.onNodeWithText("刚完成重构").fetchSemanticsNode().boundsInRoot.top
+        assertTrue(yApproval < yRunning && yRunning < yDone)
+        val boardList = composeRule.onNode(hasScrollToIndexAction())
+        boardList.performScrollToIndex(7)
+        composeRule.onNodeWithText("空闲").assertIsDisplayed().performClick()
+        boardList.performScrollToIndex(8)
+        composeRule.onNodeWithText("闲置会话").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("工程视图").performClick()
+        composeRule.onNodeWithContentDescription("看板视图").assertIsDisplayed()
+        composeRule.onNodeWithText("待处理").assertDoesNotExist()
     }
 
     @Test

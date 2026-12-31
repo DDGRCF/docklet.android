@@ -1603,6 +1603,12 @@
     <string name="docklet_qq_name">QQ</string>
     <string name="docklet_empty"></string>
     <string name="docklet_quota">额度</string>
+    <string name="docklet_board_view">看板视图</string>
+    <string name="docklet_project_view">工程视图</string>
+    <string name="docklet_board_attention">待处理</string>
+    <string name="docklet_board_running">运行中</string>
+    <string name="docklet_board_done">刚完成</string>
+    <string name="docklet_board_idle">空闲</string>
     <string name="docklet_you_author">你</string>
     <string name="docklet_local_matches">%1$s 条对话  ·  %2$s 条命中本机正文</string>
     <string name="docklet_upload_error">附件上传失败 (%1$s): %2$s</string>

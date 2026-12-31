@@ -28,6 +28,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.CallSplit
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,11 +48,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -95,7 +99,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.sp
@@ -363,6 +371,12 @@ internal fun BridgeContent(
     val toolbarRefreshing = pullRefreshing && refreshFromToolbar && !searching
     var query by rememberSaveable { mutableStateOf("") }
     val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("conversation_view", 0)
+    var boardView by remember(bridgeId) { mutableStateOf(!isDemo && prefs.getBoolean("board_view", false)) }
+    var boardIdleExpanded by rememberSaveable(bridgeId) { mutableStateOf(false) }
+    fun setBoardView(next: Boolean) {
+        boardView = next
+        if (!isDemo) prefs.edit().putBoolean("board_view", next).apply()
+    }
     var storedPins by remember(bridgeId) { mutableStateOf(prefs.getStringSet("pinned", emptySet()).orEmpty().toSet()) }
     var archived by remember { mutableStateOf(prefs.getStringSet("archived", emptySet()).orEmpty().toSet()) }
     var showArchived by rememberSaveable { mutableStateOf(false) }
@@ -538,10 +552,40 @@ internal fun BridgeContent(
     }
     val bySid = remember(sessions) { sessions.associateBy { it.sid } }
     fun display(s: SessionEntity) = s.displayName()
+    val hasAttentionSessions = remember(namedSessions, sessionActivities) {
+        namedSessions.any { s ->
+            if (!s.live) return@any false
+            val st = (sessionActivities[s.sid] ?: s.toFallbackActivity()).state
+            st == SessionActivityState.APPROVAL || st == SessionActivityState.INPUT || st == SessionActivityState.ERROR
+        }
+    }
+    val boardLanes = remember(matches.first, sessionActivities) {
+        val attention = mutableListOf<SessionEntity>()
+        val running = mutableListOf<SessionEntity>()
+        val done = mutableListOf<SessionEntity>()
+        val idle = mutableListOf<SessionEntity>()
+        for (s in matches.first) {
+            val act = sessionActivities[s.sid] ?: s.toFallbackActivity()
+            when {
+                s.live && (act.state == SessionActivityState.APPROVAL || act.state == SessionActivityState.INPUT || act.state == SessionActivityState.ERROR) -> attention += s
+                s.live && act.state == SessionActivityState.WORKING -> running += s
+                s.live && act.state == SessionActivityState.IDLE && act.unseenCompletion -> done += s
+                else -> idle += s
+            }
+        }
+        attention.sortBy { s ->
+            when ((sessionActivities[s.sid] ?: s.toFallbackActivity()).state) {
+                SessionActivityState.APPROVAL -> 0
+                SessionActivityState.INPUT -> 1
+                else -> 2
+            }
+        }
+        BoardSessionLanes(attention, running, done, idle)
+    }
     val newName = remember(drag.source, projects) {
         drag.source?.session?.let { projectTitle(display(it), projects, tr(R.string.docklet_new_project)) }.orEmpty()
     }
-    val gesture = if (tabIdx != 0) Modifier else projectGestures(drag, sessionsListState,
+    val gesture = if (tabIdx != 0 || boardView) Modifier else projectGestures(drag, sessionsListState,
         resolve = resolve@{ source, key ->
             val member = source.session?.memberKey() ?: return@resolve null
             if (bySid[source.sid]?.memberKey() != member) return@resolve null
@@ -818,16 +862,57 @@ internal fun BridgeContent(
                                     searching = true
                                 },
                             )
-                            RefreshIconButton(
-                                refreshing = toolbarRefreshing,
-                                enabled = !pullRefreshing,
-                                contentDescription = tr(R.string.docklet_refresh),
-                                onClick = {
-                                    DockletHaptics.tick(view)
-                                    refreshFromToolbar = true
-                                    onRefresh()
-                                },
-                            )
+                            if (tabIdx == 0) {
+                                IconButton(
+                                    onClick = {
+                                        DockletHaptics.tick(view)
+                                        if (projectDialog is ProjectDialog.Create) projectDialog = null
+                                        revealedKey = null
+                                        setBoardView(!boardView)
+                                    },
+                                    modifier = Modifier.semantics {
+                                        selected = boardView
+                                    },
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(
+                                                if (boardView) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                                                else Color.Transparent,
+                                            ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = ActionIcons.Kanban,
+                                            contentDescription = tr(if (boardView) R.string.docklet_project_view else R.string.docklet_board_view),
+                                            tint = if (boardView) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(DockletIconTokens.TopBarAction),
+                                        )
+                                        if (!boardView && hasAttentionSessions) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(top = 5.dp, end = 5.dp)
+                                                    .size(6.dp)
+                                                    .background(DockletThemeExtras.colors.warning, CircleShape),
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                RefreshIconButton(
+                                    refreshing = toolbarRefreshing,
+                                    enabled = !pullRefreshing,
+                                    contentDescription = tr(R.string.docklet_refresh),
+                                    onClick = {
+                                        DockletHaptics.tick(view)
+                                        refreshFromToolbar = true
+                                        onRefresh()
+                                    },
+                                )
+                            }
                         },
                     )
                 }
@@ -1023,7 +1108,12 @@ internal fun BridgeContent(
                                 }
                             }
                             sessions.isNotEmpty() || projects.isNotEmpty() -> {
-                                fun LazyListScope.conversations(rows: List<SessionEntity>, folder: ConversationProject? = null, motion: FolderMotion? = null) {
+                                fun LazyListScope.conversations(
+                                    rows: List<SessionEntity>,
+                                    folder: ConversationProject? = null,
+                                    motion: FolderMotion? = null,
+                                    showProjectName: Boolean = false,
+                                ) {
                                     itemsIndexed(
                                         rows,
                                         key = { _, it -> it.sid },
@@ -1062,7 +1152,7 @@ internal fun BridgeContent(
                                                     onClickSession(s)
                                                 },
                                                 onLongClick = {
-                                                    if (drag.tracking) drag.lift(DraggedRow(s), sessionsListState, blocks, expanded) else sheetSession = s
+                                                    if (!boardView && drag.tracking) drag.lift(DraggedRow(s), sessionsListState, blocks, expanded) else sheetSession = s
                                                 },
                                                 onAction = {
                                                     revealedKey = null
@@ -1078,6 +1168,7 @@ internal fun BridgeContent(
                                                     online = online,
                                                     activity = sessionActivities[s.sid] ?: s.toFallbackActivity(),
                                                     displayTitle = display(s),
+                                                    projectLabel = if (showProjectName) owners[s.memberKey()]?.name else null,
                                                     relatedCount = family?.count ?: 0,
                                                     running = family?.let(::runningChildren) ?: 0,
                                                     onOpenRelated = {
@@ -1092,7 +1183,65 @@ internal fun BridgeContent(
                                         if (folder == null && idx == rows.lastIndex) HairlineDivider()
                                     }
                                 }
-                                for ((block, header, open) in sections) {
+                                if (boardView && term.isBlank()) {
+                                    val hasActiveLanes = boardLanes.attention.isNotEmpty() ||
+                                        boardLanes.running.isNotEmpty() ||
+                                        boardLanes.done.isNotEmpty()
+                                    if (boardLanes.attention.isNotEmpty()) {
+                                        item(key = "board:attention") {
+                                            BoardSectionHeader(
+                                                dotColor = DockletThemeExtras.colors.warning,
+                                                title = tr(R.string.docklet_board_attention),
+                                                count = boardLanes.attention.size,
+                                            )
+                                        }
+                                        conversations(boardLanes.attention, showProjectName = true)
+                                    }
+                                    if (boardLanes.running.isNotEmpty()) {
+                                        item(key = "board:running") {
+                                            BoardSectionHeader(
+                                                dotColor = DockletThemeExtras.colors.runningDot,
+                                                title = tr(R.string.docklet_board_running),
+                                                count = boardLanes.running.size,
+                                            )
+                                        }
+                                        conversations(boardLanes.running, showProjectName = true)
+                                    }
+                                    if (boardLanes.done.isNotEmpty()) {
+                                        item(key = "board:done") {
+                                            BoardSectionHeader(
+                                                dotColor = MaterialTheme.colorScheme.primary,
+                                                title = tr(R.string.docklet_board_done),
+                                                count = boardLanes.done.size,
+                                            )
+                                        }
+                                        conversations(boardLanes.done, showProjectName = true)
+                                    }
+                                    if (boardLanes.idle.isNotEmpty()) {
+                                        val idleExpanded = !hasActiveLanes || boardIdleExpanded
+                                        item(key = "board:idle") {
+                                            if (hasActiveLanes) {
+                                                BoardIdleCollapseHeader(
+                                                    expanded = idleExpanded,
+                                                    count = boardLanes.idle.size,
+                                                    onClick = {
+                                                        DockletHaptics.tick(view)
+                                                        boardIdleExpanded = !boardIdleExpanded
+                                                    },
+                                                )
+                                            } else {
+                                                BoardSectionHeader(
+                                                    dotColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                                    title = tr(R.string.docklet_board_idle),
+                                                    count = boardLanes.idle.size,
+                                                )
+                                            }
+                                        }
+                                        if (idleExpanded) {
+                                            conversations(boardLanes.idle, showProjectName = true)
+                                        }
+                                    }
+                                } else for ((block, header, open) in sections) {
                                     val (folder, rows) = block
                                     if (folder == null) {
                                         if (header) item {
@@ -1723,6 +1872,7 @@ private fun SessionItemRow(
     session: SessionEntity,
     activity: SessionLiveActivity,
     displayTitle: String = session.displayName(),
+    projectLabel: String? = null,
     relatedCount: Int = 0,
     running: Int = 0,
     onOpenRelated: () -> Unit = {},
@@ -1739,6 +1889,12 @@ private fun SessionItemRow(
         hasError -> MaterialTheme.colorScheme.error
         else -> null
     }
+    val baseDetail = historyPreview(session.lastReplyPreview).takeIf { it.isNotBlank() && it != displayTitle } ?: session.cwd
+    val detailText = when {
+        projectLabel.isNullOrBlank() -> baseDetail
+        baseDetail.isBlank() || baseDetail == projectLabel -> projectLabel
+        else -> "$projectLabel · $baseDetail"
+    }
     Box(
         modifier = Modifier
             .fillMaxWidth(),
@@ -1753,7 +1909,7 @@ private fun SessionItemRow(
             online = online,
             tool = session.tool,
             title = displayTitle,
-            detail = historyPreview(session.lastReplyPreview).takeIf { it.isNotBlank() && it != displayTitle } ?: session.cwd,
+            detail = detailText,
             activity = activity.takeIf { session.live },
             relatedCount = relatedCount,
             running = running,
@@ -1762,6 +1918,99 @@ private fun SessionItemRow(
             onOpenRelated = onOpenRelated,
         )
     }
+}
+
+private data class BoardSessionLanes(
+    val attention: List<SessionEntity>,
+    val running: List<SessionEntity>,
+    val done: List<SessionEntity>,
+    val idle: List<SessionEntity>,
+)
+
+@Composable
+private fun BoardSectionHeader(
+    dotColor: Color,
+    title: String,
+    count: Int,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { heading() }
+            .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .background(dotColor, CircleShape),
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Text(
+            text = count.toString(),
+            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+        )
+    }
+}
+
+@Composable
+private fun BoardIdleCollapseHeader(
+    expanded: Boolean,
+    count: Int,
+    onClick: () -> Unit,
+) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 44.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { heading() }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Icon(
+                imageVector = if (expanded) Icons.Rounded.ExpandMore else Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = muted,
+                modifier = Modifier.size(16.dp),
+            )
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .background(muted.copy(alpha = 0.65f), CircleShape),
+            )
+            Text(
+                text = tr(R.string.docklet_board_idle),
+                style = MaterialTheme.typography.labelLarge,
+                fontSize = 13.sp,
+                color = muted,
+            )
+        }
+        Text(
+            text = count.toString(),
+            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+            color = muted.copy(alpha = 0.72f),
+        )
+    }
+    if (!expanded) HairlineDivider()
 }
 
 /** 关联数量与主会话的活动状态独立，只有子任务明确工作时才标记绿色。 */

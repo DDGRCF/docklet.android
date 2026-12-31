@@ -4,6 +4,7 @@ import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.i18n.quantity
 import dev.ddgrcf.docklet.i18n.tr
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -195,10 +196,11 @@ internal fun SessionActivityBadge(
     details: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
-    val warning = DockletThemeExtras.colors.warning
+    val extras = DockletThemeExtras.colors
+    val warning = extras.warning
     val completed = activity?.state == SessionActivityState.IDLE && activity.unseenCompletion
     val (label, icon, tone) = when (activity?.state) {
-        SessionActivityState.WORKING -> Triple(tr(R.string.docklet_working_2), null, colors.secondary)
+        SessionActivityState.WORKING -> Triple(tr(R.string.docklet_working_2), null, extras.runningDot)
         SessionActivityState.IDLE -> if (completed) Triple(tr(R.string.docklet_completed), null, colors.primary)
             else Triple(tr(R.string.docklet_idle), null, colors.onSurfaceVariant)
         SessionActivityState.INPUT -> Triple(tr(R.string.docklet_waiting_for_your_answer), Icons.Rounded.HelpOutline, warning)
@@ -222,7 +224,7 @@ internal fun SessionActivityBadge(
                 completed -> Box(Modifier.size(8.dp).background(tone, CircleShape))
                 activity?.state == SessionActivityState.IDLE ->
                     Box(Modifier.size(6.dp).background(tone.copy(alpha = .65f), CircleShape))
-                else -> CircularProgressIndicator(Modifier.size(size - 4.dp), color = tone, strokeWidth = 2.dp)
+                else -> BreathingStatusDot(color = tone, size = size, coreSize = if (compact) 6.dp else 8.dp)
             }
         }
         if (details) {
@@ -378,6 +380,57 @@ fun ErrorBanner(
                 }
             }
         }
+    }
+}
+
+/** 柔和呼吸灯圆点：外层扩散光晕 + 内层核心微弱呼吸，纯 GPU 合成零布局重绘。 */
+@Composable
+internal fun BreathingStatusDot(
+    color: Color,
+    size: Dp = 20.dp,
+    coreSize: Dp = 8.dp,
+    modifier: Modifier = Modifier,
+) {
+    val transition = rememberInfiniteTransition(label = "breathing_status_dot")
+    val ringProgress by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "breathing_ring",
+    )
+    val coreScale by transition.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.86f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "breathing_core",
+    )
+    Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .size(coreSize)
+                .graphicsLayer {
+                    val scale = 1f + 1.25f * ringProgress
+                    scaleX = scale
+                    scaleY = scale
+                    alpha = (1f - ringProgress).coerceIn(0f, 1f) * 0.42f
+                }
+                .background(color, CircleShape),
+        )
+        Box(
+            modifier = Modifier
+                .size(coreSize)
+                .graphicsLayer {
+                    scaleX = coreScale
+                    scaleY = coreScale
+                }
+                .background(color, CircleShape),
+        )
     }
 }
 

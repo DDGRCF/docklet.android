@@ -1636,6 +1636,12 @@
     <string name="docklet_qq_name">QQ</string>
     <string name="docklet_empty"></string>
     <string name="docklet_quota">Quota</string>
+    <string name="docklet_board_view">Board view</string>
+    <string name="docklet_project_view">Project view</string>
+    <string name="docklet_board_attention">Needs attention</string>
+    <string name="docklet_board_running">Running</string>
+    <string name="docklet_board_done">Recently finished</string>
+    <string name="docklet_board_idle">Idle</string>
     <string name="docklet_you_author">You</string>
     <string name="docklet_local_matches">Conversations: %1$s · Local matches: %2$s</string>
     <string name="docklet_upload_error">Could not upload %1$s: %2$s</string>
