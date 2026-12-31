@@ -296,7 +296,7 @@ fun HomeContent(
                                     SectionHeader(
                                         title = tr(R.string.docklet_paired_workstations),
                                         trailing = quantity(R.plurals.docklet_devices, pairedBridges.size),
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                                     )
                                     HairlineDivider()
                                 }
@@ -361,7 +361,7 @@ fun HomeContent(
                                     SectionHeader(
                                         title = tr(R.string.docklet_computers_awaiting_pairing),
                                         trailing = quantity(R.plurals.docklet_devices, unpairedBridges.size),
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                                     )
                                     HairlineDivider()
                                 }
