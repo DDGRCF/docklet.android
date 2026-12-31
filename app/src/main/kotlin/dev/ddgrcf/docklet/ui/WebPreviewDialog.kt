@@ -183,22 +183,29 @@ private fun PreviewHeader(
         IconButton(onClick = dismiss) {
             Icon(Icons.Rounded.Close, tr(R.string.docklet_close_preview), tint = colors.onSurfaceVariant)
         }
-        Column(
-            Modifier.weight(1f).clickable(enabled = connected, onClickLabel = tr(R.string.web_preview_details),
-                onClick = details).heightIn(min = 48.dp),
-            verticalArrangement = Arrangement.Center,
+        CompactRippleTarget(
+            onClick = details,
+            enabled = connected,
+            role = null,
+            onClickLabel = tr(R.string.web_preview_details),
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            contentAlignment = Alignment.CenterStart,
+            rippleShape = RoundedCornerShape(8.dp),
+            ripplePadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
         ) {
-            Text(target.displayAddress, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                if (connected) Box(Modifier.size(7.dp).background(DockletThemeExtras.colors.runningDot, CircleShape))
-                val status = when {
-                    connected -> station
-                    stopped -> tr(R.string.web_preview_offline, station)
-                    else -> tr(R.string.web_preview_connecting, station)
+            Column(verticalArrangement = Arrangement.Center) {
+                Text(target.displayAddress, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    if (connected) Box(Modifier.size(7.dp).background(DockletThemeExtras.colors.runningDot, CircleShape))
+                    val status = when {
+                        connected -> station
+                        stopped -> tr(R.string.web_preview_offline, station)
+                        else -> tr(R.string.web_preview_connecting, station)
+                    }
+                    Text(status, Modifier.weight(1f, fill = false), color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (connected) Icon(Icons.Rounded.ExpandMore, null, Modifier.size(15.dp), colors.onSurfaceVariant)
                 }
-                Text(status, Modifier.weight(1f, fill = false), color = colors.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (connected) Icon(Icons.Rounded.ExpandMore, null, Modifier.size(15.dp), colors.onSurfaceVariant)
             }
         }
         IconButton(onClick = {

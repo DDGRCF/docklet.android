@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -98,7 +99,7 @@ internal fun MessageActionRow(
     val scope = rememberCoroutineScope()
     var confirmation by remember { mutableStateOf<Job?>(null) }
 
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         MessageActionItem(
             icon = ActionIcons.Copy,
             label = tr(R.string.docklet_copy),
@@ -147,14 +148,14 @@ internal fun MessageActionItem(
     confirmation: String? = null,
     onClick: () -> Unit,
 ) {
-    Box(
+    CompactRippleTarget(
+        onClick = onClick,
         modifier = Modifier
-            .defaultMinSize(minWidth = 60.dp, minHeight = 48.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { this.contentDescription = contentDescription }
-            .padding(horizontal = 4.dp),
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.CenterStart,
+        rippleShape = RoundedCornerShape(8.dp),
+        ripplePadding = PaddingValues(horizontal = 7.dp, vertical = 5.dp),
     ) {
         if (confirmation == null) {
             MessageActionLabel(icon, label, highlighted)

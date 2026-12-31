@@ -34,6 +34,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -317,24 +318,22 @@ internal fun SessionAdaptiveHeader(
                     }
                 }
 
-                Row(
+                CompactRippleTarget(
+                    onClick = {
+                        DockletHaptics.tick(view)
+                        onToggleExpanded()
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .defaultMinSize(minHeight = 48.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(
-                            onClickLabel = if (expanded) tr(R.string.docklet_collapse_session_information) else tr(R.string.docklet_expand_session_information),
-                            onClick = {
-                                DockletHaptics.tick(view)
-                                onToggleExpanded()
-                            },
-                        )
                         .semantics(mergeDescendants = true) {
                             stateDescription = if (expanded) tr(R.string.docklet_session_information_expanded) else tr(R.string.docklet_session_information_collapsed)
-                        }
-                        .padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        },
+                    role = null,
+                    onClickLabel = if (expanded) tr(R.string.docklet_collapse_session_information) else tr(R.string.docklet_expand_session_information),
+                    contentAlignment = Alignment.CenterStart,
+                    rippleShape = RoundedCornerShape(8.dp),
+                    ripplePadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                 ) {
                     Text(
                         text = sessionTitle.ifBlank { ToolVisuals.label(tool) },
@@ -600,101 +599,116 @@ internal fun SessionTitleDetailsOverlay(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .then(if (onOpenUsage != null && sessionConfig != null)
-                                Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
-                                    .clickable(onClickLabel = tr(R.string.docklet_view_usage_and_quota), onClick = onOpenUsage)
-                            else Modifier)
-                            .padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        ConnectionStatusPill(
-                            state = connectionState,
-                            compact = connectionState == ConnectionState.CONNECTED,
-                        )
-                        val ctxUsage = sessionConfig?.contextUsage
-                        if (ctxUsage != null) {
-                            val ctxColor = usageSeverityColor(ctxUsage.percent)
-                            Text(
-                                text = when {
-                                    ctxUsage.percent in 0..100 -> "Ctx ${ctxUsage.percent}%"
-                                    ctxUsage.usedTokens > 0 -> "Ctx ${ctxUsage.usedTokens} tokens"
-                                    ctxUsage.maxTokens > 0 -> "Ctx — / ${formatCompactTokens(ctxUsage.maxTokens)}"
-                                    else -> "Ctx —"
-                                },
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Medium,
-                                ),
-                                color = if (ctxUsage.percent >= 60) ctxColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false,
+                    val metaContent: @Composable () -> Unit = {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ConnectionStatusPill(
+                                state = connectionState,
+                                compact = connectionState == ConnectionState.CONNECTED,
                             )
-                        }
-                        val quota = sessionConfig?.quota
-                        val windows = quota?.windowsForModel(sessionConfig.model).orEmpty()
-                        val primaryQuota = windows.maxByOrNull { it.usedPercent }
-                        val periods = windows.filter { it.windowMinutes == 300L || it.windowMinutes == 10080L }
-                        val showPeriods = periods.size == 2 && periods[0].windowMinutes != periods[1].windowMinutes &&
-                            primaryQuota in periods
-                        val plan = quota?.planLabel.orEmpty()
-                        if (primaryQuota == null && quota?.hasDetails == true) {
-                            Text(
-                                text = plan.ifBlank { quota.summary },
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                        }
-                        if (showPeriods) {
-                            val sorted = periods.sortedBy { it.windowMinutes }
-                            val tints = sorted.map {
-                                if (it.usedPercent >= 60) usageSeverityColor(it.usedPercent) else MaterialTheme.colorScheme.onSurfaceVariant
+                            val ctxUsage = sessionConfig?.contextUsage
+                            if (ctxUsage != null) {
+                                val ctxColor = usageSeverityColor(ctxUsage.percent)
+                                Text(
+                                    text = when {
+                                        ctxUsage.percent in 0..100 -> "Ctx ${ctxUsage.percent}%"
+                                        ctxUsage.usedTokens > 0 -> "Ctx ${ctxUsage.usedTokens} tokens"
+                                        ctxUsage.maxTokens > 0 -> "Ctx — / ${formatCompactTokens(ctxUsage.maxTokens)}"
+                                        else -> "Ctx —"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                    color = if (ctxUsage.percent >= 60) ctxColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
                             }
-                            Text(
-                                text = buildAnnotatedString {
-                                    sorted.forEachIndexed { i, window ->
-                                        if (i > 0) append(" · ")
-                                        val duration = if (window.windowMinutes == 300L) "5h" else "7d"
-                                        withStyle(SpanStyle(color = tints[i])) { append(tr(R.string.docklet_remaining_2, duration, window.remainingPercent)) }
-                                    }
-                                },
-                                modifier = Modifier.weight(1f, fill = false),
-                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            )
-                        } else if (primaryQuota != null) {
-                            val qColor = usageSeverityColor(primaryQuota.usedPercent)
-                            Text(
-                                text = listOf(tr(R.string.docklet_remaining_3, primaryQuota.remainingPercent), primaryQuota.label, plan).filter { it.isNotBlank() }.joinToString(" · "),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Medium,
-                                ),
-                                color = if (primaryQuota.usedPercent >= 60) qColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
+                            val quota = sessionConfig?.quota
+                            val windows = quota?.windowsForModel(sessionConfig.model).orEmpty()
+                            val primaryQuota = windows.maxByOrNull { it.usedPercent }
+                            val periods = windows.filter { it.windowMinutes == 300L || it.windowMinutes == 10080L }
+                            val showPeriods = periods.size == 2 && periods[0].windowMinutes != periods[1].windowMinutes &&
+                                primaryQuota in periods
+                            val plan = quota?.planLabel.orEmpty()
+                            if (primaryQuota == null && quota?.hasDetails == true) {
+                                Text(
+                                    text = plan.ifBlank { quota.summary },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                            }
+                            if (showPeriods) {
+                                val sorted = periods.sortedBy { it.windowMinutes }
+                                val tints = sorted.map {
+                                    if (it.usedPercent >= 60) usageSeverityColor(it.usedPercent) else MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                                Text(
+                                    text = buildAnnotatedString {
+                                        sorted.forEachIndexed { i, window ->
+                                            if (i > 0) append(" · ")
+                                            val duration = if (window.windowMinutes == 300L) "5h" else "7d"
+                                            withStyle(SpanStyle(color = tints[i])) { append(tr(R.string.docklet_remaining_2, duration, window.remainingPercent)) }
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f, fill = false),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                            } else if (primaryQuota != null) {
+                                val qColor = usageSeverityColor(primaryQuota.usedPercent)
+                                Text(
+                                    text = listOf(tr(R.string.docklet_remaining_3, primaryQuota.remainingPercent), primaryQuota.label, plan).filter { it.isNotBlank() }.joinToString(" · "),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                    color = if (primaryQuota.usedPercent >= 60) qColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                            }
+                            val shortSid = remember(sessionId) { compactSessionIdBadge(sessionId) }
+                            if (!showPeriods && shortSid.isNotEmpty()) {
+                                Text(
+                                    text = shortSid,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                            if (isDemo) {
+                                DemoTag()
+                            }
                         }
-                        val shortSid = remember(sessionId) { compactSessionIdBadge(sessionId) }
-                        if (!showPeriods && shortSid.isNotEmpty()) {
-                            Text(
-                                text = shortSid,
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
+                    }
+                    if (onOpenUsage != null && sessionConfig != null) {
+                        CompactRippleTarget(
+                            onClick = onOpenUsage,
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            role = null,
+                            onClickLabel = tr(R.string.docklet_view_usage_and_quota),
+                            contentAlignment = Alignment.CenterStart,
+                            rippleShape = RoundedCornerShape(10.dp),
+                            ripplePadding = PaddingValues(horizontal = 6.dp, vertical = 5.dp),
+                        ) {
+                            metaContent()
                         }
-                        if (isDemo) {
-                            DemoTag()
+                    } else {
+                        Box(
+                            modifier = Modifier.weight(1f).padding(vertical = 4.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            metaContent()
                         }
                     }
                     if (onOpenPreview != null) {

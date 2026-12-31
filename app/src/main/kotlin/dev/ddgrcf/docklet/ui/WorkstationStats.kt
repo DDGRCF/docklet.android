@@ -74,16 +74,17 @@ internal fun WorkstationTitle(id: String, name: String, online: Boolean, request
     var open by rememberSaveable(id) { mutableStateOf(false) }
     val view = LocalView.current
     val title = tr(R.string.station_resources)
-    Row(
-        Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(role = Role.Button, onClickLabel = title) {
-                DockletHaptics.tick(view)
-                open = true
-            }
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    CompactRippleTarget(
+        onClick = {
+            DockletHaptics.tick(view)
+            open = true
+        },
+        modifier = Modifier.heightIn(min = 48.dp),
+        role = Role.Button,
+        onClickLabel = title,
+        contentAlignment = Alignment.CenterStart,
+        rippleShape = RoundedCornerShape(8.dp),
+        ripplePadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
     ) {
         Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

@@ -1705,8 +1705,11 @@ private fun SessionListRow(
         }
         Spacer(Modifier.width(8.dp))
         if (relatedCount > 0) {
-            Box(Modifier.clickable(onClick = onOpenRelated).defaultMinSize(minWidth = 44.dp, minHeight = 44.dp),
-                contentAlignment = Alignment.Center) {
+            CompactRippleTarget(
+                onClick = onOpenRelated,
+                modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp),
+                ripplePadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+            ) {
                 RelatedCount(relatedCount, running)
             }
         }
@@ -1825,23 +1828,40 @@ private fun HistoryRowContent(
         if (activity != null || restoreStatus != null) Spacer(Modifier.width(8.dp))
         val metaStyle = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
         val detailHeight = with(LocalDensity.current) { metaStyle.lineHeight.toDp() }
-        Column(
-            modifier = Modifier.then(if (count > 0) Modifier.clickable(onClick = onOpenRelated) else Modifier)
-                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-            verticalArrangement = Arrangement.spacedBy(SessionLineGap, Alignment.CenterVertically),
-            horizontalAlignment = Alignment.End,
-        ) {
-            Text(
-                text = historyTime(entry.updatedMs, today),
-                style = metaStyle.copy(lineHeight = MaterialTheme.typography.titleSmall.lineHeight),
-                color = muted,
-                maxLines = 1,
-            )
-            if (count > 0) {
-                RelatedCount(count, running, minOf(16.dp, detailHeight))
-            } else {
-                // 没有关联会话时仍让时间与标题对齐。
-                Spacer(Modifier.height(detailHeight))
+        val trailingContent: @Composable () -> Unit = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(SessionLineGap, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.End,
+            ) {
+                Text(
+                    text = historyTime(entry.updatedMs, today),
+                    style = metaStyle.copy(lineHeight = MaterialTheme.typography.titleSmall.lineHeight),
+                    color = muted,
+                    maxLines = 1,
+                )
+                if (count > 0) {
+                    RelatedCount(count, running, minOf(16.dp, detailHeight))
+                } else {
+                    // 没有关联会话时仍让时间与标题对齐。
+                    Spacer(Modifier.height(detailHeight))
+                }
+            }
+        }
+        if (count > 0) {
+            CompactRippleTarget(
+                onClick = onOpenRelated,
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                contentAlignment = Alignment.CenterEnd,
+                ripplePadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+            ) {
+                trailingContent()
+            }
+        } else {
+            Box(
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                trailingContent()
             }
         }
     }
