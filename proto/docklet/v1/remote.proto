@@ -192,6 +192,21 @@ message AgentGroupSession {
   string state = 6; // idle, working, approval, input
   repeated string models = 7;
   string cwd = 8;
+  SessionCompaction compaction = 9; // Omitted without a recent success.
+}
+
+// Current native conversation, rolling 10 minutes, last 128 successes.
+// No private summary, prompt, event identifier or tool output.
+message SessionCompaction {
+  uint64 auto_count = 1;
+  uint64 manual_count = 2;
+  uint64 metered_count = 3; // Events with explicit summary usage, including reported zero.
+  uint64 summary_tokens = 4; // Sum of reported usage only. Not the change in context size.
+  uint64 tokens_before = 5; // Latest event only. Zero if unavailable.
+  uint64 estimated_tokens_after = 6; // Latest event only. Zero if unavailable.
+  bool frequent = 7; // At least 3 automatic compactions.
+  bool high_usage = 8; // At least 10000 reported summary tokens.
+  bool capped = 9; // Older events in this window were dropped.
 }
 
 // Visible member name in this group, without the avatar, session or private profile.
@@ -1022,6 +1037,10 @@ message SessionConfig {
   int64 turn_started_unix_ms = 14;
   // Same ownership on subscription edges, including config-only idle transitions.
   bool group_managed = 15;
+  // Live driver capability. Command forwarding alone does not confirm success.
+  bool supports_compact = 16;
+  bool compact_via_command = 17;
+  SessionCompaction compaction = 18; // Rolling snapshot at config publication.
 }
 
 message GetSessionConfigRequest {

@@ -253,6 +253,10 @@
     <string name="docklet_command">Command · %1$s</string>
     <string name="docklet_compact">Compact</string>
     <string name="docklet_compact_context">Compact context</string>
+    <string name="docklet_compact_unavailable">Manual compaction is unavailable for this session.</string>
+    <string name="docklet_compact_forwarded">Compaction command forwarded to the agent. Completion is unconfirmed.</string>
+    <string name="docklet_compact_send_alone">Finish pending requests and send /compact without quotes, references or attachments.</string>
+    <string name="docklet_compact_window">Compaction in the 10 minutes before the latest report</string>
     <string name="docklet_compact_context_summary">Compact context summary</string>
     <string name="docklet_compact_context_while_retaining_key_state">Compact context while retaining key state</string>
     <string name="docklet_compact_conversation_history_to_free_context">Compact conversation history to free context</string>

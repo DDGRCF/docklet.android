@@ -53,11 +53,20 @@ internal fun AgentGroup.renameRequest(title: String, names: Map<String, String>)
 private val plans = listOf("plan", "reminder", "rule")
 private val notes = listOf("fact", "task", "decision", "experience", "personal", "role")
 
+private const val LOG_TAB = 4
+
 @Composable
-internal fun TeamPanel(room: AgentGroup, busy: Boolean, failed: Boolean, back: () -> Unit,
+internal fun TeamPanel(room: AgentGroup, avatars: GroupFaces, compactions: List<MemberCompaction>,
+    showLog: Boolean, busy: Boolean, failed: Boolean, back: () -> Unit,
     send: (AgentGroupRequest, () -> Unit) -> Unit) {
     val board = room.board ?: GroupBoard()
-    var tab by remember { mutableIntStateOf(if (board.records.any { it.kind in plans && it.state == "pending" }) 1 else 0) }
+    var tab by remember {
+        mutableIntStateOf(when {
+            showLog -> LOG_TAB
+            board.records.any { it.kind in plans && it.state == "pending" } -> 1
+            else -> 0
+        })
+    }
     var query by remember { mutableStateOf("") }
     var edit by remember { mutableStateOf<GroupRecord?>(null) }
     var deleting by remember { mutableStateOf<GroupRecord?>(null) }
@@ -87,7 +96,8 @@ internal fun TeamPanel(room: AgentGroup, busy: Boolean, failed: Boolean, back: (
                     if (stale) Text(tr(R.string.team_conflict), color = MaterialTheme.colorScheme.error)
                     key(editing) { TeamEditor(room, editing, idle && !stale) { save(it, if (it.id == 0L) "create" else "edit") } }
                 } else {
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val tabs = rememberScrollState(if (showLog) Int.MAX_VALUE else 0)
+                    Row(Modifier.horizontalScroll(tabs), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(R.string.team_memory, R.string.team_plans, R.string.team_rename, R.string.team_policy, R.string.team_log).forEachIndexed { i, label ->
                             FilterChip(tab == i, { tab = i; query = "" }, { Text(tr(label)) })
                         }
@@ -97,12 +107,23 @@ internal fun TeamPanel(room: AgentGroup, busy: Boolean, failed: Boolean, back: (
                         3 -> PolicyPanel(board, idle) { policy ->
                             send(AgentGroupRequest(action = "policy", group_id = room.id, revision = room.revision, policy = policy), back)
                         }
-                        4 -> LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        LOG_TAB -> LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (compactions.isNotEmpty()) {
+                                item {
+                                    Text(tr(R.string.team_compaction_title), style = MaterialTheme.typography.titleSmall)
+                                    Text(tr(R.string.team_compaction_scope), style = MaterialTheme.typography.bodySmall)
+                                }
+                                items(compactions, key = { it.tool }) {
+                                    CompactionCard(room.memberName(avatars, it.tool), it.stats)
+                                }
+                            }
                             if (board.loaded.isNotEmpty()) item {
                                 Text(tr(R.string.team_loaded), style = MaterialTheme.typography.titleSmall)
                                 Text(board.loaded.joinToString("\n"))
                             }
-                            if (board.log.isEmpty()) item { Text(tr(R.string.team_empty)) }
+                            if (board.log.isEmpty() && board.loaded.isEmpty() && compactions.isEmpty()) {
+                                item { Text(tr(R.string.team_empty)) }
+                            }
                             items(board.log) { log ->
                                 Text("#${log.record_id} · ${teamLabel(log.status)} · ${teamTime(log.time_ms)}", style = MaterialTheme.typography.labelMedium)
                                 Text(log.summary)

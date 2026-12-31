@@ -8,6 +8,7 @@ import dev.ddgrcf.docklet.data.catalogOnly
 import dev.ddgrcf.docklet.data.forCache
 import dev.ddgrcf.docklet.data.withMetadataFrom
 import dev.ddgrcf.docklet.proto.v1.SessionConfig
+import dev.ddgrcf.docklet.proto.v1.SessionCompaction
 import dev.ddgrcf.docklet.proto.v1.ContextUsage
 import dev.ddgrcf.docklet.proto.v1.QuotaInfo
 import dev.ddgrcf.docklet.proto.v1.ModelOption
@@ -47,6 +48,28 @@ class UsageBackfillTest {
         context_usage = ContextUsage(used_tokens = 300, max_tokens = 1000, percent = 30),
         quota = QuotaInfo(plan = "test", updated_unix_ms = 20),
     )
+
+    @Test
+    fun compactCapabilitiesAndStatisticsNeverComeFromCacheOrPreviousReports() {
+        val stats = SessionCompaction(auto_count = 3, frequent = true)
+        val live = snapshot.copy(supports_compact = true, compact_via_command = true, compaction = stats)
+        val cached = live.forCache()
+        assertFalse(cached.supports_compact || cached.compact_via_command)
+        assertNull(cached.compaction)
+        for (tool in listOf("codex", "pi", "claude", "omp", "antigravity", "devin", "grok", "opencode")) {
+            val confirmed = live.forDisplay(tool, live)
+            assertTrue(tool, confirmed.supportsCompact && confirmed.compactViaCommand)
+            assertEquals(stats, confirmed.compaction)
+            val partial = SessionConfig(session_id = live.session_id)
+            for (stale in listOf(live.forDisplay(tool, null), partial.withMetadataFrom(live, tool).forDisplay(tool, partial, confirmed))) {
+                assertFalse(tool, stale.supportsCompact || stale.compactViaCommand)
+                assertNull(stale.compaction)
+            }
+            val readOnly = partial.copy(compaction = stats)
+            assertFalse(readOnly.forDisplay(tool, readOnly).supportsCompact)
+            assertEquals(stats, readOnly.forDisplay(tool, readOnly).compaction)
+        }
+    }
 
     @Test
     fun quotaOnlyUpdateKeepsConfirmedIdleUsageButCannotReviveOldUsage() {

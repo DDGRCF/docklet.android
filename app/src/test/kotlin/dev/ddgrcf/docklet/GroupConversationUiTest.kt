@@ -78,7 +78,7 @@ class GroupConversationUiTest {
                         val response = AgentGroupResponse(available=room.members, sessions=sessions)
                         when (command.action) {
                             "list" -> response.copy(groups=listOf(room))
-                            "get" -> response.copy(group=room)
+                            "get" -> if (command.revision == room.revision) response else response.copy(group=room)
                             "send", "stop", "roles", "rename", "board" -> { sent += command; response.copy(group=room) }
                             else -> error("unexpected action")
                         }
@@ -105,6 +105,50 @@ class GroupConversationUiTest {
         val target = layout.single().getBoundingBox(mark.start+1).center
         node.performTouchInput { click(target) }
         ui.waitForIdle()
+    }
+
+    @Test fun compactionAlertTracksSessionOnlyRefreshesWithoutInterruptingChat() {
+        show()
+        ui.onNode(hasSetTextAction()).performTextInput("等会再发")
+        ui.onNodeWithText("压缩提醒 ›").assertDoesNotExist()
+        val summary = SessionCompaction(auto_count = 3, manual_count = 1, metered_count = 2, summary_tokens = 12345,
+            tokens_before = 98765, estimated_tokens_after = 3210, frequent = true, high_usage = true)
+        sessions = listOf(codex, pi.copy(compaction = summary))
+        ui.mainClock.advanceTimeBy(4000)
+        ui.onNodeWithText("团队记忆与计划").assertDoesNotExist()
+        ui.onNodeWithText("等会再发").assertExists()
+        ui.onNodeWithText("压缩提醒 ›").assertIsDisplayed().performClick()
+        ui.onNodeWithText("记录").assertIsSelected().assertIsDisplayed()
+        ui.onNodeWithText("自动压缩频繁").assertIsDisplayed()
+        ui.onNodeWithText("摘要用量较高").assertIsDisplayed()
+        ui.onNodeWithText("自动 3 次 · 手动 1 次").assertIsDisplayed()
+        ui.onNodeWithText("摘要用量已上报 12345 token（2/4 次有报告）").assertIsDisplayed()
+        ui.onNodeWithText("压缩前 98765 → 压缩后估算 3210", substring = true).assertIsDisplayed()
+        sessions = listOf(codex, pi)
+        ui.mainClock.advanceTimeBy(4000)
+        ui.onNodeWithText("上下文压缩 · 最近 10 分钟").assertDoesNotExist()
+        ui.onNodeWithText("暂无记录").assertIsDisplayed()
+        ui.onNodeWithText("压缩提醒 ›").assertDoesNotExist()
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test fun compactionActivityDistinguishesUnreportedUsageFromReportedZero() {
+        sessions = listOf(
+            codex.copy(compaction = SessionCompaction(manual_count = 128, capped = true, estimated_tokens_after = 42)),
+            pi.copy(compaction = SessionCompaction(manual_count = 1, metered_count = 1, tokens_before = 500)),
+        )
+        show()
+        ui.onNodeWithText("压缩提醒 ›").assertDoesNotExist()
+        ui.onNodeWithContentDescription("团队记忆与计划").performClick()
+        ui.onNodeWithText("记录").performScrollTo().performClick()
+        ui.onNodeWithText("上下文压缩 · 最近 10 分钟").assertIsDisplayed()
+        ui.onNodeWithText("仅统计最近 128 次").assertIsDisplayed()
+        ui.onNodeWithText("摘要用量未上报").assertIsDisplayed()
+        ui.onNodeWithText("压缩前 未知 → 压缩后估算 42", substring = true).assertIsDisplayed()
+        ui.onNodeWithText("摘要用量已上报 0 token").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("压缩前 500 → 压缩后估算 未知", substring = true).performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("暂无记录").assertDoesNotExist()
+        assertTrue(sent.isEmpty())
     }
 
     @Test fun renameDuringWorkPreservesDraftAndSession() {

@@ -249,6 +249,10 @@
     <string name="docklet_command">命令 · %1$s</string>
     <string name="docklet_compact">压缩</string>
     <string name="docklet_compact_context">压缩上下文</string>
+    <string name="docklet_compact_unavailable">当前会话暂不支持手动压缩</string>
+    <string name="docklet_compact_forwarded">压缩命令已转交给 Agent，尚未确认完成</string>
+    <string name="docklet_compact_send_alone">请先处理待办请求，再单独发送 /compact，不要附带引用或附件</string>
+    <string name="docklet_compact_window">最近一次上报前 10 分钟的压缩</string>
     <string name="docklet_compact_context_summary">压缩上下文摘要</string>
     <string name="docklet_compact_context_while_retaining_key_state">压缩上下文并保留关键状态</string>
     <string name="docklet_compact_conversation_history_to_free_context">压缩对话历史释放上下文</string>

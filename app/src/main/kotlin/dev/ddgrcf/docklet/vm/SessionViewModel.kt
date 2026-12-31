@@ -405,7 +405,6 @@ class SessionViewModel @Inject constructor(
         messages = messageRows,
         decode = repo::decodeParts,
         awaitResume = ::awaitResumeReady,
-        isRpcSession = repo::isRpcSession,
         request = repo::compactSession,
         toast = _toast,
     )
@@ -467,7 +466,8 @@ class SessionViewModel @Inject constructor(
         _streamingDraft.value = StreamingMessageState()
         _interactiveDialog.value = null
         requests.reset()
-        _sessionConfig.update { it?.copy(isRunning = false, turnStartedUnixMs = 0L) }
+        _sessionConfig.update { it?.copy(isRunning = false, turnStartedUnixMs = 0L,
+            supportsCompact = false, compactViaCommand = false, compaction = null) }
         updateTurnClockAndContext()
         coordinator.clearContentDemand(bridgeId, target)
         repo.markSessionClosed(bridgeId, target)
@@ -575,6 +575,9 @@ class SessionViewModel @Inject constructor(
                         cachedModelOptions = incoming.cachedModelOptions,
                         availableThinkingLevels = incoming.availableThinkingLevels,
                         supportsSteer = incoming.supportsSteer,
+                        supportsCompact = incoming.supportsCompact,
+                        compactViaCommand = incoming.compactViaCommand,
+                        compaction = incoming.compaction,
                         contextUsage = incoming.contextUsage,
                         contextUsageConfirmed = incoming.contextUsageConfirmed && !incoming.isRunning,
                         quota = incoming.quota,
@@ -1184,7 +1187,8 @@ class SessionViewModel @Inject constructor(
                     }
                     hadConnectedOnce = true
                 } else {
-                    _sessionConfig.update { it?.copy(contextUsageConfirmed = false) }
+                    _sessionConfig.update { it?.copy(contextUsageConfirmed = false,
+                        supportsCompact = false, compactViaCommand = false, compaction = null) }
                     if (_viewMode.value == SessionViewMode.TERMINAL) {
                         terminal.disconnected()
                     }
@@ -1544,6 +1548,7 @@ class SessionViewModel @Inject constructor(
     private fun sendInput(text: String, submit: Boolean, queue: Boolean) {
         if (bridgeId.isBlank() || sid.isBlank()) return
         if (previewingHistory) return
+        if (submit) compactInstructions(text)?.let { compactSession(it); return }
         val normalized = if (submit) {
             val trimmed = text.trim()
             if (trimmed.startsWith("/") && !trimmed.any { it.isWhitespace() }) trimmed else text
@@ -1600,6 +1605,10 @@ class SessionViewModel @Inject constructor(
 
     private fun sendWithAttachments(text: String, queue: Boolean) {
         if (previewingHistory) return
+        if (pendingAttachments.value.isNotEmpty() && compactInstructions(text) != null) {
+            _toast.value = tr(R.string.docklet_compact_send_alone)
+            return
+        }
         if (pendingAttachments.value.isEmpty()) sendInput(text, submit = true, queue = queue)
         else sender.sendFiles(text, queue)
     }
@@ -1693,7 +1702,7 @@ class SessionViewModel @Inject constructor(
     fun retryBtwTurn(turnId: String) = btw.retryBtwTurn(turnId)
 
     fun compactSession(instructions: String = "") {
-        if (!previewingHistory) compaction.compact(instructions, rpcSession)
+        if (!previewingHistory) compaction.compact(instructions)
     }
 
     private fun extractPlainText(partsJson: String): String =

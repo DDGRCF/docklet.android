@@ -35,6 +35,7 @@ import dev.ddgrcf.docklet.data.forCache
 import dev.ddgrcf.docklet.data.withMetadataFrom
 import dev.ddgrcf.docklet.proto.v1.ContextUsage
 import dev.ddgrcf.docklet.proto.v1.SessionConfig
+import dev.ddgrcf.docklet.proto.v1.SessionCompaction
 import dev.ddgrcf.docklet.ui.MediaPartCard
 import dev.ddgrcf.docklet.ui.RenderCaches
 import dev.ddgrcf.docklet.ui.SessionContent
@@ -72,6 +73,7 @@ class ChatEntryTest {
     private val restoration by lazy { StateRestorationTester(ui) }
     private var config by mutableStateOf<SessionConfigUi?>(null)
     private var compactRequests = 0
+    private val sentInputs = mutableListOf<String>()
 
     private fun show(preview: Boolean = false, owner: LifecycleOwner? = null, assistant: Boolean = false) {
         restoration.setContent {
@@ -92,11 +94,55 @@ class ChatEntryTest {
                             else StreamingMessageState(),
                         decodeParts = { listOf(UiPart.Text(it)) }, screenLines = emptyList(),
                         screenRevision = 1L, toast = null, onClearToast = {}, onBack = {},
-                        onSendInput = { _, _ -> }, onSendKey = {}, onFocusChanged = {},
+                        onSendInput = { text, _ -> sentInputs += text }, onSendKey = {}, onFocusChanged = {},
                     )
                 }
             }
         }
+    }
+
+    @Test fun manualCompactNeedsLiveSupportAndNeverFallsThroughToChat() {
+        val live = SessionConfig(session_id = "entry", context_usage = ContextUsage(percent = 96))
+        config = live.forDisplay("codex", live)
+        show()
+        ui.mainClock.advanceTimeBy(600)
+        ui.onNodeWithTag("high_context_nudge_banner").assertDoesNotExist()
+        val field = ui.onNode(hasSetTextAction())
+        field.performClick().performTextInput("/comp")
+        ui.onNodeWithText("/compact").assertDoesNotExist()
+        field.performTextReplacement("/compact 保留约定")
+        ui.onNodeWithContentDescription("发送").performClick()
+        field.assertTextContains("/compact 保留约定")
+        assertEquals(0, compactRequests)
+        val enabled = live.copy(supports_compact = true, compact_via_command = true)
+        ui.runOnIdle { config = enabled.forDisplay("codex", enabled) }
+        field.performTextReplacement("/comp")
+        ui.onNodeWithText("/compact").assertIsDisplayed()
+        field.performTextReplacement("/compact 保留约定")
+        ui.onNodeWithContentDescription("发送").performClick()
+        assertEquals(1, compactRequests)
+        assertEquals(emptyList<String>(), sentInputs)
+    }
+
+    @Test fun usageShowsReportedCompactionsIndependentlyOfManualSupport() {
+        val stats = SessionCompaction(auto_count = 3, metered_count = 1, summary_tokens = 11000,
+            frequent = true, high_usage = true)
+        config = SessionConfigUi(sessionId = "entry", compaction = stats)
+        show()
+        ui.onNodeWithText("自动压缩频繁").assertDoesNotExist()
+        ui.onNode(hasSetTextAction()).performClick().assertIsFocused()
+        ui.onNodeWithTag("composer_config_pill").assertIsDisplayed().performClick()
+        ui.onNodeWithTag("session_settings_sheet").performScrollToNode(hasText("最近一次上报前 10 分钟的压缩"))
+        ui.onNodeWithText("最近一次上报前 10 分钟的压缩").assertIsDisplayed()
+        ui.onNodeWithText("自动压缩频繁").assertIsDisplayed()
+        ui.onNodeWithText("摘要用量较高").assertIsDisplayed()
+        ui.onNodeWithText("摘要用量已上报 11000 token（1/3 次有报告）").assertIsDisplayed()
+        ui.onNodeWithTag("settings_compact_button").assertDoesNotExist()
+        ui.runOnIdle { config = config?.copy(supportsCompact = true, compactViaCommand = true, compaction = null) }
+        ui.onNodeWithText("自动压缩频繁").assertDoesNotExist()
+        ui.onNodeWithTag("settings_compact_button").assertIsDisplayed().performClick()
+        assertEquals(1, compactRequests)
+        assertEquals(emptyList<String>(), sentInputs)
     }
 
     @Test fun cachedUsageAndPartialSnapshotsNeverNudgeOrMoveTheLastMessage() {
@@ -106,18 +152,19 @@ class ChatEntryTest {
         fun top() = ui.onNodeWithText("段落 48").assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
         val before = top()
         val nudge = ui.onNodeWithTag("high_context_nudge_banner", useUnmergedTree = true)
-        val partial = SessionConfig(session_id = "entry")
+        val partial = SessionConfig(session_id = "entry", supports_compact = true)
         val capacityOnly = partial.copy(context_usage = ContextUsage(max_tokens = 1000, percent = -1))
-        val active = cached.copy(is_running = true)
-        val low = cached.copy(context_usage = ContextUsage(percent = 24))
-        for (raw in listOf(null, partial, capacityOnly, active, low)) {
+        val supported = cached.copy(supports_compact = true)
+        val active = supported.copy(is_running = true)
+        val low = supported.copy(context_usage = ContextUsage(percent = 24))
+        for (raw in listOf(null, partial, capacityOnly, active, low, cached)) {
             ui.runOnIdle { config = (raw?.withMetadataFrom(cached, "codex") ?: cached).forDisplay("codex", raw) }
             ui.waitForIdle()
             ui.mainClock.advanceTimeBy(600)
             nudge.assertDoesNotExist()
             assertEquals(before, top(), 1f)
         }
-        ui.runOnIdle { config = cached.forDisplay("codex", cached) }
+        ui.runOnIdle { config = supported.forDisplay("codex", supported) }
         ui.waitForIdle()
         ui.mainClock.advanceTimeBy(600)
         nudge.assertIsDisplayed()
@@ -131,7 +178,7 @@ class ChatEntryTest {
 
     @Config(qualifiers = "zh-rCN-w320dp-h640dp")
     @Test fun compactHintDoesNotTakeOverTheComposerAndCanBeDismissedOnSmallScreens() {
-        val live = SessionConfig(session_id = "entry", context_usage = ContextUsage(percent = 85))
+        val live = SessionConfig(session_id = "entry", supports_compact = true, context_usage = ContextUsage(percent = 85))
         config = live.forDisplay("codex", live)
         show()
         ui.waitForIdle()
@@ -152,7 +199,7 @@ class ChatEntryTest {
     }
 
     @Test fun transientUsageNeverFlashesAndReadingHidesTheHint() {
-        val high = SessionConfig(session_id = "entry", context_usage = ContextUsage(percent = 91))
+        val high = SessionConfig(session_id = "entry", supports_compact = true, context_usage = ContextUsage(percent = 91))
         val low = high.copy(context_usage = ContextUsage(percent = 30))
         val hint = ui.onNodeWithTag("high_context_nudge_banner")
         show()

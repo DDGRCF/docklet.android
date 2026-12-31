@@ -12,6 +12,7 @@ internal fun SessionConfig.catalogOnly(sid: String) = SessionConfig(
 internal fun SessionConfig.forCache() = copy(
     is_running = false, turn_started_unix_ms = 0L, supports_steer = false,
     supports_mid_turn_config = false, supports_interrupt = false,
+    supports_compact = false, compact_via_command = false, compaction = null,
 )
 
 // 调用方先核对工作站、工具、对话和读取代次。只合并展示数据，运行态始终用本次快照。

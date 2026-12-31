@@ -66,6 +66,7 @@ import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.i18n.tr
 import dev.ddgrcf.docklet.ui.theme.DockletThemeExtras
 import dev.ddgrcf.docklet.vm.AgentDefaultUi
+import dev.ddgrcf.docklet.vm.ContextUsageUi
 import dev.ddgrcf.docklet.vm.ModelOptionUi
 import dev.ddgrcf.docklet.vm.RuntimeModeUi
 import dev.ddgrcf.docklet.vm.SessionConfigUi
@@ -193,7 +194,11 @@ fun SessionSettingsBottomSheet(
     val view = LocalView.current
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val hasQuota = config.quota?.hasDetails == true
-    val showUsageCard = config.contextUsage != null || hasQuota
+    val compact = onCompactContext?.takeIf { config.supportsCompact }
+    val compaction = config.compaction?.takeIf { it.auto_count > 0 || it.manual_count > 0 }
+    // 部分 Agent 可以转交压缩指令，但没有提供上下文窗口大小。
+    val usage = config.contextUsage ?: if (compact != null || compaction != null) ContextUsageUi() else null
+    val showUsageCard = usage != null || hasQuota
     fun isModelSelected(m: ModelOptionUi): Boolean =
         m.id == config.model || (config.model.isBlank() && m.current)
 
@@ -335,12 +340,13 @@ fun SessionSettingsBottomSheet(
                 if (showUsageCard) {
                     item(key = "usage-and-quota") {
                         SessionUsageSection(
-                            usage = config.contextUsage,
+                            usage = usage,
+                            compaction = compaction,
                             quota = config.quota,
                             isRunning = config.isRunning,
                             isCompacting = isCompacting,
                             refreshingUsage = refreshingUsage,
-                            onCompactContext = onCompactContext,
+                            onCompactContext = compact,
                             onRefreshUsage = onRefreshUsage,
                         )
                     }

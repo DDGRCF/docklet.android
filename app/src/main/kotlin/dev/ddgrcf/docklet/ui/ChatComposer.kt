@@ -135,6 +135,7 @@ import dev.ddgrcf.docklet.vm.RuntimeRequestKindUi
 import dev.ddgrcf.docklet.vm.RuntimeRequestUi
 import dev.ddgrcf.docklet.vm.SessionConfigUi
 import dev.ddgrcf.docklet.vm.SlashCommandSuggestion
+import dev.ddgrcf.docklet.vm.compactInstructions
 import dev.ddgrcf.docklet.vm.rpcSettingsCommands
 import dev.ddgrcf.docklet.vm.rpcPrompt
 import dev.ddgrcf.docklet.vm.WorkspaceFileSuggestion
@@ -196,10 +197,7 @@ internal fun SessionComposer(
     onToggleLivePtyStream: (Boolean) -> Unit = {},
     onOpenSettingsSheet: (String) -> Unit = {},
     onOpenBtw: (QuotedMessage?, String?) -> Unit = { _, _ -> },
-    onCompactSession: (String) -> Unit = { instructions ->
-        val cmd = if (instructions.isBlank()) "/compact" else "/compact ${instructions.trim()}"
-        onSendInput(cmd, true)
-    },
+    onCompactSession: ((String) -> Unit)? = null,
     onRespondApproval: (requestId: String, decision: String, feedback: String) -> Unit = { _, _, _ -> },
     onRespondUserInput: (requestId: String, answers: List<RuntimeAnswerInput>, cancelled: Boolean) -> Unit = { _, _, _ -> },
     onFocusChanged: (Boolean) -> Unit,
@@ -411,6 +409,23 @@ internal fun SessionComposer(
         val currentText = fieldState.text
         if (currentText.isBlank() && pendingAttachments.isEmpty() && (quotedMessage == null || text.isNotEmpty())) return
         val trimmedRaw = currentText.trim()
+        compactInstructions(trimmedRaw)?.let { focus ->
+            // 不能把不支持的 /compact 或带附件的命令当作普通消息、审批反馈或问题答案。
+            when {
+                onCompactSession == null -> notifyUser(tr(R.string.docklet_compact_unavailable))
+                pendingRuntimeRequests.isNotEmpty() || quotedMessage != null ||
+                    pendingAttachments.isNotEmpty() || pendingAgentReferences.isNotEmpty() ->
+                    notifyUser(tr(R.string.docklet_compact_send_alone))
+                isCompacting -> notifyUser(tr(R.string.docklet_compacting_context_please_wait))
+                isRunning -> notifyUser(tr(R.string.docklet_session_is_running_a_task_wait))
+                else -> {
+                    livePtySlashMode = false
+                    clearComposer()
+                    onCompactSession(focus)
+                }
+            }
+            return
+        }
         val lowerRaw = trimmedRaw.lowercase()
         if (lowerRaw == "/btw" || lowerRaw.startsWith("/btw ")) {
             val q = trimmedRaw.drop(4).trim()
@@ -434,11 +449,6 @@ internal fun SessionComposer(
             pendingAttachments.isEmpty() &&
             quotedMessage == null &&
             trimmedCmd.startsWith("/") && opensSettings(trimmedCmd.drop(1))
-        val isCompactSlashCmd = pendingApproval == null &&
-            pendingUserInput == null &&
-            pendingAttachments.isEmpty() &&
-            quotedMessage == null &&
-            (trimmedCmd == "/compact" || trimmedCmd.startsWith("/compact "))
         when {
             isRpcSession && trimmedCmd == "/diff" && pendingApproval == null && pendingUserInput == null &&
                 pendingAttachments.isEmpty() && quotedMessage == null -> {
@@ -450,12 +460,6 @@ internal fun SessionComposer(
                 livePtySlashMode = false
                 clearComposer()
                 onOpenSettingsSheet(trimmedCmd.drop(1))
-            }
-            isCompactSlashCmd -> {
-                val focus = trimmedRaw.drop(8).trim()
-                livePtySlashMode = false
-                clearComposer()
-                onCompactSession(focus)
             }
             payload.isNotEmpty() && pendingApproval != null -> {
                 if (!pendingApproval.acceptsDeclineFeedback(tool)) {

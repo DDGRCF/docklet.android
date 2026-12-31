@@ -276,10 +276,7 @@ fun SessionContent(
     onRetryBtwTurn: (String) -> Unit = {},
     onClearBtwQuote: () -> Unit = {},
     onClearBtwHistory: () -> Unit = {},
-    onCompactSession: (String) -> Unit = { instructions ->
-        val cmd = if (instructions.isBlank()) "/compact" else "/compact ${instructions.trim()}"
-        onSendInput(cmd, true)
-    },
+    onCompactSession: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val screenConfig = LocalConfiguration.current
@@ -399,6 +396,7 @@ fun SessionContent(
         ctrl.prevConnState = connectionState
     }
     val connected = live && connectionState == ConnectionState.CONNECTED
+    val canCompact = connected && sessionConfig?.supportsCompact == true && sessionConfig.sessionId == sessionId
     val tasks = remember(turns, childTasks, isRunning, connected) {
         taskOverview(turns, childTasks, isRunning && connected, connected)
     }
@@ -465,8 +463,8 @@ fun SessionContent(
     var searching by remember(sessionId, viewMode) { mutableStateOf(false) }
     var compactHintDismissed by rememberSaveable(tool, sessionId) { mutableStateOf(false) }
     val usagePercent = sessionConfig?.contextUsage?.percent ?: -1
-    val suggestCompact = connected && chat && !searching && !terminal.switchPending &&
-        sessionConfig?.contextUsageConfirmed == true && usagePercent >= 85 && !compactHintDismissed &&
+    val suggestCompact = canCompact && chat && !searching && !terminal.switchPending &&
+        sessionConfig.contextUsageConfirmed && usagePercent >= 85 && !compactHintDismissed &&
         !isRunning && !isCompacting && pendingRuntimeRequests.isEmpty()
     var jumpToPendingSignal by remember(sessionId) { mutableIntStateOf(0) }
     var jumpToLatest by remember(sessionId) { mutableIntStateOf(0) }
@@ -765,8 +763,13 @@ fun SessionContent(
                 onAddAgentReference = onAddAgentReference,
                 onRemoveAgentReference = onRemoveAgentReference,
                 isRpcSession = isRpcSession,
-                slashCommands = remember(isRpcSession, slashCommands) {
-                    if (isRpcSession) rpcSlashCommands(slashCommands) else slashCommands
+                slashCommands = remember(isRpcSession, slashCommands, canCompact) {
+                    val commands = if (isRpcSession) rpcSlashCommands(slashCommands) else slashCommands
+                    when {
+                        !canCompact -> commands.filterNot { it.name.equals("compact", true) }
+                        commands.any { it.name.equals("compact", true) } -> commands
+                        else -> commands + SlashCommandSuggestion("compact", tr(R.string.docklet_compact_context))
+                    }
                 },
                 onRequestCommands = onRequestCommands,
                 onOpenDiff = {
@@ -804,7 +807,7 @@ fun SessionContent(
                 onToggleLivePtyStream = onToggleLivePtyStream,
                 onOpenSettingsSheet = ::openSessionSettings,
                 onOpenBtw = onOpenBtw,
-                onCompactSession = onCompactSession,
+                onCompactSession = if (canCompact) onCompactSession else null,
                 onRespondApproval = onRespondApproval,
                 onRespondUserInput = onRespondUserInput,
                 onFocusChanged = onFocusChanged,
@@ -1221,7 +1224,7 @@ fun SessionContent(
             accessBlocked = !live || !isRpcSession || isRunning || pendingRuntimeRequests.isNotEmpty() ||
                 optimisticUserMessages.isNotEmpty(),
             onSelectRuntimeMode = onSelectRuntimeMode,
-            onCompactContext = if (live) {
+            onCompactContext = if (canCompact) {
                 {
                     showSettingsSheet = false
                     onCompactSession("")

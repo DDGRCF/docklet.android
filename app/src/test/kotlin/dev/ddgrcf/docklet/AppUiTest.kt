@@ -1632,6 +1632,7 @@ class AppUiTest {
                     screenRevision = 1L,
                     fileSuggestions = files,
                     slashCommands = commands,
+                    sessionConfig = SessionConfigUi(supportsCompact = true),
                     onSearchFiles = { lastFileQuery = it },
                     toast = null,
                     onClearToast = {},
@@ -1779,6 +1780,7 @@ class AppUiTest {
                     screenLines = emptyList(),
                     screenRevision = 1L,
                     slashCommands = coreBuiltinSlashCommands("claude"),
+                    sessionConfig = SessionConfigUi(supportsCompact = true),
                     toast = null,
                     onClearToast = {},
                     onBack = {},
@@ -5831,6 +5833,7 @@ class AppUiTest {
                     onSendInput = { t, _ -> sentInputs += t },
                     onSendKey = {},
                     isCompacting = compacting.value,
+                    sessionConfig = SessionConfigUi(supportsCompact = true),
                     onCompactSession = { compactCalls += it },
                     onFocusChanged = {},
                 )
@@ -5918,6 +5921,7 @@ class AppUiTest {
                 sessionId = "s1",
                 model = "gpt-5.4",
                 isRunning = false,
+                supportsCompact = true,
                 contextUsage = ContextUsageUi(usedTokens = 90_000L, maxTokens = 200_000L, percent = 45),
                 quota = QuotaInfoUi(
                     plan = "pro",

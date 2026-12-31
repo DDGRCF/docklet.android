@@ -8,13 +8,19 @@ import dev.ddgrcf.docklet.i18n.tr
 import dev.ddgrcf.docklet.proto.v1.CompactSessionResponse
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+internal fun compactInstructions(input: String): String? {
+    val text = input.trim()
+    val command = "/compact"
+    if (!text.startsWith(command, ignoreCase = true) || text.getOrNull(command.length)?.isWhitespace() == false) return null
+    return text.drop(command.length).trim()
+}
 
 /** 受理回执、运行状态和消息事件可能以不同顺序抵达。已收到事件时由事件决定进度。 */
 internal class CompactionController(
@@ -24,7 +30,6 @@ internal class CompactionController(
     private val messages: StateFlow<List<MessageEntity>?>,
     private val decode: (String) -> List<UiPart>,
     private val awaitResume: suspend () -> String?,
-    private val isRpcSession: (String, String) -> Boolean,
     private val request: suspend (String, String, String) -> CompactSessionResponse,
     private val toast: MutableStateFlow<String?>,
     private val now: () -> Long = System::currentTimeMillis,
@@ -101,10 +106,17 @@ internal class CompactionController(
         compactSawRunning = false
     }
 
-    fun compact(instructions: String, isRpc: Boolean) {
+    private fun supportedConfig(sid: String): SessionConfigUi? =
+        config.value?.takeIf { it.sessionId == sid && it.supportsCompact }
+
+    fun compact(instructions: String) {
         val owner = route()
         val bridgeId = owner.bridge
         if (bridgeId.isBlank() || owner.session.isBlank()) return
+        if (supportedConfig(owner.session) == null) {
+            toast.value = tr(R.string.docklet_compact_unavailable)
+            return
+        }
         if (_compactingInFlight.value || (isCompactingTail() && config.value?.isRunning != false)) {
             toast.value = tr(R.string.docklet_compacting_context_please_wait)
             return
@@ -119,6 +131,11 @@ internal class CompactionController(
             return
         }
         val operation = ++generation
+        fun stillCurrent(): Boolean {
+            val active = route()
+            return active.bridge == bridgeId && active.session == owner.session &&
+                active.activeConversation == owner.activeConversation
+        }
         _compactingInFlight.value = true
         compactSawRunning = false
         compactGuardUntilMs = now() + 5_000L
@@ -126,14 +143,24 @@ internal class CompactionController(
         compactRequestJob = scope.launch {
             val targetSid = awaitResume()
             if (operation != generation) return@launch
-            if (targetSid == null || route().bridge != bridgeId || route().session != targetSid) {
+            if (targetSid == null || targetSid != owner.session || !stillCurrent()) {
                 clearCompaction()
                 return@launch
             }
-            val effectiveRpc = isRpc || isRpcSession(bridgeId, targetSid)
+            val current = supportedConfig(targetSid)
+            if (current == null || current.isRunning) {
+                clearCompaction()
+                toast.value = if (current == null) tr(R.string.docklet_compact_unavailable)
+                    else tr(R.string.docklet_session_is_running_a_task_wait)
+                return@launch
+            }
             val result = runCatchingNonCancel { request(bridgeId, targetSid, trimmed) }
-            // 进度事件可能先于受理回执到达，此时保留事件指示的实际状态。
-            if (operation != generation || targetSid != route().session || bridgeId != route().bridge || compactGuardUntilMs == 0L) return@launch
+            // 专用请求以进度事件为准。命令可能先回到空闲，仍要显示转交结果。
+            if (operation != generation || (!current.compactViaCommand && compactGuardUntilMs == 0L)) return@launch
+            if (!stillCurrent()) {
+                clearCompaction()
+                return@launch
+            }
             val resp = result.getOrElse { err ->
                 clearCompaction()
                 toast.value = err.message ?: tr(R.string.docklet_context_compaction_failed)
@@ -142,10 +169,10 @@ internal class CompactionController(
             if (!resp.started) {
                 clearCompaction()
                 toast.value = resp.status.ifBlank { tr(R.string.docklet_could_not_start_context_compaction_try) }
-            } else if (!effectiveRpc) {
-                if (resp.status.isNotBlank()) toast.value = resp.status
-                delay(3_000L)
-                if (operation == generation && compactGuardUntilMs != 0L) clearCompaction()
+            } else if (current.compactViaCommand || resp.status == "compact_forwarded") {
+                // 转交回执不能证明压缩成功，部分 Agent 也不会发出结束事件。
+                clearCompaction()
+                toast.value = tr(R.string.docklet_compact_forwarded)
             }
         }
     }

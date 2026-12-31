@@ -15,6 +15,7 @@ import dev.ddgrcf.docklet.proto.v1.RuntimeMode
 import dev.ddgrcf.docklet.proto.v1.RuntimeRequest
 import dev.ddgrcf.docklet.proto.v1.RuntimeRequestKind
 import dev.ddgrcf.docklet.proto.v1.SessionConfig
+import dev.ddgrcf.docklet.proto.v1.SessionCompaction
 import dev.ddgrcf.docklet.proto.v1.WorkspaceContext
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
@@ -190,6 +191,9 @@ data class SessionConfigUi(
     val turnStartedUnixMs: Long = 0L,
     val cachedModelOptions: Boolean = false,
     val contextUsageConfirmed: Boolean = false,
+    val supportsCompact: Boolean = false,
+    val compactViaCommand: Boolean = false,
+    val compaction: SessionCompaction? = null,
 )
 
 // 缓存目录用于先展示。ACP 切换必须使用这次连接实际提供的选项。
@@ -216,6 +220,9 @@ internal fun SessionConfig.forDisplay(
         contextUsageConfirmed = confirmed,
         supportedRuntimeModes = if (live == null) emptyList() else ui.supportedRuntimeModes,
         supportsSteer = live?.supports_steer == true,
+        supportsCompact = live?.supports_compact == true,
+        compactViaCommand = live?.supports_compact == true && live.compact_via_command,
+        compaction = live?.compaction,
     )
 }
 
@@ -401,6 +408,9 @@ internal fun SessionConfig.toUi(): SessionConfigUi = SessionConfigUi(
     supportsMidTurnConfig = supports_mid_turn_config,
     supportsSteer = supports_steer,
     supportsInterrupt = supports_interrupt,
+    supportsCompact = supports_compact,
+    compactViaCommand = supports_compact && compact_via_command,
+    compaction = compaction,
     isRunning = is_running,
     contextUsage = context_usage?.toUi(),
     quota = quota?.toUi(),

@@ -34,6 +34,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
@@ -62,6 +63,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.i18n.tr
+import dev.ddgrcf.docklet.groups.CompactionSummary
+import dev.ddgrcf.docklet.proto.v1.SessionCompaction
 import dev.ddgrcf.docklet.ui.theme.DockletThemeExtras
 import dev.ddgrcf.docklet.vm.ContextUsageUi
 import dev.ddgrcf.docklet.vm.QuotaInfoUi
@@ -119,6 +122,7 @@ internal fun SessionUsageSection(
     refreshingUsage: Boolean = false,
     onCompactContext: (() -> Unit)?,
     onRefreshUsage: (() -> Unit)?,
+    compaction: SessionCompaction? = null,
 ) {
     val extras = DockletThemeExtras.colors
     val view = LocalView.current
@@ -282,6 +286,13 @@ internal fun SessionUsageSection(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                }
+            }
+
+            if (compaction != null) {
+                Column {
+                    Text(tr(R.string.docklet_compact_window), style = MaterialTheme.typography.labelMedium)
+                    ProvideTextStyle(MaterialTheme.typography.bodySmall) { CompactionSummary(compaction) }
                 }
             }
 

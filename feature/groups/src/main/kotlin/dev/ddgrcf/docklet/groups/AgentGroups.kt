@@ -57,6 +57,8 @@ internal fun groupLabel(value: String) = when (value) {
 
 internal fun agentName(name: String) = name.replaceFirstChar { it.uppercase() }
 
+private enum class TeamEntry { CALENDAR, COMPACTION }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AgentGroups(
@@ -77,13 +79,18 @@ fun AgentGroups(
     var snapshot by remember(bridge, id) { mutableStateOf<AgentGroupResponse?>(null) }
     var initialTool by remember(bridge, id) { mutableStateOf<String?>(null) }
     var directInvite by remember(bridge, id) { mutableStateOf(false) }
-    var team by remember(bridge, id) { mutableStateOf(false) }
+    var team by remember(bridge, id) { mutableStateOf<TeamEntry?>(null) }
     var editingRoles by remember(bridge, id) { mutableStateOf(false) }
     var editing by remember(bridge, id) { mutableStateOf(false) }
     var busy by remember(bridge, id) { mutableStateOf(false) }
     var offline by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     val room = snapshot?.group
+    // 即使群版本未变，工作会话也可能刚压缩过，或已滑出统计窗口。
+    val sessions = snapshot?.sessions.orEmpty()
+    val compactions = remember(room, sessions, offline) {
+        if (room == null || offline) emptyList() else room.memberCompactions(sessions)
+    }
     val draft = rememberSaveable(bridge, id, saver = GroupDraft.saver(bridge, id)) { GroupDraft() }
     val reading = rememberSaveable(bridge, id, saver = GroupReading.saver(bridge, id)) { GroupReading() }
     val media = if (room != null) attachments?.invoke(room.id) else null
@@ -198,6 +205,10 @@ fun AgentGroups(
             }
         }
         val focus = LocalFocusManager.current
+        fun openTeam(entry: TeamEntry) {
+            focus.clearFocus()
+            team = entry
+        }
         fun openEditor(tool: String? = null, invite: Boolean = false, roles: Boolean = false) {
             editingRoles = roles
             initialTool = tool
@@ -217,17 +228,21 @@ fun AgentGroups(
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                     title = {
                         val canManage = !editing && !busy && room != null && room.run_id.isEmpty()
+                        val alert = compactions.any { it.alert }
+                        val manage = Modifier.clickable(enabled = canManage, onClickLabel = tr(R.string.group_edit)) {
+                            GroupHaptics.tick(view)
+                            openEditor()
+                        }
+                        // 提醒可点时将两个入口分开，避免副标题的触摸范围覆盖群名。
                         Column(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable(enabled = canManage, onClickLabel = tr(R.string.group_edit)) {
-                                    GroupHaptics.tick(view)
-                                    openEditor()
-                                }
+                                .then(if (alert) Modifier else manage)
                                 .padding(horizontal = 4.dp, vertical = 2.dp),
                         ) {
                             Text(
                                 room?.name ?: tr(R.string.group_title),
+                                modifier = if (alert) manage else Modifier,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
@@ -235,11 +250,14 @@ fun AgentGroups(
                             )
                             if (room != null) {
                                 Text(
-                                    tr(R.string.group_member_group_count, room.members.size),
+                                    if (alert) tr(R.string.team_compaction_alert) else tr(R.string.group_member_group_count, room.members.size),
+                                    modifier = if (alert) Modifier.clickable(enabled = !busy, onClickLabel = tr(R.string.team_log)) {
+                                        openTeam(TeamEntry.COMPACTION)
+                                    } else Modifier,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (alert) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         }
@@ -287,7 +305,7 @@ fun AgentGroups(
                                     }
                                 }
                             } else {
-                                IconButton({ focus.clearFocus(); team = true }, enabled = !busy) {
+                                IconButton({ openTeam(TeamEntry.CALENDAR) }, enabled = !busy) {
                                     BadgedBox(badge = {
                                         if (room.board?.records?.any { it.state == "pending" } == true) Badge()
                                     }) { Icon(Icons.AutoMirrored.Rounded.EventNote, tr(R.string.team_board), tint = iconTint) }
@@ -418,8 +436,8 @@ fun AgentGroups(
             }
         }
 
-        if (team && room != null) TeamPanel(room, busy, failed || offline, {
-            if (!busy) { team = false; failed = false }
+        if (team != null && room != null) TeamPanel(room, avatars, compactions, team == TeamEntry.COMPACTION, busy, failed || offline, {
+            if (!busy) { team = null; failed = false }
         }, ::mutate)
         if (editing && editingRoles && room != null) {
             GroupRoles(room, initialTool, avatars, busy, failed, dismiss = ::back) { mutate(it) }
