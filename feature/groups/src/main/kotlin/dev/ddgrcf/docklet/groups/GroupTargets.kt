@@ -20,12 +20,15 @@ internal sealed interface GroupExtraMention {
 
 private val mention = Regex("""[@＠]([a-zA-Z0-9_-]*)""")
 private val domain = Regex("""[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+""")
-private val filePathAfterAt = Regex("""[^\s]*[/][^\s]*|[^\s]+\.[A-Za-z0-9]{1,12}(?=[\s,;:)）\]】。，！？]|$)""")
+private val filePathAfterAt = Regex("""[^\s@＠]*/|[^\s@＠]+\.[A-Za-z0-9]{1,12}(?=[\s@＠,;:)）\]】。，！？、]|$)""")
+private val fileSuffix = Regex("""/|\.[A-Za-z0-9]""")
 
 internal data class MentionRange(val start: Int, val end: Int, val tool: String)
 
 /** 起点和终点均使用输入框的 UTF-16 位置。发送和显示使用同一个解析器。 */
-internal fun mentionRanges(text: String, aliases: Map<String, String>): List<MentionRange> = buildList {
+internal fun mentionRanges(
+    text: String, aliases: Map<String, String>, members: Collection<String>,
+): List<MentionRange> = buildList {
     var next = 0
     mention.findAll(text).forEach {
         val at = it.range.first
@@ -34,23 +37,25 @@ internal fun mentionRanges(text: String, aliases: Map<String, String>): List<Men
             text[at - 1].let { c -> c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c in "_%+-" }) {
             return@forEach
         }
-        // 文件路径引用（如 @src/App.kt 或 @README.md）不当作群成员点名，避免定向发送误报。
-        if (filePathAfterAt.matchesAt(text, at + 1)) {
-            return@forEach
-        }
         val alias = aliases.keys.filter { name ->
             name.isNotBlank() && text.startsWith(name, at + 1, ignoreCase = true) &&
                 text.getOrNull(at + 1 + name.length)?.let { c -> c in 'a'..'z' || c in 'A'..'Z' || c.isDigit() || c in "_-" } != true
         }.maxByOrNull { name -> name.length }
-        next = if (alias == null) it.range.last + 1 else at + 1 + alias.length
-        add(MentionRange(at, next, aliases[alias] ?: it.groupValues[1].lowercase()))
+        val end = if (alias == null) it.range.last + 1 else at + 1 + alias.length
+        val tool = aliases[alias] ?: it.groupValues[1].lowercase()
+        // @Pi/README.md 和 @Pi.kt 是文件。成员名后已有正文时，后面的路径不能吞掉点名。
+        if ((tool !in members || fileSuffix.matchesAt(text, end)) && filePathAfterAt.matchesAt(text, at + 1)) {
+            return@forEach
+        }
+        next = end
+        add(MentionRange(at, end, tool))
     }
 }
 
 // 已选成员必须仍在群里。只有明确允许全群参与时，才将未知称呼留给模型理解。
 internal fun groupTargets(text: String, selected: Set<String>, members: List<String>,
     aliases: Map<String, String> = emptyMap(), allowUnknown: Boolean = false): List<String>? {
-    val targets = selected + mentionRanges(text, aliases).map { it.tool }.filter { !allowUnknown || it in members }
+    val targets = selected + mentionRanges(text, aliases, members).map { it.tool }.filter { !allowUnknown || it in members }
     return if (members.containsAll(targets)) members.filter { it in targets } else null
 }
 

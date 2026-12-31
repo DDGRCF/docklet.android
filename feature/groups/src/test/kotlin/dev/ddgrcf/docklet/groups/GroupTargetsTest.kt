@@ -52,6 +52,30 @@ class GroupTargetsTest {
         assertEquals(listOf("pi"), groupTargets("交给 @pi.", emptySet(), members))
     }
 
+    @Test fun aPathAfterAnAddressCannotTurnADirectMessageIntoABroadcast() {
+        val aliases = mapOf("小派" to "pi", "小派哥" to "codex")
+        for (text in listOf(
+            "@Pi请看@src/App.kt", "@Pi请看src/App.kt", "请＠小派检查README.md",
+            "请@小派看@README.md", "@Pi，src/ui/App.kt", "@Pi.请看src/App.kt", "@Pi看看https://example.org/a",
+        )) {
+            assertEquals(text, listOf("pi"), groupTargets(text, emptySet(), members, aliases))
+            assertEquals(text, listOf("pi"), groupTargets(text, emptySet(), members, aliases, allowUnknown = true))
+        }
+        assertEquals(listOf("codex", "pi"), groupTargets("@Pi＠小派哥请看@src/App.kt", emptySet(), members, aliases))
+        val text = "👋＠小派请看@src/App.kt"
+        assertEquals(listOf(MentionRange(2, 5, "pi")), mentionRanges(text, aliases, members))
+        assertNull(groupTargets("@未知请看@src/App.kt", emptySet(), members, aliases))
+    }
+
+    @Test fun fileNamesEmailsAndSelectedMembersRemainIndependent() {
+        val aliases = mapOf("小派" to "pi")
+        val text = "发给 dev@pi.org，附上 @pi/README.md、@codex.kt 和 @小派/界面.kt"
+        assertEquals(emptyList<String>(), groupTargets(text, emptySet(), members, aliases))
+        assertEquals(listOf("claude"), groupTargets(text, setOf("claude"), members, aliases))
+        assertEquals(listOf("claude", "pi"), groupTargets("@Pi请查@src/App.kt", setOf("claude"), members))
+        assertNull(groupTargets("@Pi请查src/App.kt", setOf("removed"), members))
+    }
+
     @Test fun changingAgentReferencesStartsANewSubmission() {
         val draft = GroupDraft()
         draft.references.value = listOf("first")

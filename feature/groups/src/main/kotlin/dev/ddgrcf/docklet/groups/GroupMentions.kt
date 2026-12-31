@@ -21,7 +21,7 @@ internal class DraftMentions(private val aliases: Map<String, String>, private v
     override fun filter(text: AnnotatedString): TransformedText {
         val visible = buildAnnotatedString {
             append(text)
-            for (mark in mentionRanges(text.text, aliases)) {
+            for (mark in mentionRanges(text.text, aliases, members)) {
                 if (mark.tool in members) addStyle(style, mark.start, mark.end)
             }
         }
@@ -43,7 +43,7 @@ internal class GroupMentions(
     fun body(text: String) = format(text, emptyList())
 
     fun format(text: String, tagged: List<String>): AnnotatedString {
-        val marks = mentionRanges(text, aliases).filter {
+        val marks = mentionRanges(text, aliases, names.keys).filter {
             it.tool in names && (tagged.isEmpty() || it.tool in tagged)
         }
         return buildAnnotatedString {

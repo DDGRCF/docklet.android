@@ -514,6 +514,19 @@ class GroupConversationUiTest {
         assertTrue(sent.single().brief)
     }
 
+    @Test fun aFileReferenceNextToAMentionCannotBroadenAClosedDiscussion() {
+        val text = "@Pi请看@src/App.kt"
+        show()
+        ui.onNode(hasSetTextAction()).performClick().performTextInput(text)
+        ui.onNodeWithText("允许接话").performClick()
+        ui.onNodeWithContentDescription("发送到群聊").performClick()
+        val request = sent.single()
+        assertEquals(text, request.text)
+        assertEquals(listOf("pi"), request.mentions)
+        assertFalse(request.allow_listeners)
+        assertTrue(request.brief)
+    }
+
     @Test fun aSettledQuestionWithoutAnyPublicReplyIsDistinguishableFromWaiting() {
         posts = listOf(posts.first())
         show()
