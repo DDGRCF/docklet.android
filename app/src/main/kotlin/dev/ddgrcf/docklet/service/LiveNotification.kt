@@ -6,8 +6,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.os.Build
-import android.os.SystemClock
-import android.widget.RemoteViews
 import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.DockletApp
 import dev.ddgrcf.docklet.data.SessionActivityState
@@ -120,19 +118,7 @@ internal data class LiveCard(
             builder.extras.putBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING, true)
             builder.setShortCriticalText(chip)
         } else if (since > 0L) {
-            // OriginOS puts the template chronometer directly against the title.
-            // Keep the system frame and let SystemUI tick the clock in its own column.
-            val base = SystemClock.elapsedRealtime() - (System.currentTimeMillis() - since).coerceAtLeast(0L)
-            fun content(body: String, lines: Int) = RemoteViews(context.packageName, R.layout.notification_running).apply {
-                setTextViewText(R.id.running_title, title)
-                setTextViewText(R.id.running_status, body)
-                setInt(R.id.running_status, "setMaxLines", lines)
-                setChronometer(R.id.running_elapsed, base, null, true)
-            }
-            builder.setWhen(since)
-                .setStyle(Notification.DecoratedCustomViewStyle())
-                .setCustomContentView(content(text, 1))
-                .setCustomBigContentView(content(detail, 4))
+            builder.setWhen(since).setShowWhen(true)
         }
         val notification = builder.build()
         // Early Android 16 accepted only colorized cards. Newer builds reject them.

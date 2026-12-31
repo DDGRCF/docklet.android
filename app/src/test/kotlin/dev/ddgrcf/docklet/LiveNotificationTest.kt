@@ -3,12 +3,6 @@ package dev.ddgrcf.docklet.service
 import android.app.Notification
 import android.app.PendingIntent
 import android.content.Intent
-import android.os.SystemClock
-import android.view.View
-import android.widget.Chronometer
-import android.widget.FrameLayout
-import android.widget.TextView
-import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.data.SessionActivityState
 import org.junit.Assert.*
 import org.junit.Test
@@ -40,39 +34,34 @@ class LiveNotificationTest {
         assertFalse(n.extras.getBoolean("android.requestPromotedOngoing"))
     }
 
-    @Test fun deniedPromotionKeepsOrdinaryCardAndTimer() {
+    @Test fun deniedPromotionUsesStandardTemplateAndSystemTimestamp() {
         val n = single.build(allowed = false)
         assertEquals(Notification.COLOR_DEFAULT, n.color)
         assertFalse(n.extras.getBoolean(Notification.EXTRA_COLORIZED))
         assertFalse(n.extras.getBoolean("android.requestPromotedOngoing"))
         assertFalse(n.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
-        assertFalse(n.extras.getBoolean(Notification.EXTRA_SHOW_WHEN))
-        assertNotNull(n.contentView)
-        assertNotNull(n.bigContentView)
+        assertTrue(n.extras.getBoolean(Notification.EXTRA_SHOW_WHEN))
+        assertEquals(123L, n.`when`)
+        assertNull(n.contentView)
+        assertNull(n.bigContentView)
         assertNull(n.shortCriticalText)
+        assertEquals("优化投屏", n.extras.getString(Notification.EXTRA_TITLE))
+        assertEquals("运行测试", n.extras.getString(Notification.EXTRA_TEXT))
         assertTrue(single.build(allowed = true).hasPromotableCharacteristics())
     }
 
-    @Test fun ordinaryTimerHasASeparateColumnEvenWithLongNames() {
-        val context = RuntimeEnvironment.getApplication()
+    @Test fun standardRunningNotificationAvoidsCustomHeaderEvenWithLongNames() {
         val start = System.currentTimeMillis() - 9000
         val current = row.copy(title = "Codex · " + "docklet".repeat(5), tool = "codex", sinceMs = start)
         val n = single.copy(sessions = listOf(current)).build(allowed = false)
         assertNotNull(n.getLargeIcon())
-        for (views in listOf(n.contentView, n.bigContentView)) {
-            val root = views.apply(context, FrameLayout(context))
-            val width = (220 * context.resources.displayMetrics.density).toInt()
-            root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
-            root.layout(0, 0, width, root.measuredHeight)
-            val title = root.findViewById<TextView>(R.id.running_title)
-            val clock = root.findViewById<Chronometer>(R.id.running_elapsed)
-            assertFalse(title.text.startsWith("Codex"))
-            assertTrue(title.width > 0 && clock.width > 0)
-            assertTrue(title.right < clock.left)
-            assertEquals(width, clock.right)
-            assertTrue(kotlin.math.abs(title.top + title.bottom - clock.top - clock.bottom) <= 2)
-            assertTrue(SystemClock.elapsedRealtime() - clock.base in 9000L..11000L)
-        }
+        assertNull(n.contentView)
+        assertNull(n.bigContentView)
+        val title = n.extras.getString(Notification.EXTRA_TITLE).orEmpty()
+        assertFalse(title.startsWith("Codex"))
+        assertTrue(title.startsWith("docklet"))
+        assertTrue(n.extras.getBoolean(Notification.EXTRA_SHOW_WHEN))
+        assertEquals(start, n.`when`)
     }
 
     @Test fun projectAppearsOnceAndIsHiddenWhenPreviewIsDisabled() {
@@ -131,13 +120,13 @@ class LiveNotificationTest {
         assertEquals("运行中", n.shortCriticalText)
     }
 
-    @Test @Config(sdk = [30]) fun olderSystemsKeepNativeTimer() {
+    @Test @Config(sdk = [30]) fun olderSystemsUseStandardTemplateAndTimestamp() {
         val n = single.build()
         assertFalse(n.extras.getBoolean("android.requestPromotedOngoing"))
         assertFalse(n.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
-        assertFalse(n.extras.getBoolean(Notification.EXTRA_SHOW_WHEN))
-        assertNotNull(n.contentView)
-        assertNotNull(n.bigContentView)
+        assertTrue(n.extras.getBoolean(Notification.EXTRA_SHOW_WHEN))
+        assertNull(n.contentView)
+        assertNull(n.bigContentView)
         assertEquals(123L, n.`when`)
     }
 }
