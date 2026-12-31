@@ -142,7 +142,7 @@ class GroupComposerMotionTest {
         val messages = listOf(
             MessageEntity("b", "c", 1, "ROLE_USER", groupInputExample("answer"), createdMs = 1L, model = null),
             MessageEntity("b", "c", 2, "ROLE_ASSISTANT", "正在核对登录页。", createdMs = 2L, model = null),
-            MessageEntity("b", "c", 3, "ROLE_USER", groupInputExample("review"), createdMs = 3L, model = null),
+            MessageEntity("b", "c", 3, "ROLE_USER", groupInputExample("followup"), createdMs = 3L, model = null),
             MessageEntity("b", "c", 4, "ROLE_ASSISTANT", "我看过了，登录按钮已经恢复。", createdMs = 4L, model = null),
         )
         ui.setContent {

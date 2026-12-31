@@ -1,6 +1,7 @@
 package dev.ddgrcf.docklet.core.protocol
 
 import dev.ddgrcf.docklet.proto.v1.Ack
+import dev.ddgrcf.docklet.proto.v1.AgentGroupPost
 import dev.ddgrcf.docklet.proto.v1.Error
 import dev.ddgrcf.docklet.proto.v1.ErrorCode
 import dev.ddgrcf.docklet.proto.v1.Frame
@@ -20,9 +21,24 @@ class ProtocolTest {
     private val bridgeHello = Hello(
         agent = "test-bridge",
         capabilities = listOf(
-            "chat_identity_v2", "input_delivery_v1", "native_access_v1", "agent_group_v3", "agent_reference_v1",
+            "chat_identity_v2", "input_delivery_v1", "native_access_v1", "agent_group_v5", "agent_reference_v1",
         ),
     )
+
+    @Test
+    fun workSnapshotMatchesTheBridgeWireFixture() {
+        val bytes = "08015a1d0a02706912067265766965772204646f6e652a05636f64657830023803"
+            .chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        val question = AgentGroupPost.ADAPTER.decode(bytes)
+        val review = question.work.single()
+        assertEquals("review", review.kind)
+        assertEquals("pi", review.member)
+        assertEquals("codex", review.peer)
+        assertEquals("done", review.state)
+        assertEquals(2L, review.source_seq)
+        assertEquals(3L, review.result_seq)
+        assertArrayEquals(bytes, AgentGroupPost.ADAPTER.encode(question))
+    }
 
     @Test
     fun frameRoundTripAndVersionGuard() {

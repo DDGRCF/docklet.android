@@ -1,0 +1,18 @@
+<resources>
+    <string name="work_progress">任务进度</string>
+    <string name="work_count">任务 %1$d/%2$d</string>
+    <string name="work_fraction">%1$d / %2$d</string>
+    <string name="work_close">关闭任务进度</string>
+    <string name="work_running">进行中</string>
+    <string name="work_waiting">等待交付</string>
+    <string name="work_pending">待处理</string>
+    <string name="work_done">已完成</string>
+    <string name="work_unfinished">未完成</string>
+    <string name="work_blocked">受阻</string>
+    <string name="work_changed">已调整</string>
+    <string name="work_review">复核 %1$s 的交付</string>
+    <string name="work_revise">按 %1$s 的意见修改</string>
+    <string name="work_handoff">接手 %1$s 的工作</string>
+    <string name="work_run">本次派工 · %1$s</string>
+    <string name="work_locate">查看群消息</string>
+</resources>

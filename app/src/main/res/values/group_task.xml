@@ -1,7 +1,8 @@
 <resources>
     <string name="group_task_from">Group chat · %1$s</string>
     <string name="group_task_review_peers">%1$s · Follow-up on replies from %2$s</string>
-    <string name="group_task_pending">%1$s · Checking for pending work</string>
+    <string name="group_task_records">Checked group memory or plans</string>
+    <string name="group_task_guide">Checked group instructions</string>
     <string name="group_task_review">%1$s · Group follow-up</string>
     <string name="group_task_missing">No result yet from %1$s</string>
     <string name="group_task_history">Group history · %1$d found</string>

@@ -419,6 +419,7 @@ fun AgentGroups(
                     }
                     else -> key(room.id) {
                         GroupChat(room, busy, avatars, messages, action, rows, media, draft, reading, checkNotNull(snapshot),
+                            offline = offline,
                             searchFiles = searchFiles,
                             resolve = { tool ->
                                 // 每次点击都取完整绑定。普通增量轮询可能不带 group，旧绑定不能作为回退。

@@ -107,6 +107,97 @@ class GroupConversationUiTest {
         ui.waitForIdle()
     }
 
+    @Test fun plainAnswersHaveNoTaskPanel() {
+        show()
+        ui.onNodeWithTag("group_work").assertDoesNotExist()
+        ui.onNodeWithText("任务进度").assertDoesNotExist()
+    }
+
+    @Test @Config(qualifiers = "zh-rCN-w320dp-h568dp")
+    fun oneTapShowsLiveTaskProgressWithoutSendingTheDraft() {
+        val rows = listOf(
+            GroupWorkStep(kind = "step", member = "pi", title = "整理原始材料", state = "done", result_seq = 2),
+            GroupWorkStep(kind = "step", member = "pi", title = "交叉核对", state = "running"),
+            GroupWorkStep(kind = "step", member = "pi", title = "交付报告", state = "pending"),
+        )
+        posts = listOf(posts.first().copy(work = rows), posts[1].copy(topic_seq = 1))
+        show(active = "task-run")
+        ui.onNode(hasSetTextAction()).performTextInput("不要发出去")
+        val trigger = ui.onNodeWithTag("group_work")
+        trigger.assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
+        ui.onNodeWithText("未完成", substring = true).assertIsDisplayed()
+        ui.onNodeWithText("交付报告").assertIsDisplayed()
+        ui.onNodeWithText("整理原始材料").performScrollTo().assertIsDisplayed()
+        ui.runOnIdle {
+            posts = listOf(posts.first().copy(work = rows.map { it.copy(state = "done", result_seq = 2) }), posts[1])
+            revision++
+        }
+        ui.mainClock.advanceTimeBy(1600)
+        ui.onNodeWithText("未完成", substring = true).assertDoesNotExist()
+        ui.onNodeWithText("交付报告").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithContentDescription("关闭任务进度").performClick()
+        ui.onNodeWithText("不要发出去").assertExists()
+        assertTrue(sent.isEmpty())
+        assertTrue(opened.isEmpty())
+    }
+
+    @Test fun blockedBeforePlanningShowsWhatIsMissingAndOpensTheExplanation() {
+        val row = GroupWorkStep(member = "pi", kind = "step", state = "blocked", result_seq = 2)
+        posts = listOf(posts.first().copy(work = listOf(row)), posts[1].copy(topic_seq = 1, text = "缺少价格表"))
+        show()
+        ui.onNodeWithTag("group_work").assertTextContains("受阻 · 缺少价格表").performClick()
+        ui.onNodeWithTag("work_row_0").assertTextContains("小派 · 受阻")
+            .assertTextContains("缺少价格表").performClick()
+        ui.onNodeWithText("缺少价格表").assertIsDisplayed()
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test fun pastQuestionKeepsItsWorkAndNamesAfterAPlainFollowUp() {
+        val review = GroupWorkStep(member = "pi", kind = "review", peer = "codex", state = "blocked",
+            source_seq = 2, result_seq = 3)
+        posts = listOf(posts.first().copy(work = listOf(review),
+            display_names = listOf(AgentGroupName(tool = "pi", name = "小紫"))),
+            posts[1].copy(topic_seq = 1, author = "codex"),
+            posts[2].copy(topic_seq = 1, author = "pi", text = "缺原始记录"),
+            AgentGroupPost(seq = 4, kind = "question", author = "human", text = "另一件事"))
+        show()
+        ui.onNodeWithTag("group_work").assertDoesNotExist()
+        ui.onNodeWithTag("group_work_1").performScrollTo().performClick()
+        ui.onNodeWithTag("work_row_0").assertTextContains("小紫 · 受阻").assertIsDisplayed()
+        ui.onNodeWithTag("work_row_0").performClick()
+        ui.onNodeWithContentDescription("关闭任务进度").assertDoesNotExist()
+        ui.onNodeWithText("缺原始记录").assertIsDisplayed()
+        assertTrue(sent.isEmpty())
+        assertTrue(opened.isEmpty())
+    }
+
+    @Test @Config(qualifiers = "zh-rCN-w320dp-h568dp")
+    fun openPanelStaysOnTheSameQuestionThroughANewTask() {
+        val original = GroupWorkStep(member = "pi", kind = "step", title = "检查原单", state = "running")
+        val newer = original.copy(title = "核对新单")
+        val names = listOf(AgentGroupName(tool = "pi", name = "晚风"))
+        posts = listOf(posts.first().copy(work = listOf(original), display_names = names))
+        show(dark = true, active = "run")
+        ui.onNodeWithTag("group_work").performClick()
+        ui.onNodeWithTag("work_row_0").assertTextContains("检查原单")
+        ui.runOnIdle {
+            posts = listOf(
+                posts.first().copy(work = listOf(original.copy(state = "blocked", result_seq = 2))),
+                AgentGroupPost(seq = 2, author = "pi", kind = "review", topic_seq = 1, text = "缺少附件"),
+                AgentGroupPost(seq = 3, author = "human", kind = "question", text = "换一单", work = listOf(newer)),
+            )
+            revision++
+        }
+        ui.mainClock.advanceTimeBy(1800)
+        ui.onNodeWithTag("work_row_0").assertTextContains("晚风 · 受阻")
+            .assertTextContains("缺少附件").assertTextContains("检查原单")
+        ui.onNodeWithContentDescription("关闭任务进度").performClick()
+        ui.onNodeWithTag("group_work").performClick()
+        ui.onNodeWithTag("work_row_0").assertTextContains("核对新单")
+        assertTrue(sent.isEmpty())
+        assertTrue(opened.isEmpty())
+    }
+
     @Test fun compactionAlertTracksSessionOnlyRefreshesWithoutInterruptingChat() {
         show()
         ui.onNode(hasSetTextAction()).performTextInput("等会再发")

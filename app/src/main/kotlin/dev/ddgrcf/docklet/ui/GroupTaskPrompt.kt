@@ -37,7 +37,7 @@ internal fun GroupTaskPrompt(task: GroupTaskInput, onLongPressText: (String, Str
     val missing = if (task.missing.isEmpty()) "" else stringResource(R.string.group_task_missing, task.missing.joinToString("、"))
     var open by rememberSaveable(task) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().testTag("group_task_input"), horizontalAlignment = Alignment.End) {
-        val expandable = task.review && !task.awaitingDelivery && (task.history == null || task.replies.isNotEmpty())
+        val expandable = task.followUp && (task.body.isNotBlank() || task.missing.isNotEmpty())
         val toggle = if (expandable) Modifier.clickable { open = !open }.heightIn(min = 42.dp) else Modifier
         val names = task.replies.map { it.author }.distinct().joinToString("、")
         val label = when {
@@ -45,24 +45,26 @@ internal fun GroupTaskPrompt(task: GroupTaskInput, onLongPressText: (String, Str
             task.history == GroupTaskInput.Lookup.Found -> stringResource(R.string.group_task_history, task.replies.size)
             task.history == GroupTaskInput.Lookup.Empty -> stringResource(R.string.group_task_history_empty)
             task.history == GroupTaskInput.Lookup.Failed -> stringResource(R.string.group_task_history_failed)
-            task.awaitingDelivery -> stringResource(R.string.group_task_pending, task.member)
-            !task.review -> stringResource(R.string.group_task_from, task.member)
+            task.history == GroupTaskInput.Lookup.Records -> stringResource(R.string.group_task_records)
+            task.history == GroupTaskInput.Lookup.Guide || task.history == GroupTaskInput.Lookup.Correction ->
+                stringResource(R.string.group_task_guide)
+            !task.followUp -> stringResource(R.string.group_task_from, task.member)
             names.isNotBlank() -> stringResource(R.string.group_task_review_peers, task.member, names)
             else -> stringResource(R.string.group_task_review, task.member)
         }
         Row(Modifier.widthIn(max = 320.dp).then(toggle).padding(horizontal = 6.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(Icons.Rounded.Forum, null, Modifier.size(15.dp), tint = colors.primary)
-            Text(if (task.role.isBlank() || task.review) label else "$label · ${task.role}",
+            Text(if (task.role.isBlank() || task.followUp) label else "$label · ${task.role}",
                 modifier = Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelMedium,
                 color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (expandable) Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                 null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
         }
-        AnimatedVisibility(visible = !task.review || (expandable && open)) {
+        AnimatedVisibility(visible = !task.followUp || (expandable && open)) {
             Surface(Modifier.widthIn(max = 320.dp), shape = RoundedCornerShape(20.dp), color = extras.userBubble,
                 border = BorderStroke(.5.dp, extras.userBubbleBorder)) {
-                Column(Modifier.combinedClickable(onClick = { if (task.review) open = false }, onLongClick = {
+                Column(Modifier.combinedClickable(onClick = { if (task.followUp) open = false }, onLongClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     onLongPressText(task.body.ifBlank { missing }, null)
                 }).padding(horizontal = 15.dp, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {

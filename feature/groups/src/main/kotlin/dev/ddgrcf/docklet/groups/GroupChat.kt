@@ -139,6 +139,7 @@ internal fun ColumnScope.GroupChat(
     draft: GroupDraft,
     reading: GroupReading,
     snapshot: AgentGroupResponse,
+    offline: Boolean,
     searchFiles: (suspend (cwd: String, query: String) -> List<GroupFileSuggestion>)? = null,
     resolve: suspend (String) -> AgentGroupSession?,
     openSession: (AgentGroupSession) -> Unit,
@@ -151,7 +152,20 @@ internal fun ColumnScope.GroupChat(
     }
     val portraits = remember(room, active) { room.livePortraits(active) }
     val listeners = room.members.filter { it !in active && it !in portraits }
-    val latestQuestion = room.posts.lastOrNull { it.kind == "question" }?.seq
+    val question = room.posts.lastOrNull { it.kind == "question" }
+    val latestQuestion = question?.seq
+    var lastExpiry by remember(room.id) { mutableLongStateOf(0L) }
+    val work = remember(room, lastExpiry) {
+        room.workSummary(question, latest = true, now = maxOf(lastExpiry, System.currentTimeMillis()))
+    }
+    // 仅在展示中的团队任务到期时重算一次。离线或群快照未变化时也不会一直显示过期待办。
+    work?.expiresAt?.let { deadline ->
+        LaunchedEffect(room.id, deadline) {
+            delay(deadline - System.currentTimeMillis())
+            lastExpiry = deadline
+        }
+    }
+    var viewing by rememberSaveable(room.id) { mutableStateOf<Long?>(null) }
     val links = room.profiles.mapNotNull { profile ->
         profile.sessionIn(snapshot.sessions)?.let { profile.tool to it }
     }.toMap()
@@ -276,6 +290,37 @@ internal fun ColumnScope.GroupChat(
     }
     val showBottomJump = unseen || (!followBottom && farFromBottom)
     val rowGap = if (responding.isEmpty()) 22.dp else 8.dp
+    // 查看进度只用当前快照。新问题到来时，已打开的面板仍指向原问题。
+    val focus = LocalFocusManager.current
+    fun openWork(topic: Long) {
+        focus.clearFocus()
+        viewing = topic
+    }
+    fun historicNames(post: AgentGroupPost) =
+        names + post.display_names.associate { it.tool to it.name }
+    work?.let { WorkButton(it, names, historical = false) { openWork(it.topic) } }
+    viewing?.let { topic ->
+        val current = topic == (latestQuestion ?: 0L)
+        val origin = room.posts.firstOrNull { it.seq == topic && it.kind == "question" }
+        val data = if (current) work else origin?.let { room.workSummary(it, latest = false) }
+        if (data == null) {
+            LaunchedEffect(topic) { viewing = null }
+        } else {
+            GroupWorkPanel(data, if (current || origin == null) names else historicNames(origin),
+                if (!current || offline) emptyMap() else links.filterKeys { it in active }.mapValues { it.value.state },
+                offline, dismiss = { viewing = null }) { seq ->
+                viewing = null
+                scope.launch {
+                    val index = latestRoom.posts.indexOfFirst { it.seq == seq && it.topic_seq == topic }
+                    if (index >= 0) {
+                        followBottom = false
+                        list.scrollToItem(index)
+                        highlight = seq
+                    }
+                }
+            }
+        }
+    }
     Box(Modifier.weight(1f).fillMaxWidth()) {
         LazyColumn(
             Modifier.fillMaxSize().dismissGroupInputOnGesture(list, onDismiss = { progressExpanded = false }), state = list,
@@ -329,6 +374,11 @@ internal fun ColumnScope.GroupChat(
                         configure = settings, jump = jump,
                         onMention = { tool -> mentionTarget = ++mentionSeq to tool },
                     )
+                    if (post.kind == "question" && post.seq != latestQuestion && post.work.isNotEmpty()) {
+                        room.workSummary(post, latest = false)?.let {
+                            WorkButton(it, historicNames(post), historical = true) { openWork(post.seq) }
+                        }
+                    }
                     // 还没有发言的旁听伙伴没有回复头像，先在最新问题下方显示。
                     if (post.seq == latestQuestion && active.isEmpty() && listeners.isNotEmpty()) {
                         avatars.ListeningPortraits(room, post.seq, listeners)

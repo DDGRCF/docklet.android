@@ -1,0 +1,18 @@
+<resources>
+    <string name="work_progress">Task progress</string>
+    <string name="work_count">Tasks %1$d/%2$d</string>
+    <string name="work_fraction">%1$d / %2$d</string>
+    <string name="work_close">Close task progress</string>
+    <string name="work_running">In progress</string>
+    <string name="work_waiting">Waiting for work</string>
+    <string name="work_pending">To do</string>
+    <string name="work_done">Completed</string>
+    <string name="work_unfinished">Unfinished</string>
+    <string name="work_blocked">Blocked</string>
+    <string name="work_changed">Superseded</string>
+    <string name="work_review">Review work from %1$s</string>
+    <string name="work_revise">Address feedback from %1$s</string>
+    <string name="work_handoff">Take over from %1$s</string>
+    <string name="work_run">Current run · %1$s</string>
+    <string name="work_locate">Show message in chat</string>
+</resources>

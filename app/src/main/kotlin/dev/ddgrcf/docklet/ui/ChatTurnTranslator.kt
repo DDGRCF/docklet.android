@@ -122,6 +122,8 @@ sealed interface ChatTurn {
         val textBlocks: List<String>,
         val mediaParts: List<UiPart.Media>,
         override val lastSeq: Long = seq,
+        // 同一轮可包含多条助手消息。只有最后一条的首个正文块能携带群操作。
+        internal val replyParts: Int = 1,
     ) : ChatTurn
 
     data class SystemEvent(
@@ -198,16 +200,33 @@ private fun finalizeTurns(turns: List<ChatTurn>): List<ChatTurn> {
     return merged.mapIndexedNotNull { index, turn ->
         if (turn !is ChatTurn.Assistant) return@mapIndexedNotNull turn
         val input = (merged.getOrNull(index - 1) as? ChatTurn.User)?.groupInput ?: return@mapIndexedNotNull turn
-        val last = turn.textBlocks.lastOrNull() ?: return@mapIndexedNotNull turn
-        val visible = input.publicReply(last)
-        if (visible == last) return@mapIndexedNotNull turn
-        val at = turn.timeline.indexOfLast { it is TurnWorkStep.Prose && it.text == last }
-        if (at < 0) return@mapIndexedNotNull turn
+        val parts = turn.timeline.indices.filter { turn.timeline[it] is TurnWorkStep.Prose }.takeLast(turn.replyParts)
+        val at = parts.firstOrNull() ?: return@mapIndexedNotNull turn
+        val head = (turn.timeline[at] as TurnWorkStep.Prose).text
+        // 格式整理替换的是最后一条答复。跨正文块保留工具、图片、说明和之前的消息。
+        val next = (merged.getOrNull(index + 1) as? ChatTurn.User)?.groupInput
+        val replacing = next?.history == GroupTaskInput.Lookup.Correction && head.startsWith('{') &&
+            "\"group_flow\"" in head
+        val visible = if (replacing) "" else input.publicReply(head, continued = parts.size > 1)
+        if (visible == head) return@mapIndexedNotNull turn
         val steps = turn.timeline.toMutableList()
-        val text = turn.textBlocks.dropLast(1).toMutableList()
-        if (visible.isEmpty()) steps.removeAt(at) else {
+        if (replacing) {
+            for (i in parts.asReversed()) steps.removeAt(i)
+        } else if (visible.isEmpty()) {
+            if (parts.size == 2 && input.canStaySilent &&
+                (steps[parts.last()] as TurnWorkStep.Prose).text in setOf("NO_REPLY", "NO_REPLY_END")) {
+                steps.removeAt(parts.last())
+            }
+            steps.removeAt(at)
+        } else {
             steps[at] = TurnWorkStep.Prose(visible)
-            text.add(visible)
+        }
+        val text = steps.mapNotNull {
+            when (it) {
+                is TurnWorkStep.Prose -> it.text
+                is TurnWorkStep.Media -> it.media.caption.takeIf(String::isNotBlank)
+                else -> null
+            }
         }
         if (steps.isEmpty()) null else turn.copy(textBlocks = text, timeline = steps)
     }
@@ -273,7 +292,7 @@ private fun rawTurns(
     val pendingCalls = mutableListOf<UiPart.ToolCall>()
     val pendingResultsById = LinkedHashMap<String, UiPart.ToolResult>()
     val orphanResults = mutableListOf<UiPart.ToolResult>()
-    val pendingTexts = mutableListOf<String>()
+    var replyStart = Int.MAX_VALUE
     val pendingMedia = mutableListOf<UiPart.Media>()
     // Per-part timestamps taken from the containing message, for execution-pulse
     // durations. Keyed by object identity / callId because parts carry no time.
@@ -351,6 +370,7 @@ private fun rawTurns(
         // for copy/quote actions, which need the answer as one string.
         val timeline = mutableListOf<TurnWorkStep>()
         val finalTexts = mutableListOf<String>()
+        var replyParts = 0
         rawOrder.forEachIndexed { index, entry ->
             when (entry) {
                 is UiPart.Thinking -> timeline += TurnWorkStep.Thinking(entry.text.trim())
@@ -367,6 +387,7 @@ private fun rawTurns(
                     val prompts = next?.let { questionsByCall[it] }
                     val t = if (prompts == null) entry.text.trim() else stripQuestionEcho(entry.text, prompts)
                     if (t.isNotEmpty()) {
+                        if (index >= replyStart) replyParts++
                         finalTexts += t
                         timeline += TurnWorkStep.Prose(t)
                     }
@@ -404,6 +425,7 @@ private fun rawTurns(
                 timeline = timeline,
                 questions = questions,
                 textBlocks = finalTexts,
+                replyParts = replyParts,
                 mediaParts = pendingMedia.toList(),
                 lastSeq = maxOf(startSeq, pendingLastSeq),
             )
@@ -415,7 +437,7 @@ private fun rawTurns(
         pendingCalls.clear()
         pendingResultsById.clear()
         orphanResults.clear()
-        pendingTexts.clear()
+        replyStart = Int.MAX_VALUE
         pendingMedia.clear()
         callStartMs.clear()
         resultMsByCallId.clear()
@@ -481,6 +503,7 @@ private fun rawTurns(
         if (!msg.model.isNullOrBlank()) {
             pendingModel = msg.model
         }
+        replyStart = if (role == "ROLE_ASSISTANT") rawOrder.size else Int.MAX_VALUE
         val ordered = if (role == "ROLE_ASSISTANT") placeAssistantAttachments(parts) else parts
         for (p in ordered) {
             when (p) {
@@ -507,7 +530,6 @@ private fun rawTurns(
                 is UiPart.Text -> {
                     val t = p.text.trim()
                     if (t.isNotEmpty()) {
-                        pendingTexts += t
                         rawOrder += UiPart.Text(t)
                     }
                 }

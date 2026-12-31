@@ -169,7 +169,7 @@ message WebPreviewResponse {
   bool eof = 2; // read only, true only with empty data.
 }
 
-// agent_group_v3. The authenticated Bridge owns authorship, prompts and turns.
+// agent_group_v5. The authenticated Bridge owns authorship, prompts and turns.
 // Keyed by the existing member ID. Blank model means the workstation default.
 // Bound sessions use their own model. Only the opaque ID pair is stored.
 message AgentGroupMember {
@@ -314,6 +314,18 @@ message AgentGroupPost {
   repeated MediaPart attachments = 8; // Metadata only, never a local path.
   repeated AgentGroupName display_names = 9; // Public name snapshot on this topic’s question.
   uint64 continues_topic = 10; // Sequence of the user message amended while the group was working.
+  repeated GroupWorkStep work = 11; // Question in detail snapshots only. Never a model prompt.
+}
+
+// Bridge-owned progress. Delivery references point to public posts of this topic.
+message GroupWorkStep {
+  string member = 1;
+  string kind = 2; // step, claim, handoff, review, revise
+  string title = 3; // Short public label for a step or a claim.
+  string state = 4; // pending, running, waiting, done, blocked, incomplete, limit, stopped, interrupted, superseded
+  string peer = 5; // Sender of a directed request.
+  uint64 source_seq = 6;
+  uint64 result_seq = 7;
 }
 
 message AgentGroup {
@@ -343,7 +355,7 @@ message Hello {
   // e.g. "docklet-bridge/0.1.0" or "docklet-android/0.1.0".
   string agent = 1;
   // Clients require chat_identity_v2. Bridge replies must also include
-  // input_delivery_v1, native_access_v1, agent_group_v3 and agent_reference_v1.
+  // input_delivery_v1, native_access_v1, agent_group_v5 and agent_reference_v1.
   repeated string capabilities = 2;
   // Bridge only: tools the phone may start and their abilities.
   repeated ToolInfo tools = 3;

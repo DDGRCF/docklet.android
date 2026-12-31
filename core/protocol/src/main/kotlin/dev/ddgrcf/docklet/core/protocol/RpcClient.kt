@@ -17,7 +17,7 @@ class RpcRemoteException(val codeName: String, override val message: String) : R
 
 /** 每条连接只校验一次固定能力。终端、桌面和预览仍取决于工作站实际环境。 */
 private val requiredBridgeCapabilities = listOf(
-    "chat_identity_v2", "input_delivery_v1", "native_access_v1", "agent_group_v3", "agent_reference_v1",
+    "chat_identity_v2", "input_delivery_v1", "native_access_v1", "agent_group_v5", "agent_reference_v1",
 )
 
 /**
