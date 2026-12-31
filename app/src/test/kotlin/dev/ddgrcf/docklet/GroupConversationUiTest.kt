@@ -79,7 +79,7 @@ class GroupConversationUiTest {
                         when (command.action) {
                             "list" -> response.copy(groups=listOf(room))
                             "get" -> response.copy(group=room)
-                            "send", "stop", "roles" -> { sent += command; response.copy(group=room) }
+                            "send", "stop", "roles", "rename", "board" -> { sent += command; response.copy(group=room) }
                             else -> error("unexpected action")
                         }
                     }) {}
@@ -105,6 +105,35 @@ class GroupConversationUiTest {
         val target = layout.single().getBoundingBox(mark.start+1).center
         node.performTouchInput { click(target) }
         ui.waitForIdle()
+    }
+
+    @Test fun renameDuringWorkPreservesDraftAndSession() {
+        show(active = "running-question")
+        ui.onNode(hasSetTextAction()).performTextInput("草稿")
+        ui.onNodeWithContentDescription("团队记忆与计划").performClick()
+        ui.onNodeWithText("改名").performClick()
+        ui.onNode(hasSetTextAction() and hasText("小派")).performTextReplacement("小林")
+        ui.onNodeWithText("保存").performScrollTo().performClick()
+        ui.onNodeWithText("草稿").assertExists()
+        assertEquals("rename", sent.single().action)
+        assertEquals("running-question", sent.single().continue_run_id)
+        assertEquals("小林", sent.single().display_names.single().name)
+        assertTrue(sent.single().profiles.isEmpty())
+    }
+
+    @Test fun createReminderWithoutSendingToAgents() {
+        show()
+        ui.onNodeWithContentDescription("团队记忆与计划").performClick()
+        ui.onNodeWithText("计划").performClick()
+        ui.onNodeWithText("新增").performClick()
+        ui.onNodeWithText("群内提醒").performClick()
+        ui.onNode(hasSetTextAction() and hasText("标题")).performTextInput("例会")
+        ui.onNode(hasSetTextAction() and hasText("内容或任务要求")).performTextInput("准备开会")
+        ui.onNodeWithText("保存").performScrollTo().performClick()
+        val command = sent.single()
+        assertEquals("board", command.action)
+        assertEquals("reminder", command.record?.kind)
+        assertTrue(checkNotNull(command.record).due_ms > 0)
     }
 
     @Test fun reassignTwoRolesMidTurnWithoutSendingTheDraftOrStoppingWork() {

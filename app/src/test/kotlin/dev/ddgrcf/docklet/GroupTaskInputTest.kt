@@ -29,6 +29,17 @@ internal val groupLookupExample = """
 """.trimIndent()
 
 class GroupTaskInputTest {
+    @Test fun renamedAndScheduledTurnsKeepPrivateContextOutOfTheVisibleQuestion() {
+        val raw = groupInputExample("answer").replace("human_question 是", "改名：pi 小派→小林。\nhuman_question 是")
+            .replace("\"members\":", "\"memory\":[{\"body\":\"工作背景\"}],\"members\":")
+        assertEquals("请检查登录页", groupTaskInput(raw)?.question)
+        val scheduled = raw.replace("\"author\":\"human\"", "\"author\":\"schedule\"")
+        assertNull(groupTaskInput(scheduled))
+        val task = scheduled.replace("\"members\":", "\"scheduled\":5,\"members\":")
+        assertEquals("请检查登录页", groupTaskInput(task)?.question)
+        assertFalse(cleanUserPromptText(task).contains("工作背景"))
+    }
+
     @Test fun lookupStaysInItsGroupTaskAndLeavesOrdinaryJsonUntouched() {
         val lookup = checkNotNull(groupTaskInput(groupLookupExample))
         assertEquals(GroupTaskInput.Lookup.Found, lookup.history)

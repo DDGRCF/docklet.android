@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.EventNote
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.rounded.*
@@ -76,6 +77,7 @@ fun AgentGroups(
     var snapshot by remember(bridge, id) { mutableStateOf<AgentGroupResponse?>(null) }
     var initialTool by remember(bridge, id) { mutableStateOf<String?>(null) }
     var directInvite by remember(bridge, id) { mutableStateOf(false) }
+    var team by remember(bridge, id) { mutableStateOf(false) }
     var editingRoles by remember(bridge, id) { mutableStateOf(false) }
     var editing by remember(bridge, id) { mutableStateOf(false) }
     var busy by remember(bridge, id) { mutableStateOf(false) }
@@ -285,6 +287,11 @@ fun AgentGroups(
                                     }
                                 }
                             } else {
+                                IconButton({ focus.clearFocus(); team = true }, enabled = !busy) {
+                                    BadgedBox(badge = {
+                                        if (room.board?.records?.any { it.state == "pending" } == true) Badge()
+                                    }) { Icon(Icons.AutoMirrored.Rounded.EventNote, tr(R.string.team_board), tint = iconTint) }
+                                }
                                 val canEdit = !busy && room.run_id.isEmpty()
                                 IconButton({
                                     GroupHaptics.tick(view)
@@ -411,6 +418,9 @@ fun AgentGroups(
             }
         }
 
+        if (team && room != null) TeamPanel(room, busy, failed || offline, {
+            if (!busy) { team = false; failed = false }
+        }, ::mutate)
         if (editing && editingRoles && room != null) {
             GroupRoles(room, initialTool, avatars, busy, failed, dismiss = ::back) { mutate(it) }
         } else if (editing && directInvite && room != null) {

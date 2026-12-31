@@ -142,7 +142,8 @@ internal fun groupTaskInput(raw: String): GroupTaskInput? {
     }
     val question = payload["human_question"] as? JsonObject ?: return null
     val seq = question.number("seq") ?: return null
-    if (seq <= 0 || question.number("topic") != seq || question.string("author") != "human" ||
+    val author = if ((payload.number("scheduled") ?: 0L) > 0L) "schedule" else "human"
+    if (seq <= 0 || question.number("topic") != seq || question.string("author") != author ||
         question.string("kind") != "question") return null
     val body = question.string("text") ?: return null
     val files = (question["attachments"] as? JsonArray)?.map {

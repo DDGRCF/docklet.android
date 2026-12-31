@@ -38,6 +38,8 @@ internal class GroupMentions(
     private val styles = TextLinkStyles(style = style,
         pressedStyle = style.copy(background = color.copy(alpha = .22f)))
 
+    fun name(tool: String) = names[tool]
+
     fun body(text: String) = format(text, emptyList())
 
     fun format(text: String, tagged: List<String>): AnnotatedString {

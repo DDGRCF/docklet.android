@@ -169,7 +169,7 @@ message WebPreviewResponse {
   bool eof = 2; // read only, true only with empty data.
 }
 
-// agent_group_v2. The authenticated Bridge owns authorship, prompts and turns.
+// agent_group_v3. The authenticated Bridge owns authorship, prompts and turns.
 // Keyed by the existing member ID. Blank model means the workstation default.
 // Bound sessions use their own model. Only the opaque ID pair is stored.
 message AgentGroupMember {
@@ -207,8 +207,67 @@ message AgentGroupRoleChange {
   string role = 3; // Empty clears this member's role in this group.
 }
 
+// Bridge assigns identity, audit fields, checkpoints and execution status.
+message GroupRecord {
+  uint64 id = 1;
+  string kind = 2; // fact, task, experience, decision, personal, role, plan, reminder, rule
+  string title = 3;
+  string body = 4;
+  string owner = 5; // Member scope for personal notes and role assignments.
+  repeated string members = 6;
+  int64 due_ms = 7; // First or next UTC occurrence. Zero for dormant rules.
+  string repeat_mode = 8; // once, daily, weekdays, weekly, interval
+  int64 interval_ms = 9;
+  int64 offset_minutes = 10; // Fixed UTC offset for weekdays.
+  int64 expires_ms = 11;
+  bool pinned = 12;
+  string state = 13; // active, pending, paused, done, revoked
+  string source = 14;
+  uint64 topic = 15;
+  uint64 version = 16;
+  int64 updated_ms = 17;
+  string checkpoint = 18;
+  uint64 failures = 19;
+  uint64 runs = 20;
+  uint64 parent_id = 21; // For rules, scheduled task whose result triggers this action.
+  string condition = 22; // success, failure
+  uint64 replaces = 23; // Proposed revision of an existing item.
+  string operation = 24;
+  uint64 expected_version = 25;
+  bool discuss = 26;
+  uint64 max_runs = 27; // Zero for unlimited.
+  string stop_when = 28; // Optional declared goal. Only the final report may mark it met.
+  bool run_now = 29; // Manual extra trigger, preserve the recurrence anchor.
+  repeated string tags = 30; // Short synonyms for local retrieval.
+}
+
+message GroupBoard {
+  repeated GroupRecord records = 1;
+  repeated GroupRecord history = 2;
+  uint64 serial = 3;
+  string autonomy = 4; // manual, team (default), auto
+  bool paused = 5;
+  uint64 daily_limit = 6;
+  int64 budget_day = 7;
+  uint64 used = 8;
+  uint64 running = 9;
+  uint64 running_topic = 10;
+  repeated GroupRun log = 11;
+  uint64 turn_limit = 12;
+  int64 started_ms = 13;
+  repeated string loaded = 14;
+}
+
+message GroupRun {
+  uint64 record_id = 1;
+  uint64 topic = 2;
+  int64 time_ms = 3;
+  string status = 4;
+  string summary = 5;
+}
+
 message AgentGroupRequest {
-  string action = 1; // list, create, get, edit, roles, send, stop, delete
+  string action = 1; // list, create, get, edit, roles, rename, board, policy, send, stop, delete
   string group_id = 2;
   string name = 3;
   repeated string members = 4;
@@ -221,15 +280,17 @@ message AgentGroupRequest {
   repeated AgentGroupMember profiles = 11; // Explicit profile updates on create/edit only.
   reserved 12;
   bool allow_listeners = 13; // Opt in to other members reading this turn and deciding whether to contribute. Ignored for brief.
-  repeated AgentGroupName display_names = 14; // Send only. Fallback for members without a group nickname.
+  repeated AgentGroupName display_names = 14; // Send uses fallback names. Rename updates just these group nicknames.
   string continue_run_id = 15; // On send/roles, allow progress in this discussion only.
   repeated AgentGroupRoleChange role_changes = 16; // Atomic, role-only updates for existing members.
   repeated string reference_session_ids = 17; // Lightweight read-only references to other live sessions.
+  GroupRecord record = 18; // action=board, operation=create/edit/approve/revoke/delete/pause/resume/run/restore
+  GroupBoard policy = 19; // action=policy, only autonomy/paused/daily_limit/turn_limit
 }
 
 message AgentGroupPost {
   uint64 seq = 1;
-  string author = 2; // human or a Bridge-selected member
+  string author = 2; // human, schedule, system or a Bridge-selected member
   string kind = 3; // question, answer, review, summary, error
   string text = 4;
   uint64 topic_seq = 5; // Originating user message.
@@ -251,6 +312,7 @@ message AgentGroup {
   repeated AgentGroupMember profiles = 8;
   repeated string speakers = 9; // Current dispatch, including the actual next reviewer.
   int64 updated_unix_ms = 10;
+  GroupBoard board = 11; // Details only.
 }
 
 message AgentGroupResponse {
@@ -266,7 +328,7 @@ message Hello {
   // e.g. "docklet-bridge/0.1.0" or "docklet-android/0.1.0".
   string agent = 1;
   // Clients require chat_identity_v2. Bridge replies must also include
-  // input_delivery_v1, native_access_v1, agent_group_v2 and agent_reference_v1.
+  // input_delivery_v1, native_access_v1, agent_group_v3 and agent_reference_v1.
   repeated string capabilities = 2;
   // Bridge only: tools the phone may start and their abilities.
   repeated ToolInfo tools = 3;

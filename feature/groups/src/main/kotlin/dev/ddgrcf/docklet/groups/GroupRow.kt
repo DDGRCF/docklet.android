@@ -72,7 +72,12 @@ internal fun GroupRow(
                     }
                 }
                 if (post != null) {
-                    val who = if (post.kind == "question") tr(R.string.group_you) else room.memberName(avatars, post.author)
+                    val who = when (post.author) {
+                        "schedule" -> tr(R.string.team_plan)
+                        "system" -> tr(R.string.team_reminder)
+                        "human" -> tr(R.string.group_you)
+                        else -> room.memberName(avatars, post.author)
+                    }
                     val content = when {
                         post.kind == "error" -> memberError(post.text)
                         post.text.isBlank() -> tr(R.string.group_file_preview)

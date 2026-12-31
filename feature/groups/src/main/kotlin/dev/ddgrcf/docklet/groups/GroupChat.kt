@@ -416,6 +416,12 @@ private fun GroupMessage(
     linked: Boolean, selected: Boolean, configure: ((String) -> Unit)?, jump: (String) -> Unit,
     onMention: (String) -> Unit,
 ) {
+    if (post.author == "system" || post.author == "schedule") {
+        Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+            Text(post.text, Modifier.padding(14.dp))
+        }
+        return
+    }
     if (post.kind == "question") {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -429,7 +435,7 @@ private fun GroupMessage(
     }
     val tool = post.author
     val present = tool in room.members
-    val name = room.memberName(avatars, tool)
+    val name = mentions.name(tool) ?: room.memberName(avatars, tool)
     val enter = tr(R.string.group_member_enter)
     val settings = tr(if (room.run_id.isBlank()) R.string.group_member_settings else R.string.group_role_for, name)
     val label = when {
