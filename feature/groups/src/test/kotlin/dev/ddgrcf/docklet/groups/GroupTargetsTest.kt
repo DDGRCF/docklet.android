@@ -76,6 +76,12 @@ class GroupTargetsTest {
         assertNull(groupTargets("@Pi请查src/App.kt", setOf("removed"), members))
     }
 
+    @Test fun pathsDoNotLookUpANullAlias() {
+        val aliases = sortedMapOf("Pi" to "pi", "Codex" to "codex")
+        assertEquals(listOf("pi"), groupTargets("@Pi请看@src/App.kt", emptySet(), members, aliases))
+        assertEquals(emptyList<String>(), groupTargets("@src/App.kt", emptySet(), members, aliases))
+    }
+
     @Test fun changingAgentReferencesStartsANewSubmission() {
         val draft = GroupDraft()
         draft.references.value = listOf("first")

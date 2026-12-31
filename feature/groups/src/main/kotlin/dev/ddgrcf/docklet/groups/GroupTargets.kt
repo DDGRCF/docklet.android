@@ -42,7 +42,7 @@ internal fun mentionRanges(
                 text.getOrNull(at + 1 + name.length)?.let { c -> c in 'a'..'z' || c in 'A'..'Z' || c.isDigit() || c in "_-" } != true
         }.maxByOrNull { name -> name.length }
         val end = if (alias == null) it.range.last + 1 else at + 1 + alias.length
-        val tool = aliases[alias] ?: it.groupValues[1].lowercase()
+        val tool = alias?.let(aliases::get) ?: it.groupValues[1].lowercase()
         // @Pi/README.md 和 @Pi.kt 是文件。成员名后已有正文时，后面的路径不能吞掉点名。
         if ((tool !in members || fileSuffix.matchesAt(text, end)) && filePathAfterAt.matchesAt(text, at + 1)) {
             return@forEach
