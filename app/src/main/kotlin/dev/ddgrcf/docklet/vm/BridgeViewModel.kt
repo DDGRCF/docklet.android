@@ -215,9 +215,8 @@ class BridgeViewModel @Inject constructor(
                 }
             }
             launch {
-                repo.observeSessionList(bridgeId).collect {
-                    val (live, previous) = it.partition(SessionEntity::live)
-                    _sessionSnapshot.value = BridgeSessions(bridgeId, live, previous)
+                repo.observeSessionList(bridgeId).collect { (rows, previous) ->
+                    _sessionSnapshot.value = BridgeSessions(bridgeId, rows, previous)
                 }
             }
             launch {

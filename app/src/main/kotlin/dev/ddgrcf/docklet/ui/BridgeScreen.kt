@@ -255,7 +255,13 @@ fun BridgeScreen(
         onRefresh = { vm.refresh(userInitiated = true) },
         onClickSession = { s ->
             val resolvedTitle = s.displayName()
-            onOpenSession(s.sid, s.tool, resolvedTitle, s.convId ?: "", !s.sid.isDesktopLink() && vm.isStructured(s.tool))
+            if (s.live) {
+                onOpenSession(s.sid, s.tool, resolvedTitle, s.convId ?: "", !s.sid.isDesktopLink() && vm.isStructured(s.tool))
+            } else if (!s.convId.isNullOrBlank()) {
+                vm.startOrResume(s.tool, s.cwd, s.convId.orEmpty()) { session, cid, structured ->
+                    onOpenSession(session.id, s.tool, resolvedTitle, cid, structured)
+                }
+            }
         },
         onClickHistory = onOpenHistory,
         searchBody = vm::searchHistoryText,
@@ -1909,7 +1915,7 @@ private fun SessionItemRow(
             online = online,
             tool = session.tool,
             title = displayTitle,
-            detail = detailText,
+            detail = if (session.live) detailText else "${tr(R.string.docklet_restore_session)} · $detailText",
             activity = activity.takeIf { session.live },
             relatedCount = relatedCount,
             running = running,

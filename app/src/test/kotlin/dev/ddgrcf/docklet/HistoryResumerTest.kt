@@ -19,6 +19,20 @@ import org.junit.Test
 @org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
 @org.robolectric.annotation.Config(sdk = [30])
 class HistoryResumerTest {
+    @Test fun onlyBoundInactiveRpcChatsFromTheStationAreOffered() {
+        val binding = dev.ddgrcf.docklet.proto.v1.Conversation(id = "thread", provider = "pi", resumable = true)
+        val row = dev.ddgrcf.docklet.proto.v1.Session(
+            id = "sid", tool = "pi", live = false, conversation = binding,
+            backend = dev.ddgrcf.docklet.proto.v1.Backend.BACKEND_RPC,
+        )
+        assertEquals("sid" to "thread", row.previousChat())
+        assertNull(row.copy(live = true).previousChat())
+        assertNull(row.copy(group_managed = true).previousChat())
+        assertNull(row.copy(conversation = null).previousChat())
+        assertNull(row.copy(conversation = binding.copy(resumable = false)).previousChat())
+        assertNull(row.copy(backend = dev.ddgrcf.docklet.proto.v1.Backend.BACKEND_TMUX).previousChat())
+    }
+
     @Test fun leavingChatKeepsRestoreRunningAndReopenJoinsIt() = runBlocking {
         val app = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {

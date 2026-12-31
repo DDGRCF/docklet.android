@@ -10,6 +10,16 @@ import dev.ddgrcf.docklet.proto.v1.Session
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+/** 只接受工作站本次清单中明确保留、已有原生绑定的单聊。旧缓存不能自行恢复。 */
+internal fun Session.previousChat(): Pair<String, String>? {
+    val bound = conversation ?: return null
+    if (live || group_managed || backend != Backend.BACKEND_RPC || !bound.resumable ||
+        id.isBlank() || id.startsWith("desktop:") || tool.isBlank() || tool == "shell" ||
+        bound.provider != tool || bound.id.isBlank() || bound.id.startsWith("_pending_")
+    ) return null
+    return id to bound.id
+}
+
 /** 串行化同一工作站、工具、对话的挂接与恢复，避免并发点击重复启动。 */
 internal class HistoryResumer {
     private val locks = Array(64) { Mutex() }

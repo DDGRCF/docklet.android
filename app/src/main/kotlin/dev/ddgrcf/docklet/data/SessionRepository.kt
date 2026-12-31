@@ -155,6 +155,7 @@ class SessionRepository @Inject constructor(
     private val json = Json { ignoreUnknownKeys = true }
     private val cacheScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val hydratedQuotaBridges = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val previousChats = MutableStateFlow<Map<String, Map<String, String>>>(emptyMap())
     private val sessionBackends = java.util.concurrent.ConcurrentHashMap<String, Backend>()
     private val helloCache = java.util.concurrent.ConcurrentHashMap<String, Pair<List<ToolInfo>, List<Workspace>>>()
     private val _toolQuotasByBridge = MutableStateFlow<Map<String, Map<String, QuotaInfo>>>(emptyMap())
@@ -222,11 +223,16 @@ class SessionRepository @Inject constructor(
 
     /** 只过滤离线入口，隐藏历史不影响活动会话与订阅。 */
     internal fun observeSessionList(bridgeId: String) =
-        kotlinx.coroutines.flow.combine(observeSessions(bridgeId), hiddenHistoryKeys) { rows, _ ->
-            rows.filter { row ->
+        combine(observeSessions(bridgeId), hiddenHistoryKeys, previousChats) { rows, _, snapshots ->
+            val previous = snapshots[bridgeId].orEmpty()
+            val visible = rows.filter { row ->
                 val id = row.convId
                 row.live || (!id.isNullOrBlank() && !id.startsWith("_pending_") &&
                     row.tool != "shell" && !row.sid.startsWith("desktop:") && !isHidden(bridgeId, row.tool, id))
+            }
+            val live = visible.filter { it.live }.mapTo(mutableSetOf()) { it.tool to it.convId }
+            visible.partition { row ->
+                row.live || (row.convId != null && previous[row.sid] == row.convId && (row.tool to row.convId) !in live)
             }
         }
 
@@ -473,6 +479,7 @@ class SessionRepository @Inject constructor(
         notifier.seedFromSessions(bridgeId, list)
         val now = System.currentTimeMillis()
         db.sessionDao().replaceByBridge(bridgeId, list.map { s -> s.toEntity(bridgeId, now) })
+        previousChats.update { it + (bridgeId to list.mapNotNull { row -> row.previousChat() }.toMap()) }
         return list
     }
 
@@ -924,7 +931,7 @@ class SessionRepository @Inject constructor(
     }
 
     suspend fun removeSession(bridgeId: String, sid: String, live: Boolean) {
-        if (live) {
+        if (live || previousChats.value[bridgeId]?.containsKey(sid) == true) {
             runCatching {
                 socketManager.request(bridgeId) { id ->
                     Frame(id = id, stop_session = StopSessionRequest(session_id = sid))
