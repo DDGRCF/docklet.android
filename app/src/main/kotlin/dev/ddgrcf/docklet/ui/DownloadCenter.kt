@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -25,6 +26,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -101,20 +103,78 @@ private class DownloadSnackbar(notice: DownloadNotice) : SnackbarVisuals {
     }
 }
 
+internal data class DockletNoticePalette(
+    val container: Color,
+    val content: Color,
+    val secondaryContent: Color,
+    val action: Color,
+    val warningAccent: Color,
+    val errorAccent: Color,
+    val border: Color,
+    val divider: Color,
+)
+
+@Composable
+internal fun dockletNoticePalette(): DockletNoticePalette {
+    val colors = MaterialTheme.colorScheme
+    val extras = DockletThemeExtras.colors
+    return if (extras.isDark) {
+        DockletNoticePalette(
+            container = Color(0xFF2E3037),
+            content = colors.onSurface,
+            secondaryContent = colors.onSurface.copy(alpha = 0.62f),
+            action = colors.primary,
+            warningAccent = extras.warning,
+            errorAccent = colors.error,
+            border = Color.White.copy(alpha = 0.10f),
+            divider = Color.White.copy(alpha = 0.12f),
+        )
+    } else {
+        DockletNoticePalette(
+            container = colors.inverseSurface,
+            content = colors.inverseOnSurface,
+            secondaryContent = colors.inverseOnSurface.copy(alpha = 0.62f),
+            action = colors.inversePrimary,
+            warningAccent = Color(0xFFF3BE78),
+            errorAccent = Color(0xFFFFA59C),
+            border = Color.White.copy(alpha = 0.06f),
+            divider = colors.inverseOnSurface.copy(alpha = 0.14f),
+        )
+    }
+}
+
 @Composable
 internal fun SessionSnackbarHost(host: SnackbarHostState, modifier: Modifier = Modifier) {
+    val notice = dockletNoticePalette()
+    val snackbarShape = RoundedCornerShape(12.dp)
     SnackbarHost(host, modifier) { data ->
         val visuals = data.visuals as? DownloadSnackbar
         val icon = visuals?.icon
         val action = visuals?.actionLabel
+        val surfaceModifier = Modifier
+            .padding(12.dp)
+            .border(0.5.dp, notice.border, snackbarShape)
         if (icon == null || action == null) {
-            Snackbar(data)
+            Snackbar(
+                snackbarData = data,
+                modifier = surfaceModifier,
+                shape = snackbarShape,
+                containerColor = notice.container,
+                contentColor = notice.content,
+                actionColor = notice.action,
+                actionContentColor = notice.action,
+                dismissActionContentColor = notice.secondaryContent,
+            )
         } else {
             Snackbar(
-                modifier = Modifier.padding(12.dp),
+                modifier = surfaceModifier,
+                shape = snackbarShape,
+                containerColor = notice.container,
+                contentColor = notice.content,
+                actionContentColor = notice.action,
                 action = {
                     TextButton(onClick = data::performAction) {
-                        Text(action, color = MaterialTheme.colorScheme.inversePrimary)
+                        Text(action, color = notice.action)
                     }
                 },
             ) {

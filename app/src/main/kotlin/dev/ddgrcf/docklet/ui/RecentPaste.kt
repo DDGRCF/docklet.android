@@ -246,13 +246,12 @@ internal fun RecentPasteHint(
     val showing = candidate != null || (offerEligible && offerVisible)
     LaunchedEffect(showing) { onVisibleChanged(showing) }
 
-    val colors = MaterialTheme.colorScheme
+    val notice = dockletNoticePalette()
     if (candidate != null) {
         val isText = candidate.kind == PasteKind.TEXT
         ComposerNudgeBar(
             icon = if (isText) AttachmentIcons.Clipboard else AttachmentIcons.Image,
-            iconTint = colors.primary,
-            iconContainerColor = colors.primaryContainer,
+            iconTint = notice.action,
             message = when (candidate.kind) {
                 PasteKind.TEXT -> tr(R.string.docklet_text_recently_copied_tap_to_paste)
                 PasteKind.IMAGE -> tr(R.string.docklet_image_recently_copied_tap_to_add)
@@ -289,8 +288,7 @@ internal fun RecentPasteHint(
     } else if (offerEligible && offerVisible) {
         ComposerNudgeBar(
             icon = AttachmentIcons.Image,
-            iconTint = colors.primary,
-            iconContainerColor = colors.primaryContainer,
+            iconTint = notice.action,
             message = tr(R.string.docklet_allow_photo_access_to_suggest_recent),
             actionLabel = tr(R.string.docklet_nudge_enable),
             dismissDescription = tr(R.string.docklet_dismiss_screenshot_suggestion_settings),

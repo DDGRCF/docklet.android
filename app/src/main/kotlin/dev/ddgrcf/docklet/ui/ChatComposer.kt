@@ -1868,12 +1868,11 @@ internal fun formatDuration(ms: Long): String {
     return String.format(Locale.US, "%02d:%02d", min, sec)
 }
 
-/** 输入框上方统一的轻提示卡片：轻点粘贴/截图与上下文压缩建议共用同一套墨玉悬浮外观。 */
+/** 输入框上方统一的轻提示条：与全局应用内通知共用同一套墨色质感（浅色深墨、暗色柔化抬升）。 */
 @Composable
 internal fun ComposerNudgeBar(
     icon: ImageVector,
     iconTint: Color,
-    iconContainerColor: Color,
     message: String,
     actionLabel: String,
     dismissDescription: String,
@@ -1881,61 +1880,66 @@ internal fun ComposerNudgeBar(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = MaterialTheme.colorScheme
+    val notice = dockletNoticePalette()
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
-        color = colors.surface,
-        border = BorderStroke(0.5.dp, colors.outlineVariant),
-        shadowElevation = 3.dp,
+        color = notice.container,
+        border = BorderStroke(0.5.dp, notice.border),
+        shadowElevation = 2.dp,
     ) {
         Row(
-            Modifier.padding(start = 11.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+            modifier = Modifier
+                .defaultMinSize(minHeight = 40.dp)
+                .padding(start = 12.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Box(
-                Modifier
-                    .size(24.dp)
-                    .background(iconContainerColor, RoundedCornerShape(7.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    icon,
-                    contentDescription = null,
-                    tint = iconTint,
-                    modifier = Modifier.size(14.dp),
-                )
-            }
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(16.dp),
+            )
             Text(
-                message,
-                Modifier.weight(1f).padding(vertical = 4.dp),
+                text = message,
+                modifier = Modifier.weight(1f).padding(vertical = 4.dp),
                 style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurface,
+                color = notice.content,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Box(
-                Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(colors.primaryContainer)
-                    .clickable(role = Role.Button, onClick = onAction)
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center,
+            CompactRippleTarget(
+                onClick = onAction,
+                role = Role.Button,
+                rippleShape = RoundedCornerShape(8.dp),
+                ripplePadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
             ) {
                 Text(
-                    actionLabel,
+                    text = actionLabel,
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = colors.primary,
+                    color = notice.action,
                     maxLines = 1,
                 )
             }
-            IconButton(onClick = onDismiss, modifier = Modifier.size(40.dp)) {
+            Box(
+                modifier = Modifier
+                    .width(0.5.dp)
+                    .height(14.dp)
+                    .background(notice.divider),
+            )
+            CompactRippleTarget(
+                onClick = onDismiss,
+                modifier = Modifier.defaultMinSize(minWidth = 34.dp, minHeight = 34.dp),
+                role = Role.Button,
+                rippleShape = RoundedCornerShape(8.dp),
+                ripplePadding = PaddingValues(6.dp),
+            ) {
                 Icon(
-                    Icons.Rounded.Close,
-                    dismissDescription,
-                    modifier = Modifier.size(16.dp),
-                    tint = colors.onSurfaceVariant.copy(alpha = 0.72f),
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = dismissDescription,
+                    modifier = Modifier.size(15.dp),
+                    tint = notice.secondaryContent,
                 )
             }
         }
@@ -1951,8 +1955,7 @@ internal fun ContextUsageHint(percent: Int, onCompact: () -> Unit, onDismiss: ()
         ready = true
     }
 
-    val colors = MaterialTheme.colorScheme
-    val extras = DockletThemeExtras.colors
+    val notice = dockletNoticePalette()
     val urgent = percent >= 95
 
     AnimatedVisibility(
@@ -1962,8 +1965,7 @@ internal fun ContextUsageHint(percent: Int, onCompact: () -> Unit, onDismiss: ()
     ) {
         ComposerNudgeBar(
             icon = Icons.Rounded.Compress,
-            iconTint = if (urgent) colors.error else extras.warning,
-            iconContainerColor = if (urgent) colors.error.copy(alpha = 0.13f) else extras.warningContainer,
+            iconTint = if (urgent) notice.errorAccent else notice.warningAccent,
             message = tr(R.string.docklet_of_context_used_compact_to_free, percent),
             actionLabel = tr(R.string.docklet_compact),
             dismissDescription = tr(R.string.docklet_dismiss),

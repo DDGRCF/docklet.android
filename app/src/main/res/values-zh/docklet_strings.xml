@@ -880,7 +880,7 @@
     <string name="docklet_ntfy_https_topic_url">ntfy HTTPS 主题地址</string>
     <string name="docklet_ntfy_offline_push_address_saved">已保存 ntfy 离线推送地址</string>
     <string name="docklet_ocean_blue">海蓝</string>
-    <string name="docklet_of_context_used_compact_to_free">上下文已用 %1$s%%，建议压缩释放空间</string>
+    <string name="docklet_of_context_used_compact_to_free">上下文已用 %1$s%% · 建议压缩</string>
     <string name="docklet_off">已关闭</string>
     <string name="docklet_offline">离线</string>
     <string name="docklet_offline_2">" · 离线"</string>

@@ -900,7 +900,7 @@
     <string name="docklet_ntfy_https_topic_url">ntfy HTTPS topic URL</string>
     <string name="docklet_ntfy_offline_push_address_saved">ntfy offline push address saved</string>
     <string name="docklet_ocean_blue">Ocean blue</string>
-    <string name="docklet_of_context_used_compact_to_free">%1$s%% of context used. Compact to free up space.</string>
+    <string name="docklet_of_context_used_compact_to_free">%1$s%% context used · Compact</string>
     <string name="docklet_off">Off</string>
     <string name="docklet_offline">Offline</string>
     <string name="docklet_offline_2">" · Offline"</string>
