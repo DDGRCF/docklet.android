@@ -5,7 +5,7 @@ import kotlin.math.abs
 import kotlin.test.*
 
 class PodTest {
-    @Test fun autonomousGlancesKeepThePanelVisibleAndSettleBeforeTheNextAction() {
+    @Test fun autonomousGlancesKeepTheFaceVisibleAndSettleBeforeTheNextAction() {
         for (slot in RoomModels.pods) {
             val actor = PixelStack.character(slot)
             for (seed in listOf(17, -470, actor.id.hashCode())) {
@@ -55,14 +55,56 @@ class PodTest {
                 now += 33
                 val start = sample(input)
                 assertEquals(expected, PodSignal.of(start), actor.id)
-                assertTrue(start.panelSource >= 0 && start.panelBlend in 0f..<1f)
+                assertEquals(1f, start.faceMix.sum(), 0.00001f)
+                assertTrue(start.faceMix[expected.code] in 0f..<1f)
                 assertEquals(start, sample(input), actor.id)
                 now += 64
-                assertTrue(sample(input).panelBlend > start.panelBlend)
+                assertTrue(sample(input).faceMix[expected.code] > start.faceMix[expected.code])
             }
             now += 400
             val rest = sample(CompanionInput(CompanionState.SLEEPING, "stopped"))
-            assertEquals(1f, rest.panelBlend)
+            assertTrue(rest.faceMix.isEmpty())
+        }
+    }
+
+    @Test fun toolReactionsTakePriorityWhileTheSessionIsStillWorking() {
+        for (slot in RoomModels.pods) {
+            val actor = PixelStack.character(slot)
+            val motion = CompanionMotion(actor.id, 127 + slot)
+            val reactions = listOf(
+                "working" to PodSignal.WORK, "surprised" to PodSignal.SURPRISE,
+                "angry" to PodSignal.ANGER, "scared" to PodSignal.FEAR,
+                "cry" to PodSignal.SADNESS, "working" to PodSignal.WORK,
+            )
+            for ((index, reaction) in reactions.withIndex()) {
+                val (action, expected) = reaction
+                val input = CompanionInput(CompanionState.WORKING, action)
+                val now = index * 480L
+                motion.sample(actor, now, input, MotionContext.CHAT)
+                val settled = motion.sample(actor, now + 310, input, MotionContext.CHAT)
+                assertEquals(expected, PodSignal.of(settled), "${actor.id} $action")
+                assertTrue(settled.faceMix.isEmpty())
+                PixelStack.renderFrame(actor, settled)
+            }
+        }
+    }
+
+    @Test fun questionsCanInterruptAClosedEyelidWithoutFirstOpeningBothEyes() {
+        for (slot in RoomModels.pods) {
+            val actor = PixelStack.character(slot)
+            val body = actor.body
+            val peak = (body.rig.dynamics as PodDynamics).winkPeak
+            val signature = StackPose(clip = body.signature,
+                elapsedSec = PixelStack.clipDurationMs(body.signature) * peak / 1000f)
+            val ask = StackPose(clip = "question")
+            val start = body.blendExpressions(signature, ask, 0f)
+            assertEquals(1f, start[PodSignal.WINK.code], 0.0001f)
+            val midway = body.blendExpressions(signature, ask, 0.5f)
+            assertEquals(0.5f, midway[PodSignal.WINK.code], 0.0001f)
+            val approval = body.blendExpressions(ask.copy(faceMix = midway), StackPose(clip = "approval"), 0.5f)
+            assertEquals(0.25f, approval[PodSignal.WINK.code], 0.0001f)
+            assertEquals(0.25f, approval[PodSignal.QUESTION.code], 0.0001f)
+            assertEquals(0.5f, approval[PodSignal.APPROVAL.code], 0.0001f)
         }
     }
 
@@ -96,7 +138,7 @@ class PodTest {
         }
     }
 
-    @Test fun manualZoomAndPanStillMoveTheCoreAroundTheGesturePoint() {
+    @Test fun manualZoomAndPanStillMoveTheFaceAroundTheGesturePoint() {
         val viewer = ModelPreview()
         for (slot in RoomModels.pods) {
             val actor = PixelStack.character(slot)
@@ -115,7 +157,7 @@ class PodTest {
         val size = PixelStack.RESOLUTION
         val radius = size / 2f
         val cues = mapOf(
-            "idle" to PodSignal.PROMPT, "working" to PodSignal.WORK, "dispatch" to PodSignal.WORK,
+            "idle" to PodSignal.IDLE, "working" to PodSignal.WORK, "dispatch" to PodSignal.WORK,
             "approval" to PodSignal.APPROVAL, "question" to PodSignal.QUESTION, "done" to PodSignal.DONE,
             "failed" to PodSignal.ERROR, "disconnected" to PodSignal.OFFLINE, "stopped" to PodSignal.SLEEP,
             "thinking" to PodSignal.THINK, "monitoring" to PodSignal.WATCH,
@@ -137,11 +179,61 @@ class PodTest {
         }
     }
 
-    @Test fun draggingTheCoreUsesDepthAndSpringsBackOnRelease() {
+    @Test fun aTapOnTheFaceFollowsHeadRotationAndLoweredPoses() {
         val viewer = ModelPreview()
+        val views = listOf(ModelView.DEFAULT, ModelView.DEFAULT.orbit(0.062f, 0.045f),
+            ModelView.DEFAULT.orbit(-0.05f, -0.077f).transform(0.5f, 0.5f, 1.22f))
         for (slot in RoomModels.pods) {
             val actor = PixelStack.character(slot)
-            val view = ModelView.DEFAULT.orbit(0.04f, 0.015f)
+            for (phase in listOf("idle", "working", "question", "failed", "disconnected", "stopped")) {
+                val pose = PixelStack.pose(phase, 600L, character = actor)
+                for (view in views) {
+                    viewer.render(actor, pose, view)
+                    val x = viewer.anchors.x("head")
+                    val y = viewer.anchors.y("head")
+                    assertEquals(TouchZone.CENTER, viewer.hit(x, y), "${actor.id} $phase $view")
+                }
+            }
+        }
+    }
+
+    @Test fun pullingToTheCornersMeetsSoftResistanceBeforeTheSilhouetteIsClipped() {
+        val viewer = ModelPreview()
+        val side = ModelPreview.SIZE
+        val extremes = listOf(0f, 1f, -1f)
+        for (slot in RoomModels.pods) {
+            val actor = PixelStack.character(slot)
+            for (view in listOf(ModelView.DEFAULT, ModelView.DEFAULT.orbit(-0.065f, 0.048f))) {
+                for (dx in extremes) for (dy in extremes) {
+                    if (dx == 0f && dy == 0f) continue
+                    viewer.render(actor, StackPose(), view)
+                    val x = viewer.anchors.x("head")
+                    val y = viewer.anchors.y("head")
+                    assertTrue(viewer.beginDrag(x, y), actor.id)
+                    viewer.dragBy(dx, dy)
+                    val pixels = viewer.render(actor, StackPose(), view)
+                    val clipped = pixels.indices.firstOrNull { i ->
+                        pixels[i] ushr 24 > 0 &&
+                            (i % side !in 3 until side - 3 || i / side !in 3 until side - 3)
+                    }
+                    assertNull(clipped, "${actor.id} $view $dx $dy")
+                    if (dx != 0f) assertTrue((viewer.anchors.x("head") - x) * dx > 0.01f)
+                    if (dy != 0f) assertTrue((viewer.anchors.y("head") - y) * dy > 0.01f)
+                    viewer.endDrag(false)
+                }
+            }
+        }
+    }
+
+    @Test fun draggingTheCheeksUsesDepthAndSpringsBackOnRelease() {
+        val viewer = ModelPreview()
+        val views = listOf(
+            ModelView.DEFAULT,
+            ModelView.DEFAULT.orbit(0.04f, 0.015f),
+            ModelView.DEFAULT.orbit(-0.07f, -0.053f).transform(0.5f, 0.5f, 1.25f),
+        )
+        for (slot in RoomModels.pods) for (view in views) {
+            val actor = PixelStack.character(slot)
             assertTrue(ModelPreview.hasJoints(actor.id))
             viewer.render(actor, StackPose(), view)
             val x = viewer.anchors.x("head")

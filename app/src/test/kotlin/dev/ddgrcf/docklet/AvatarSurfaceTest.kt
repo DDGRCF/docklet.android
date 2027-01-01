@@ -521,6 +521,17 @@ class AvatarSurfaceTest {
             last.assertIsSelected()
         }
         preview("pod-arc")
+        val expand = compose.onNodeWithText(tr(R.string.avatar_more))
+        val collapse = compose.onNodeWithText(tr(R.string.avatar_fewer))
+        fun tile(label: Int) = compose.onNodeWithContentDescription(tr(label))
+        tile(R.string.agent_avatar_pod_folio).assertIsDisplayed()
+        expand.performScrollTo().performClick()
+        tile(R.string.agent_avatar_pod_compass).performScrollTo().performClick()
+        collapse.performScrollTo().performClick()
+        tile(R.string.agent_avatar_pod_compass).assertIsSelected()
+        tile(R.string.agent_avatar_pod_arc).assertIsDisplayed()
+        tile(R.string.agent_avatar_pod_orbit).assertIsDisplayed()
+        tile(R.string.agent_avatar_pod_folio).assertDoesNotExist()
         compose.onNodeWithText(tr(R.string.avatar_more)).performScrollTo().performClick()
         compose.onNodeWithContentDescription(tr(R.string.agent_avatar_pod_bud))
             .performScrollTo().performClick().assertIsSelected()
@@ -577,8 +588,8 @@ class AvatarSurfaceTest {
     }
 
     @Test fun podSignalsFitSmallSurfacesAndToolBadges() {
-        val sizes = listOf(20, 30, 34, 46, 52)
-        val phases = listOf("still", "working", "approval", "question", "failed")
+        val sizes = listOf(20, 30, 32, 34, 46, 52)
+        val phases = listOf("still", "working", "done", "approval", "question", "failed")
         val dark = mutableStateOf(false)
         compose.setContent {
             DockletTheme(darkTheme = dark.value) {

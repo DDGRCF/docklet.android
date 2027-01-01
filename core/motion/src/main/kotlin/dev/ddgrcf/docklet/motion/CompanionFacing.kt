@@ -5,7 +5,7 @@ import kotlin.math.abs
 import kotlin.math.sign
 import kotlin.random.Random
 
-/** 自主转向与检查器相机独立。以屏幕表达状态的机芯只做侧前方的小幅扫视。 */
+/** 自主转向与检查器相机独立。小泊只在正面小幅转头，保留眼神和表情。 */
 internal class CompanionFacing(seed: Int, body: CompanionBody) {
     private val frontal = body.build == BodyShape.POD
     private val random = Random(seed)

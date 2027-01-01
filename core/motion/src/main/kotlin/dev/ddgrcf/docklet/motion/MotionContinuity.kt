@@ -62,8 +62,7 @@ internal class MotionContinuity(private val body: CompanionBody) {
                 pawL = (blended.pawL + carry(from.pawL, before.pawL, 0.45f)).coerceIn(0f, 5.2f),
                 pawR = (blended.pawR + carry(from.pawR, before.pawR, 0.45f)).coerceIn(0f, 5.2f),
                 balanceX = target.balanceX, balanceY = target.balanceY, depth = target.depth,
-                panelSource = if (body.build == BodyShape.POD) PodSignal.of(from).code else -1,
-                panelBlend = if (body.build == BodyShape.POD) u else 1f,
+                faceMix = if (body.build == BodyShape.POD) body.blendExpressions(from, target, u) else emptyList(),
                 settling = true,
             )
         } else {

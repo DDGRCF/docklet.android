@@ -49,7 +49,7 @@ internal object HiResSculpt {
         } else if (input.slipPhase != 0f) {
             c.buf.batch.signature(body.slot, input.slipPhase, c.anchors, sliding = true)
         }
-        // 小泊把表情与状态直接绘在玻璃后方，不在屏幕外再叠一枚徽标。
+        // 小泊通过五官和轮廓表现状态，保持脸部无遮挡。
         if (shape != BodyShape.POD) PixelStack.queueMarks(character.id, input, c)
         c.contact = pose.ao
         c.finish(out, pose.outline && shape != BodyShape.POD, maskScratch)

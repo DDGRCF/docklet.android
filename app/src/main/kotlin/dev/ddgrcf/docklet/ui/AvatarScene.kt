@@ -75,7 +75,7 @@ internal fun AvatarScene(studio: Color?, content: @Composable BoxScope.() -> Uni
     }
 }
 
-/** 机芯使用连续色阶。漫反射从左上方进入，台面只反射少量外壳颜色。 */
+/** 小泊使用连续色阶。漫反射从左上方进入，台面只反射少量角色主色。 */
 private fun DrawScope.drawStudio(accent: Color, night: Boolean) {
     val base = if (night) Color(0xFF191B24) else Color(0xFFF2F3F7)
     val top = lerp(base, accent, if (night) 0.14f else 0.08f)

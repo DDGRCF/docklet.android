@@ -63,20 +63,28 @@ private fun avatarCharacterLabel(id: String): String = when (id) {
     else -> id
 }
 
-private class AvatarSection(val title: Int, catalog: List<Int>, val featured: List<Int>) {
-    private val all = featured + (catalog - featured.toSet())
-
-    fun visible(selected: Int, expanded: Boolean): List<Int> = when {
-        expanded -> all
-        selected in all && selected !in featured -> featured.dropLast(1) + selected
-        else -> featured
-    }
+private class AvatarSection(
+    val title: Int,
+    private val all: List<Int>,
+    private val compact: (Int) -> List<Int>,
+) {
+    fun visible(selected: Int, expanded: Boolean): List<Int> =
+        if (expanded) all else compact(selected)
 }
 
+private fun featuredSection(title: Int, catalog: List<Int>, featured: List<Int>) =
+    AvatarSection(title, featured + (catalog - featured.toSet())) { selected ->
+        if (selected in catalog && selected !in featured) featured.dropLast(1) + selected else featured
+    }
+
 private val groups = listOf(
-    AvatarSection(R.string.agent_avatar_group_blocks, RoomModels.blocks, listOf(18, 20, 25)),
-    AvatarSection(R.string.agent_avatar_group_heads, RoomModels.heads, listOf(28, 30, 32)),
-    AvatarSection(R.string.agent_avatar_group_pods, RoomModels.pods, listOf(54, 55, 56)),
+    featuredSection(R.string.agent_avatar_group_blocks, RoomModels.blocks, listOf(18, 20, 25)),
+    featuredSection(R.string.agent_avatar_group_heads, RoomModels.heads, listOf(28, 30, 32)),
+    featuredSection(
+        R.string.agent_avatar_group_pods,
+        listOf(54, 57, 58, 59, 60, 61, 55, 56, 62),
+        listOf(54, 57, 58),
+    ),
 )
 
 internal fun avatarGroup(slot: Int) = RoomModels.section(slot)
@@ -125,7 +133,7 @@ internal fun AvatarGallery(
         val columns = 3
         val space = 10.dp
         val width = minOf(112.dp, (maxWidth - space * (columns - 1)) / columns)
-        // 为分类、上下间距和收起按钮各自留出空间。同一屏展开时第一行保持原位。
+        // 为分类、上下间距和收起按钮各自留出空间。展开时保持图块尺寸。
         val fixed = 48.dp + 16.dp + space * 2 + 48.dp + 12.dp
         val tile = minOf(width, ((available - fixed) / 3).coerceAtLeast(72.dp))
         Column(Modifier.align(Alignment.TopCenter).selectableGroup(), verticalArrangement = Arrangement.spacedBy(space)) {

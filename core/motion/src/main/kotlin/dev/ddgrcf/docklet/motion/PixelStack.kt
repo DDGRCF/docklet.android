@@ -140,9 +140,8 @@ data class StackPose(
     internal val taskPulse: Float = 0f,
     internal val taskScan: Float = 0f,
     val settling: Boolean = false,
-    /** 屏内笔画随关节连续过渡，时钟和目标状态始终使用当前帧。 */
-    internal val panelSource: Int = -1,
-    internal val panelBlend: Float = 1f,
+    /** 五官和形变共用的表情权重，稳态从当前片段直接取值。 */
+    internal val faceMix: List<Float> = emptyList(),
 )
 
 /** 只改变栅格尺寸，姿态、相机和归一化锚点保持一致。 */

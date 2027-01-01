@@ -149,15 +149,23 @@ class CompanionSceneTest {
 
     @Test fun noBackgroundOrPropsAreAddedToTheBodyInAnyState() {
         for (actor in PixelStack.characters) {
-            // 小泊的任务图标在玻璃内变化，外部覆盖范围须与默认姿态相同。
+            // 场景本身不应叠加图层。小泊随任务形变，逐像素对照同表情的独立姿态。
             val frame = SceneFrame(clock = 12f, facing = if (actor.id == "cube_cat") -frontYaw(actor.id) else 0f)
             val raw = PixelStack.renderFrame(actor, StackPose()).copyOf()
             for (state in CompanionState.entries) {
                 val pose = StackPose().inScene(actor.id, frame.copy(state = state))
-                val actual = PixelStack.renderFrame(actor, pose)
-                if (actor.body.build == BodyShape.POD) {
-                    assertTrue(raw.indices.all { (raw[it] ushr 24) == (actual[it] ushr 24) }, actor.id)
-                } else assertContentEquals(raw, actual, actor.id)
+                val expected = if (actor.isPod) {
+                    val clip = when (state) {
+                        CompanionState.FREE, CompanionState.ENGAGED -> "idle"
+                        CompanionState.WORKING -> "working"
+                        CompanionState.WAITING -> "approval"
+                        CompanionState.SLEEPING -> "stopped"
+                        CompanionState.UNAVAILABLE -> "disconnected"
+                        CompanionState.WATCHING -> "monitoring"
+                    }
+                    PixelStack.renderFrame(actor, StackPose(clip = clip)).copyOf()
+                } else raw
+                assertContentEquals(expected, PixelStack.renderFrame(actor, pose), "${actor.id} $state")
             }
         }
     }

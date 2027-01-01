@@ -71,13 +71,17 @@ class ModelPreview {
         with(canvas) {
             val u = dx.coerceIn(-1f, 1f) * SIZE / sx
             val v = dy.coerceIn(-1f, 1f) * SIZE / sy
+            if (rig.side == SculptPods.CHEEK) {
+                // 软组织可以在 3D 中自由移动，屏幕位移由解算器沿当前视线反投影。
+                rig.pullX = (rig.pullX + u).coerceIn(-42f, 42f)
+                rig.pullUp = (rig.pullUp - v).coerceIn(-20f, 48f)
+                return
+            }
             val det = m00 * m11 - m01 * m10
             val localX = if (abs(det) > 0.35f) (u * m11 - v * m01) / det else u * m00 + v * m10
             val localY = if (abs(det) > 0.35f) (v * m00 - u * m10) / det else u * m01 + v * m11
-            val floating = rig.side == SculptPods.CORE
-            val limit = if (floating) 42f else 24f
-            rig.pullX = (rig.pullX + localX).coerceIn(-limit, limit)
-            rig.pullUp = (rig.pullUp - localY).coerceIn(-20f, if (floating) 48f else 12f)
+            rig.pullX = (rig.pullX + localX).coerceIn(-24f, 24f)
+            rig.pullUp = (rig.pullUp - localY).coerceIn(-20f, 12f)
         }
     }
 
@@ -124,7 +128,7 @@ class ModelPreview {
         with(canvas) {
             val u = (px - ox) / sx
             val v = (py - oy) / sy
-            val w = depth / sz
+            val w = (depth - oz) / sz
             val localX = m00 * u + m10 * v + m20 * w
             val localY = m01 * u + m11 * v + m21 * w
             return when {

@@ -29,7 +29,7 @@ internal fun AvatarInspector(identity: AgentIdentity, phase: String, controller:
     val currentCamera by rememberUpdatedState(camera)
     val actor = PixelStack.character(identity.portrait)
     val hint = tr(when {
-        actor.isPod -> R.string.avatar_core_hint
+        actor.isPod -> R.string.avatar_cheek_hint
         ModelPreview.hasJoints(actor.id) -> R.string.avatar_joint_hint
         else -> R.string.agent_avatar_drag_hint
     })

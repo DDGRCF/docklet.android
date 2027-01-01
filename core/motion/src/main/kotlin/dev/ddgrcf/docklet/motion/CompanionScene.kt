@@ -78,7 +78,7 @@ class CompanionScene(id: String, seed: Int = Random.nextInt()) {
         if (entering || now - started >= duration) {
             val free = input.state == CompanionState.FREE
             facing.aim(free, resume, entering)
-            // 完成或被触摸后先收回机芯。仍然立刻接收下一个工作、提问或审批事件。
+            // 完成或被触摸后先回正头部。仍然立刻接收下一个工作、提问或审批事件。
             pause = if (free && entering && !resume && body.build == BodyShape.POD) 440L else 0L
             val old = previousFrame
             if (resume) {

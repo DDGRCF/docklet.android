@@ -28,7 +28,7 @@ object PodPreview {
             }
         }
 
-        // 独立实例避免九款共用上一帧惯性。状态中途插入提问和审批，检查收势与笔画形变。
+        // 独立实例避免九款共用上一帧惯性。状态中途插入提问和审批，检查收势与表情形变。
         val status = actors.map { CompanionMotion(it.id, it.id.hashCode()) }
         export(output, "task", RATE * 12) { i, frame, ms ->
             val (activity, phase) = when {

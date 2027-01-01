@@ -30,7 +30,7 @@
 | [scripts/](scripts/) | Android 专用工具，包括协议同步、引擎分包和 JNI 检查 | `sync-proto.sh`、`engine-pack.py` |
 | [gradle/](gradle/) | Gradle Wrapper 配置和依赖版本 | `libs.versions.toml` |
 
-**依赖方向**　`app` 负责组装。群聊只依赖 `core:protocol`，由 App 的 `WorkstationGroups.kt` 接入工作站能力。群聊页面不调用单聊 ViewModel 或终端。基础模块不反向引用 `app`。伙伴渲染由 `core:motion` 使用 `core:stack`。
+**依赖方向**　`app` 负责组装。群聊只依赖 `core:protocol`，由 App 的 `WorkstationGroups.kt` 接入工作站能力。群聊页面不调用单聊 ViewModel 或终端。基础模块不反向引用 `app`。伙伴渲染由 `core:motion` 使用 `core:stack`。小泊的状态映射与过渡见 [SculptPods.kt](core/motion/src/main/kotlin/dev/ddgrcf/docklet/motion/SculptPods.kt)，三维曲面、毛绒与取景见 [avatar/src/pod](../avatar/src/pod/)。
 
 ### 应用内部
 
