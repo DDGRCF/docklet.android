@@ -35,7 +35,7 @@ class DatabaseTest {
     }
 
     @Test
-    fun transcriptWindowKeepsWholeTurnsAndRestoresOldAnchors() = runTest {
+    fun transcriptWindowKeepsWholeTurnsAndSignalsMissingAnchors() = runTest {
         val dao = db.messageDao()
         val rows = (1L..1000L).map { i ->
             MessageEntity("b", "c", i, if (i % 12 == 1L) "ROLE_USER" else "ROLE_ASSISTANT", "[]", createdMs = i, model = null)
@@ -50,7 +50,8 @@ class DatabaseTest {
         assertEquals(rows.takeLast(100), dao.observeWindow("b", "c", start).first())
         assertEquals(793L, dao.windowStart("b", "c", start - 1, 99))
         assertEquals(0L, dao.windowStart("b", "c", 75, 99))
-        assertEquals(rows, dao.observeWindow("b", "c", 1001).first())
+        assertEquals(emptyList<MessageEntity>(), dao.observeWindow("b", "c", 1001).first())
+        assertEquals(rows, dao.observeWindow("b", "c", 0).first())
     }
 
     private lateinit var db: DockletDatabase

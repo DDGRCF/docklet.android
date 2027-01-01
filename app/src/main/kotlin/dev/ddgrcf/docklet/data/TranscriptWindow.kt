@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.takeWhile
 
 /** One observer owns one conversation. Keep a stable lower bound as new rows arrive. */
 internal class TranscriptWindow(
@@ -24,13 +25,18 @@ internal class TranscriptWindow(
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observe(): Flow<List<MessageEntity>> = through.flatMapLatest { request ->
         flow {
-            val bound = request ?: Long.MAX_VALUE
-            val first = if (bound == 0L) 0L else {
-                val floor = pageFloor(dao.recentSizes(bridge, conversation, bound))
-                maxOf(floor, dao.windowStart(bridge, conversation, bound, 99))
+            var bound = request ?: Long.MAX_VALUE
+            while (true) {
+                val first = if (bound == 0L) 0L else {
+                    val floor = pageFloor(dao.recentSizes(bridge, conversation, bound))
+                    maxOf(floor, dao.windowStart(bridge, conversation, bound, 99))
+                }
+                start = first
+                // 起点失效后从新尾部重新计算。真实空会话以 0 为起点，仍持续观察。
+                emitAll(dao.observeWindow(bridge, conversation, first).takeWhile { first == 0L || it.isNotEmpty() })
+                if (first == 0L) break
+                bound = Long.MAX_VALUE
             }
-            start = first
-            emitAll(dao.observeWindow(bridge, conversation, first))
         }
     }.flowOn(Dispatchers.IO)
 

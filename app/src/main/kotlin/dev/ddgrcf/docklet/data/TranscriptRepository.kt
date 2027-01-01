@@ -8,6 +8,7 @@ import dev.ddgrcf.docklet.core.store.MessageEntity
 import dev.ddgrcf.docklet.core.store.DockletDatabase
 import dev.ddgrcf.docklet.proto.v1.Frame
 import dev.ddgrcf.docklet.proto.v1.GetMessagesRequest
+import dev.ddgrcf.docklet.proto.v1.GetMessagesResponse
 import dev.ddgrcf.docklet.proto.v1.Message
 import dev.ddgrcf.docklet.proto.v1.MessageAnchor
 import dev.ddgrcf.docklet.proto.v1.ResetReason
@@ -34,9 +35,12 @@ internal fun compactionTail(
 /** 唯一的历史分页和实时消息入库入口。每个会话的历史请求串行，推送独立写入。 */
 internal class TranscriptRepository(
     private val db: DockletDatabase,
-    private val socketManager: RelaySocketManager,
     private val json: Json,
+    private val request: suspend (String, (Long) -> Frame) -> Frame,
 ) {
+    constructor(db: DockletDatabase, socket: RelaySocketManager, json: Json) :
+        this(db, json, { bridge, build -> socket.request(bridge, build = build) })
+
     companion object {
         /** Enough to paint the tail of a conversation without downloading all of it. */
         const val FIRST_PAGE_LIMIT: Int = 40
@@ -62,7 +66,17 @@ internal class TranscriptRepository(
         }
     }
 
-    private val syncLocks = Array(64) { Mutex() }
+    // 旧缓存的最大序号可能高于实时推送，单看最大行的快照无法发现中途写入。
+    private class SyncSlot {
+        val history = Mutex()
+        val writes = Mutex()
+        var watching: Pair<String, String>? = null
+        var pushedThrough = 0L
+    }
+
+    private val slots = Array(64) { SyncSlot() }
+    private fun slot(bridge: String, conv: String) =
+        slots[(bridge.hashCode() * 31 + conv.hashCode()) and slots.lastIndex]
 
     /**
      * Pulls the conversation tail.
@@ -81,10 +95,14 @@ internal class TranscriptRepository(
         replaceTail: Boolean = false,
     ): Boolean {
         val queued = System.nanoTime()
-        val lock = syncLocks[(bridgeId.hashCode() * 31 + convId.hashCode()) and syncLocks.lastIndex]
-        return lock.withLock {
+        val slot = slot(bridgeId, convId)
+        return slot.history.withLock {
             val start = System.nanoTime()
             try {
+                slot.writes.withLock {
+                    slot.watching = bridgeId to convId
+                    slot.pushedThrough = 0L
+                }
                 fetchWindow(bridgeId, tool, convId, sid, forceTailRefresh, replaceTail)
             } finally {
                 ChatTrace.i(
@@ -102,7 +120,8 @@ internal class TranscriptRepository(
     ): Boolean {
         val snapshot = db.messageDao().latestMessages(bridgeId, convId, 1).firstOrNull()
         val cachedMax = snapshot?.seq ?: 0L
-        val tailPage = cachedMax == 0L || replaceTail
+        // 协议要求正向游标携带有效锚点。没有原生 ID 时直接校验尾页。
+        val tailPage = snapshot?.messageId.isNullOrBlank() || replaceTail
         // Overlap one record in the existing request. Zero would switch to a tail page.
         var after = if (tailPage) 0L else (cachedMax - 1L).coerceAtLeast(1L)
         var pendingCompactSeq: Long? = null
@@ -131,9 +150,9 @@ internal class TranscriptRepository(
         var cursor = after
         var base = cachedMax
         var expectedTail = snapshot
-        var replacing = replaceTail
+        var replacing = replaceTail || (tailPage && snapshot != null)
         while (true) {
-            val body = socketManager.request(bridgeId) { id ->
+            val body = request(bridgeId) { id ->
                 Frame(id = id, get_messages = GetMessagesRequest(
                     tool = tool, conversation_id = convId,
                     after_seq = cursor.takeIf { it > 0 },
@@ -176,7 +195,16 @@ internal class TranscriptRepository(
                 high == null && pendingCompactSeq != null && cursor < base -> cursor
                 else -> null
             }
-            val merge = dao.mergeHistoryPage(bridgeId, convId, base, rows, replacing, prune, expectedTail)
+            val merge = if (replacing && high != null && high < base) {
+                val verified = verifyShortTail(bridgeId, tool, convId, expectedTail, body)
+                val slot = slot(bridgeId, convId)
+                slot.writes.withLock {
+                    val confirmed = verified && slot.pushedThrough <= high
+                    ChatTrace.i("history.reset", "conv=$convId cached=$base remote=$high pushed=${slot.pushedThrough} confirmed=$confirmed")
+                    if (!confirmed) HistoryMerge.REJECTED
+                    else dao.mergeHistoryPage(bridgeId, convId, base, rows, true, null, expectedTail, high)
+                }
+            } else dao.mergeHistoryPage(bridgeId, convId, base, rows, replacing, prune, expectedTail)
             if (merge == HistoryMerge.UNCHANGED) return false
             val applied = merge == HistoryMerge.APPLIED
             if (replacing || !applied || rows.any { it.seq > base }) {
@@ -193,6 +221,36 @@ internal class TranscriptRepository(
         }
     }
 
+    // 旧尾部序号作为游标。优先验证新尾页中的锚点，Bridge 只需返回越界状态。
+    // 整页均无原生 ID 时，用旧锚点要求 Bridge 明确报告改写，并逐条对照返回的尾页。
+    private suspend fun verifyShortTail(
+        bridge: String, tool: String, conv: String, previous: MessageEntity?, page: GetMessagesResponse,
+    ): Boolean {
+        val messages = page.messages
+        if (previous == null || page.latest_seq <= 0 || page.latest_seq != messages.lastOrNull()?.seq ||
+            messages.zipWithNext().any { (a, b) -> a.seq + 1 != b.seq }
+        ) return false
+        val known = messages.lastOrNull { it.id.isNotBlank() }
+        val anchor = when {
+            known != null -> MessageAnchor(seq = known.seq, message_id = known.id)
+            previous.messageId.isNotBlank() -> MessageAnchor(seq = previous.seq, message_id = previous.messageId)
+            else -> return false
+        }
+        val proof = request(bridge) { id ->
+            Frame(id = id, get_messages = GetMessagesRequest(
+                tool = tool, conversation_id = conv, after_seq = previous.seq, anchor = anchor,
+                limit = if (known != null) 1 else FIRST_PAGE_LIMIT,
+            ))
+        }.messages ?: return false
+        if (proof.latest_seq != page.latest_seq) return false
+        return if (known != null) {
+            proof.reset_reason == ResetReason.RESET_REASON_CURSOR_AHEAD && proof.messages.isEmpty() && !proof.has_more
+        } else {
+            proof.reset_reason == ResetReason.RESET_REASON_HISTORY_REWRITE &&
+                proof.messages == messages && proof.has_more == page.has_more
+        }
+    }
+
     /** Backfills one older page so scrolling up does not require the whole transcript up front. */
     suspend fun fetchOlderMessages(
         bridgeId: String,
@@ -205,7 +263,7 @@ internal class TranscriptRepository(
         if (oldest == null || oldest <= 1L) return false
         val tail = db.messageDao().latestMessages(bridgeId, convId, 1).firstOrNull() ?: return false
         if (tail.messageId.isBlank()) return false
-        val resp = socketManager.request(bridgeId) { id ->
+        val resp = request(bridgeId) { id ->
             Frame(
                 id = id,
                 get_messages = GetMessagesRequest(
@@ -249,10 +307,16 @@ internal class TranscriptRepository(
         }
         val rows = msgs.map { it.toEntity(bridgeId, convId, sid) }
         val hasCompactStart = msgs.any { msg -> msg.parts.any { it.system_event?.kind == "compact_started" } }
-        if (hasCompactStart || (rows.size > 1 && owners.isNotEmpty())) {
-            db.messageDao().saveChanged(bridgeId, convId, rows)
-        } else {
-            db.messageDao().upsertAll(rows)
+        val slot = slot(bridgeId, convId)
+        slot.writes.withLock {
+            if (slot.watching == (bridgeId to convId)) {
+                slot.pushedThrough = maxOf(slot.pushedThrough, rows.maxOf { it.seq })
+            }
+            if (hasCompactStart || (rows.size > 1 && owners.isNotEmpty())) {
+                db.messageDao().saveChanged(bridgeId, convId, rows)
+            } else {
+                db.messageDao().upsertAll(rows)
+            }
         }
         ChatTrace.i(
             "repo.incoming",

@@ -129,10 +129,10 @@ interface MessageDao {
     )
     suspend fun windowStart(bridge: String, conversation: String, through: Long, skip: Int): Long
 
-    // A reset can remove the anchor. In that case expose the replacement transcript immediately.
+    // 起点被重置移除时返回空窗口，交给 TranscriptWindow 重新计算分页，避免读取全部历史。
     @Query(
-        "SELECT * FROM messages WHERE bridgeId = :bridge AND convId = :conversation AND seq >= " +
-            "COALESCE((SELECT seq FROM messages WHERE bridgeId = :bridge AND convId = :conversation AND seq = :start), 0) " +
+        "SELECT * FROM messages WHERE bridgeId = :bridge AND convId = :conversation AND seq >= :start " +
+            "AND (:start = 0 OR EXISTS (SELECT 1 FROM messages WHERE bridgeId = :bridge AND convId = :conversation AND seq = :start)) " +
             "ORDER BY seq ASC",
     )
     fun observeWindow(bridge: String, conversation: String, start: Long): Flow<List<MessageEntity>>
@@ -271,6 +271,7 @@ interface MessageDao {
     suspend fun mergeHistoryPage(
         bridgeId: String, convId: String, expectedMax: Long, items: List<MessageEntity>,
         reset: Boolean, pruneAfter: Long?, expectedTail: MessageEntity? = null,
+        confirmedTail: Long? = null,
     ): HistoryMerge {
         val current = latestMessages(bridgeId, convId, 1).firstOrNull()
         if ((current?.seq ?: 0L) != expectedMax || (expectedTail != null && current != expectedTail)) {
@@ -294,7 +295,11 @@ interface MessageDao {
                     old.createdMs == remote.createdMs &&
                     (old.messageId.isNotBlank() || old.partsJson == remote.partsJson)
             }
-            if (sameChain && bySeq.keys.max() < current.seq) return HistoryMerge.REJECTED
+            if (sameChain && bySeq.keys.max() < current.seq) {
+                // 只裁掉 Bridge 确认已越界的缓存，保留前面已加载的分页。
+                if (expectedTail == null || confirmedTail != bySeq.keys.max()) return HistoryMerge.REJECTED
+                deleteMessagesAfterSeq(bridgeId, convId, confirmedTail)
+            }
             // 窗口刷新仅覆盖已确认的行，保留用户之前加载的更早分页。
             if (!sameChain) resetMessages(bridgeId, convId)
         }
