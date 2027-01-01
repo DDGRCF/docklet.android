@@ -40,8 +40,8 @@ android {
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
-        versionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 113
-        versionName = providers.gradleProperty("versionName").orNull ?: "0.4.9"
+        versionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 114
+        versionName = providers.gradleProperty("versionName").orNull ?: "0.4.10"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
