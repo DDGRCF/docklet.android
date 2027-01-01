@@ -32,7 +32,7 @@ class MotionProjectionTest {
     }
 
     @Test fun autonomousMotionSettlesButTheSameTiltStillMovesEveryState() {
-        val actor = PixelStack.character(5)
+        val actor = PixelStack.character(23)
         val source = StackPose(oriented = true, shakeX = 1f, bobY = 1f, pawL = 2f, animSec = 0.3f)
         val sleeping = source.copy(mood = "stopped", rest = 1f)
         val working = source.copy(mood = "working")
@@ -58,7 +58,7 @@ class MotionProjectionTest {
     }
 
     @Test fun connectionAndSubtaskStatesObserveWithoutTypingCelebratingOrSleeping() {
-        val actor = PixelStack.character(4)
+        val actor = PixelStack.character(18)
         for (action in listOf("monitoring", "disconnected", "connecting", "interrupting")) {
             assertEquals(action, PixelStack.resolveAction(action))
             assertTrue(PixelStack.isLoopingAction(action))
@@ -66,7 +66,6 @@ class MotionProjectionTest {
             assertEquals(action, pose.mood)
             assertEquals(0f, pose.rest)
             assertEquals(0f, pose.excitement)
-            assertFalse(pose.laptop)
             assertNull(pose.badge)
             assertEquals(0f, pose.pawL)
             assertEquals(0f, pose.pawR)
@@ -74,11 +73,11 @@ class MotionProjectionTest {
     }
 
     @Test fun wakingFromALongFrameDoesNotAccelerateTheLastSecondOfSleep() {
-        val dragon = PixelStack.character(9)
+        val flyer = PixelStack.character(21)
         fun wake(next: String): StackPose {
             val track = MotionTrack(3)
-            track.sample(dragon, "stopped", 0)
-            return track.sample(dragon, next, 1000L)
+            track.sample(flyer, "stopped", 0)
+            return track.sample(flyer, next, 1000L)
         }
         val sleep = wake("stopped")
         val work = wake("working")
@@ -86,17 +85,16 @@ class MotionProjectionTest {
         assertEquals(sleep.animSec, work.animSec)
         assertTrue(sleep.blink)
         assertEquals("working", work.clip)
-        assertFalse(work.laptop)
         assertNull(work.badge)
     }
 
     @Test fun lowFrameRateDoesNotSlowSleepAndTheOrbitContinuesThroughWakeUp() {
-        val dragon = PixelStack.character(9)
+        val flyer = PixelStack.character(21)
         fun sample(step: Long): StackPose {
             val track = MotionTrack(17)
-            var pose = track.sample(dragon, "stopped", 0)
-            for (now in step..6000L step step) pose = track.sample(dragon, "stopped", now)
-            val awake = track.sample(dragon, "working", 6016)
+            var pose = track.sample(flyer, "stopped", 0)
+            for (now in step..6000L step step) pose = track.sample(flyer, "stopped", now)
+            val awake = track.sample(flyer, "working", 6016)
             assertTrue(awake.orbitSec > pose.orbitSec && awake.orbitSec - pose.orbitSec < 0.04f)
             return pose
         }

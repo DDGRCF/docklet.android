@@ -21,7 +21,9 @@ import androidx.test.core.app.ApplicationProvider
 import dev.ddgrcf.docklet.core.store.HistoryEntity
 import dev.ddgrcf.docklet.core.store.SessionEntity
 import dev.ddgrcf.docklet.i18n.tr
+import dev.ddgrcf.docklet.motion.MotionContext
 import dev.ddgrcf.docklet.motion.PixelStack
+import dev.ddgrcf.docklet.motion.RoomModels
 import dev.ddgrcf.docklet.proto.v1.ToolInfo
 import dev.ddgrcf.docklet.proto.v1.Workspace
 import dev.ddgrcf.docklet.ui.*
@@ -36,6 +38,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.Shadows.shadowOf
@@ -48,9 +51,9 @@ import org.robolectric.shadows.ShadowDialog
 @Config(sdk = [30], qualifiers = "zh-rCN-w360dp-h720dp")
 class AvatarSurfaceTest {
     @get:Rule val compose = createComposeRule()
-    private val deer = AgentIdentity("pi", 15, "小鹿")
-    private val bird = AgentIdentity("codex", 14, "赤凤")
-    private val lion = AgentIdentity("claude", 3, "小狮子")
+    private val knight = AgentIdentity("pi", 20, "骑士")
+    private val owl = AgentIdentity("codex", 25, "木枭")
+    private val king = AgentIdentity("claude", 35, "国王")
 
     private val bridge = "avatar-entry"
     private val store by lazy { AgentIdentities(ApplicationProvider.getApplicationContext(), bridge) }
@@ -81,9 +84,9 @@ class AvatarSurfaceTest {
         compose.onNodeWithText(tr(R.string.avatar_more)).performScrollTo().performClick()
     }
 
-    private fun pickFox() {
+    private fun pickArcade() {
         expandGallery()
-        compose.onNodeWithContentDescription("小狐狸").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithContentDescription(tr(R.string.agent_avatar_cube_arcade)).performScrollTo().performClick().assertIsSelected()
     }
 
     @Test fun queuedHeaderDrawsOnlyTheLatestPoseAndReusesBothBuffers() {
@@ -92,7 +95,7 @@ class AvatarSurfaceTest {
             override fun dispatch(context: CoroutineContext, block: Runnable) { pending.add(block) }
         }
         val controller = AgentAvatarController(greet = false)
-        val actor = PixelStack.character(5)
+        val actor = PixelStack.character(23)
         val firstPose = PixelStack.pose("idle", 0L)
         val input = mutableStateOf(firstPose to 0L)
         val visible = mutableStateOf(true)
@@ -154,8 +157,8 @@ class AvatarSurfaceTest {
             DockletTheme(darkTheme = false) {
                 Surface(color = androidx.compose.ui.graphics.Color.White) {
                     Row(Modifier.testTag("shared_pair")) {
-                        if (showHeader.value) AgentAvatar(bird, 60.dp, "approval", controller = ctrl, shareFrame = true)
-                        MirroredAgentAvatar(bird, 60.dp, ctrl)
+                        if (showHeader.value) AgentAvatar(owl, 60.dp, "approval", controller = ctrl, shareFrame = true)
+                        MirroredAgentAvatar(owl, 60.dp, ctrl)
                     }
                 }
             }
@@ -192,7 +195,7 @@ class AvatarSurfaceTest {
         val sensors = shadowOf(app.getSystemService(SensorManager::class.java))
         val gravity = SensorBuilder.newBuilder().setType(Sensor.TYPE_GRAVITY).build()
         sensors.addSensor(gravity)
-        val actors = listOf(bird, bird.copy(portrait = 9, name = "青龙"))
+        val actors = listOf(owl, owl.copy(portrait = 21, name = "宇航员"))
         val controllers = actors.mapIndexed { i, _ -> AgentAvatarController(greet = false, motionSeed = 41 + i) }
         compose.setContent {
             DockletTheme(darkTheme = false) {
@@ -252,8 +255,8 @@ class AvatarSurfaceTest {
         sensors.addSensor(linear)
         val current = AvatarSession("codex", "", "active").key
         val past = AvatarSession("codex", "past", "").key
-        store.save(current, bird)
-        store.save(past, deer.copy(tool = "codex"))
+        store.save(current, owl)
+        store.save(past, knight.copy(tool = "codex"))
         workstation()
         compose.mainClock.advanceTimeBy(500)
         fun sample(sensor: Sensor, ms: Long, x: Float, y: Float, z: Float) {
@@ -279,13 +282,13 @@ class AvatarSurfaceTest {
         }
         val currentCtrl = visibleController(current)
         compose.onNode(
-            hasContentDescription(ToolVisuals.label(bird.tool)) and hasAnyAncestor(hasContentDescription(bird.name)),
+            hasContentDescription(ToolVisuals.label(owl.tool)) and hasAnyAncestor(hasContentDescription(owl.name)),
             useUnmergedTree = true,
         ).assertIsDisplayed()
-        val upright = imageOf(bird.name)
+        val upright = imageOf(owl.name)
         val atRest = currentCtrl.timeline.last!!.pose.animSec
         awaitFrame { currentCtrl.timeline.last!!.pose.animSec > atRest + .15f }
-        awaitFrame { !upright.sameAs(imageOf(bird.name)) }
+        awaitFrame { !upright.sameAs(imageOf(owl.name)) }
         compose.runOnIdle {
             for (ms in 120L..400L step 20L) sample(gravity, ms, -4.9f, 8.5f, 0f)
         }
@@ -297,13 +300,13 @@ class AvatarSurfaceTest {
         compose.onNodeWithText("全部历史 (1)").performClick()
         // 切换标签后，历史行完成组合并且首帧就绪，才能检查它独立的传感器响应。
         val pastCtrl = visibleController(past)
-        val before = imageOf(deer.name)
+        val before = imageOf(knight.name)
         compose.runOnIdle {
             assertTrue("历史会话应订阅线性加速度", sensors.hasListener(AvatarSensorHub, linear))
             for (ms in 1000L..1120L step 20L) sample(linear, ms, 0f, 0f, -9f)
         }
         awaitFrame { pastCtrl.timeline.last!!.pose.depth < -.1f }
-        awaitFrame { !before.sameAs(imageOf(deer.name)) }
+        awaitFrame { !before.sameAs(imageOf(knight.name)) }
         compose.runOnIdle {
             for (ms in 1140L..3000L step 20L) sample(linear, ms, 0f, 0f, 0f)
         }
@@ -322,13 +325,13 @@ class AvatarSurfaceTest {
         compose.onNodeWithText("当前任务").performTouchInput { longClick() }
         preview("live-menu")
         compose.onNodeWithText("编辑头像").assertIsDisplayed().performClick()
-        pickFox()
+        pickArcade()
         compose.runOnIdle { live.value = live.value.copy(convId = "confirmed") }
         compose.onNodeWithText("保存").performClick()
         val confirmed = AvatarSession("codex", "confirmed", "active")
         val past = AvatarSession("codex", "past", "").key
         compose.runOnIdle {
-            assertEquals(8, store.getOrNull(confirmed.key)?.portrait)
+            assertEquals(22, store.getOrNull(confirmed.key)?.portrait)
             assertNull(store.getOrNull(confirmed.pending))
             assertNull(store.getOrNull(past))
         }
@@ -337,11 +340,11 @@ class AvatarSurfaceTest {
         preview("history-menu")
         compose.onNodeWithText("编辑头像").assertIsDisplayed().performClick()
         expandGallery()
-        compose.onNodeWithContentDescription("小垂耳狗").performScrollTo().performClick()
+        compose.onNodeWithContentDescription(tr(R.string.agent_avatar_cube_tv)).performScrollTo().performClick()
         compose.onNodeWithText("保存").performClick()
         compose.runOnIdle {
-            assertEquals(6, store.getOrNull(past)?.portrait)
-            assertEquals(8, store.getOrNull(confirmed.key)?.portrait)
+            assertEquals(19, store.getOrNull(past)?.portrait)
+            assertEquals(22, store.getOrNull(confirmed.key)?.portrait)
         }
     }
 
@@ -352,12 +355,12 @@ class AvatarSurfaceTest {
         entry.assertIsDisplayed()
         preview("start")
         entry.performClick()
-        pickFox()
+        pickArcade()
         compose.onNodeWithText("保存").performClick()
         compose.onNodeWithText("claude").performClick()
         entry.performClick()
         expandGallery()
-        compose.onNodeWithContentDescription("小狐狸").performScrollTo().assertIsNotSelected()
+        compose.onNodeWithContentDescription(tr(R.string.agent_avatar_cube_arcade)).performScrollTo().assertIsNotSelected()
         compose.onNodeWithContentDescription("关闭").performClick()
         compose.onNodeWithText("codex").performClick()
         compose.onNodeWithText("启动会话").performClick()
@@ -365,7 +368,7 @@ class AvatarSurfaceTest {
         compose.runOnIdle {
             assertTrue(store.neighbors("").isEmpty())
             starts.single()("sid", "created")
-            assertEquals(8, store.getOrNull(target.key)?.portrait)
+            assertEquals(22, store.getOrNull(target.key)?.portrait)
             assertNull(store.getOrNull(target.pending))
             assertNull(store.getOrNull(AvatarSession("claude", "created", "sid").key))
         }
@@ -377,18 +380,18 @@ class AvatarSurfaceTest {
         val entry = compose.onNodeWithTag("start_agent_avatar")
         start()
         entry.performClick()
-        pickFox()
+        pickArcade()
         compose.onNodeWithContentDescription("关闭").performClick()
         entry.performClick()
         expandGallery()
-        compose.onNodeWithContentDescription("小狐狸").performScrollTo().assertIsNotSelected().performClick()
+        compose.onNodeWithContentDescription(tr(R.string.agent_avatar_cube_arcade)).performScrollTo().assertIsNotSelected().performClick()
         compose.onNodeWithText("保存").performClick()
         compose.onNodeWithText("启动会话").performClick()
         // 第一次没有成功回调。重新创建时应是干净的草稿。
         start()
         entry.performClick()
         expandGallery()
-        compose.onNodeWithContentDescription("小狐狸").performScrollTo().assertIsNotSelected().performClick()
+        compose.onNodeWithContentDescription(tr(R.string.agent_avatar_cube_arcade)).performScrollTo().assertIsNotSelected().performClick()
         compose.onNodeWithText("保存").performClick()
         compose.onNodeWithTag("start_shell_terminal_button").performClick()
         compose.runOnIdle {
@@ -401,10 +404,10 @@ class AvatarSurfaceTest {
     @Test fun eachCategoryOpensWithThreeChoicesAndCanRevealAllNine() {
         compose.setContent {
             DockletTheme(darkTheme = false) {
-                AgentAvatarEditor(deer, true, {}, { _, _ -> }, {})
+                AgentAvatarEditor(knight, true, {}, { _, _ -> }, {})
             }
         }
-        val tabs = listOf("人偶", "神兽", "方块", "大头", "精灵", "宠物").map {
+        val tabs = listOf("方块", "大头", "小泊").map {
             compose.onNodeWithText(it).fetchSemanticsNode()
         }
         for ((left, right) in tabs.zipWithNext()) {
@@ -416,83 +419,60 @@ class AvatarSurfaceTest {
             androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.RadioButton,
         ))
         for ((category, image) in listOf(
-            R.string.agent_avatar_group_creatures to "animals",
-            R.string.agent_avatar_group_figurines to "dolls",
             R.string.agent_avatar_group_blocks to "blocks",
             R.string.agent_avatar_group_heads to "heads",
-            R.string.agent_avatar_group_sprites to "sprites",
-            R.string.agent_avatar_group_pets to "pets",
+            R.string.agent_avatar_group_pods to "pods",
         )) {
             compose.onNodeWithText(tr(category)).performScrollTo().performClick()
             choices.assertCountEquals(3)
-            if (category == R.string.agent_avatar_group_figurines) {
-                compose.onNodeWithContentDescription(tr(R.string.agent_avatar_lion)).assertExists()
-                compose.onNodeWithContentDescription(tr(R.string.agent_avatar_robot)).assertExists()
-                compose.onNodeWithContentDescription(tr(R.string.agent_avatar_cat)).assertExists()
-            } else if (category == R.string.agent_avatar_group_pets) {
-                compose.onNodeWithContentDescription(tr(R.string.agent_avatar_pet_panda)).assertExists()
-                compose.onNodeWithContentDescription(tr(R.string.agent_avatar_pet_capybara)).assertExists()
-                compose.onNodeWithContentDescription(tr(R.string.agent_avatar_pet_lion)).assertExists()
-            }
             preview("compact-$image")
             expandGallery()
             choices.assertCountEquals(9)
-            if (category == R.string.agent_avatar_group_figurines) {
-                compose.onNodeWithContentDescription(tr(R.string.agent_avatar_panda)).assertExists()
-                compose.onNodeWithContentDescription(tr(R.string.agent_avatar_capybara)).assertExists()
-                compose.onNodeWithContentDescription(tr(R.string.agent_avatar_bunny)).assertExists()
-            } else if (category == R.string.agent_avatar_group_pets) {
-                compose.onNodeWithContentDescription(tr(R.string.agent_avatar_pet_robot)).assertExists()
-                compose.onNodeWithContentDescription(tr(R.string.agent_avatar_pet_bunny)).assertExists()
-                compose.onNodeWithContentDescription(tr(R.string.agent_avatar_robot)).assertDoesNotExist()
-            }
             compose.onNodeWithText(tr(R.string.avatar_fewer)).performScrollTo().performClick()
             choices.assertCountEquals(3)
         }
     }
 
-    @Test fun livePreviewAndGroupPlayUseTheSelectedAnimal() {
+    @Test fun livePreviewAndGroupPlayUseTheSelectedModel() {
         compose.setContent {
             DockletTheme(darkTheme = false) {
-                AgentAvatarEditor(deer, true, {}, { _, _ -> }, {},
-                    groupPeers = listOf("bird" to bird, "lion" to lion))
+                AgentAvatarEditor(knight, true, {}, { _, _ -> }, {},
+                    groupPeers = listOf("owl" to owl, "king" to king))
             }
         }
         compose.mainClock.advanceTimeBy(500)
         compose.onNodeWithTag("avatar_inspector").assertIsDisplayed()
         preview("editor")
-        val selectedDeer = compose.onNodeWithContentDescription(tr(R.string.agent_avatar_spirit_deer))
-        selectedDeer.performScrollTo().assertIsDisplayed().assertIsSelected()
-        val end = compose.onNodeWithContentDescription(tr(R.string.agent_avatar_star_jellyfish))
+        val selectedKnight = compose.onNodeWithContentDescription(tr(R.string.agent_avatar_cube_knight))
+        selectedKnight.performScrollTo().assertIsDisplayed().assertIsSelected()
+        val end = compose.onNodeWithContentDescription(tr(R.string.agent_avatar_cube_core))
         end.assertDoesNotExist()
         val more = compose.onNodeWithText(tr(R.string.avatar_more))
         more.performScrollTo().performClick()
         end.performScrollTo().assertIsDisplayed().performClick().assertIsSelected()
         compose.onNodeWithText(tr(R.string.avatar_fewer)).performScrollTo().performClick()
         end.performScrollTo().assertIsDisplayed().assertIsSelected()
-        selectedDeer.performScrollTo().performClick().assertIsSelected()
+        selectedKnight.performScrollTo().performClick().assertIsSelected()
         end.assertDoesNotExist()
         more.performScrollTo().performClick()
         preview("gallery")
         for ((category, last, name) in listOf(
-            Triple(R.string.agent_avatar_group_figurines, R.string.agent_avatar_fox, "dolls"),
             Triple(R.string.agent_avatar_group_blocks, R.string.agent_avatar_cube_core, "blocks"),
             Triple(R.string.agent_avatar_group_heads, R.string.agent_avatar_head_king, "heads"),
-            Triple(R.string.agent_avatar_group_sprites, R.string.agent_avatar_blazing_ape, "sprites"),
-            Triple(R.string.agent_avatar_group_pets, R.string.agent_avatar_pet_fox, "pets"),
+            Triple(R.string.agent_avatar_group_pods, R.string.agent_avatar_pod_bud, "pods"),
         )) {
             compose.onNodeWithText(tr(category)).performScrollTo().performClick()
             compose.onNodeWithContentDescription(tr(last)).performScrollTo().assertIsDisplayed().performClick().assertIsSelected()
             preview(name)
         }
-        compose.onNodeWithText(tr(R.string.agent_avatar_group_creatures)).performScrollTo().performClick()
-        selectedDeer.performScrollTo().performClick().assertIsSelected()
-        compose.onNodeWithText(tr(R.string.avatar_care)).performScrollTo().performClick()
+        compose.onNodeWithText(tr(R.string.agent_avatar_group_blocks)).performScrollTo().performClick()
+        selectedKnight.performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithText(tr(R.string.avatar_care)).assertIsDisplayed().performClick()
         preview("care")
-        compose.onNodeWithText(tr(R.string.avatar_room)).performScrollTo().performClick()
+        compose.onNodeWithText(tr(R.string.avatar_room)).assertIsDisplayed().performClick()
         compose.waitUntil(6000) { compose.onAllNodesWithTag("room_playfield").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText(bird.name).assertExists()
-        compose.onNodeWithText(lion.name).assertExists()
+        compose.onNodeWithText(owl.name).assertExists()
+        compose.onNodeWithText(king.name).assertExists()
         preview("stage")
     }
 
@@ -503,7 +483,7 @@ class AvatarSurfaceTest {
                 Dialog(onDismissRequest = {}) {
                     Surface {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            for (identity in listOf(bird, deer, lion, AgentIdentity("pi", 16, "九尾"))) {
+                            for (identity in listOf(owl, knight, king, AgentIdentity("pi", 30, "柴犬"))) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     for (size in sizes) {
                                         AgentAvatar(identity, size.dp, badgeTool = identity.tool.takeIf { size >= 34 },
@@ -516,9 +496,119 @@ class AvatarSurfaceTest {
                 }
             }
         }
-        for (size in sizes) compose.onNodeWithTag("avatar_15_$size")
+        for (size in sizes) compose.onNodeWithTag("avatar_20_$size")
             .assertWidthIsEqualTo(size.dp).assertHeightIsEqualTo(size.dp)
         preview("small")
+    }
+
+    @Test fun scrollingToTheLastPodKeepsTheWholeInspectorInView() {
+        val night = mutableStateOf(false)
+        compose.setContent {
+            DockletTheme(darkTheme = night.value) {
+                AgentAvatarEditor(AgentIdentity("codex", 54, "Mira"), true, {}, { _, _ -> }, {})
+            }
+        }
+        compose.mainClock.advanceTimeBy(500)
+        val inspector = compose.onNodeWithTag("avatar_inspector").assertIsDisplayed()
+        val original = inspector.fetchSemanticsNode().boundsInRoot
+        val last = compose.onNodeWithContentDescription(tr(R.string.agent_avatar_pod_bud))
+        fun verifyVisible() {
+            for (item in listOf(inspector, compose.onNodeWithText("Mira"), last,
+                compose.onNodeWithText(tr(R.string.avatar_care)), compose.onNodeWithText(tr(R.string.avatar_room)))) {
+                val node = item.assertIsDisplayed().fetchSemanticsNode()
+                assertEquals(node.size.height.toFloat(), node.boundsInRoot.height, 1f)
+            }
+            last.assertIsSelected()
+        }
+        preview("pod-arc")
+        compose.onNodeWithText(tr(R.string.avatar_more)).performScrollTo().performClick()
+        compose.onNodeWithContentDescription(tr(R.string.agent_avatar_pod_bud))
+            .performScrollTo().performClick().assertIsSelected()
+        inspector.assertIsDisplayed()
+        val visible = inspector.fetchSemanticsNode().boundsInRoot
+        assertEquals(original.height, visible.height, 1f)
+        assertEquals(original.width, visible.width, 1f)
+        verifyVisible()
+        preview("pod-bud")
+        compose.runOnIdle { night.value = true }
+        val less = compose.onNodeWithText(tr(R.string.avatar_fewer)).performScrollTo()
+        verifyVisible()
+        preview("pod-bud-night")
+        less.performClick()
+        verifyVisible()
+        compose.onNodeWithText(tr(R.string.avatar_more)).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h480dp")
+    fun compactHeightAndLargeTextStillAllowSelectingAndSavingTheLastPod() = checkCompactEditor("pod-small")
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h480dp")
+    fun compactHeightWithLongLabelsKeepsTheEditorActionsReachable() = checkCompactEditor("pod-english")
+
+    private fun checkCompactEditor(snapshot: String) {
+        var saved: AgentIdentity? = null
+        RuntimeEnvironment.setFontScale(1.65f)
+        compose.setContent {
+            DockletTheme(darkTheme = false) {
+                AgentAvatarEditor(AgentIdentity("codex", 54, "Mira"), true, {}, { chosen, _ -> saved = chosen }, {})
+            }
+        }
+        compose.mainClock.advanceTimeBy(500)
+        preview(snapshot)
+        val profile = compose.onNodeWithText("Mira").performScrollTo().assertIsDisplayed()
+        profile.assertWidthIsAtLeast(64.dp)
+        val care = compose.onNodeWithText(tr(R.string.avatar_care)).assertIsDisplayed()
+        assertTrue(care.fetchSemanticsNode().boundsInRoot.top >= profile.fetchSemanticsNode().boundsInRoot.bottom)
+        compose.onNodeWithText(tr(R.string.avatar_more)).performScrollTo().performClick()
+        val bud = compose.onNodeWithContentDescription(tr(R.string.agent_avatar_pod_bud))
+        bud.performScrollTo().assertIsDisplayed().performClick().assertIsSelected()
+        preview("$snapshot-end")
+        for (label in listOf(R.string.agent_avatar_group_blocks, R.string.agent_avatar_group_heads, R.string.agent_avatar_group_pods)) {
+            val tab = compose.onNodeWithText(tr(label)).assertIsDisplayed().fetchSemanticsNode()
+            assertEquals(tab.size.width.toFloat(), tab.boundsInRoot.width, 1f)
+        }
+        val title = compose.onNodeWithText(tr(R.string.agent_avatar_edit)).fetchSemanticsNode().boundsInRoot
+        val save = compose.onNodeWithText(tr(R.string.agent_avatar_apply)).assertIsDisplayed()
+        assertTrue("title overlaps Save", title.right + 8f <= save.fetchSemanticsNode().boundsInRoot.left)
+        save.performClick()
+        assertEquals(62, saved?.portrait)
+    }
+
+    @Test fun podSignalsFitSmallSurfacesAndToolBadges() {
+        val sizes = listOf(20, 30, 34, 46, 52)
+        val phases = listOf("still", "working", "approval", "question", "failed")
+        val dark = mutableStateOf(false)
+        compose.setContent {
+            DockletTheme(darkTheme = dark.value) {
+                Dialog(onDismissRequest = {}) {
+                    Surface {
+                        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            for (slot in RoomModels.pods) {
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    sizes.forEachIndexed { index, size ->
+                                        AgentAvatar(AgentIdentity("codex", slot, PixelStack.character(slot).id), size.dp,
+                                            phases[index], Modifier.testTag("pod_${slot}_$size"),
+                                            motionContext = MotionContext.LIST,
+                                            badgeTool = if (size >= 34) "codex" else null)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for (night in listOf(false, true)) {
+            compose.runOnIdle { dark.value = night }
+            for (slot in RoomModels.pods) {
+                for (size in sizes) compose.onNodeWithTag("pod_${slot}_$size")
+                    .assertIsDisplayed().assertWidthIsEqualTo(size.dp).assertHeightIsEqualTo(size.dp)
+            }
+            preview(if (night) "pods-dark" else "pods-light")
+        }
     }
 
     private fun preview(name: String) {

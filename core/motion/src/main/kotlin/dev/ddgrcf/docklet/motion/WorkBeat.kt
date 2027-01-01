@@ -102,13 +102,7 @@ internal class WorkBeat private constructor(
                 else -> p.focus
             },
         )
-        val posed = when {
-            body == null -> target
-            body.slot in 9..17 -> body.creatureWork(target, this)
-            body.build == BodyShape.FIGURINE -> body.figurineWork(target, this)
-            body.build == BodyShape.BLOCK || body.build == BodyShape.HEAD -> body.blockWork(target, this)
-            else -> target
-        }
+        val posed = body?.rig?.dynamics?.work(target, this) ?: target
         // 搜索、分派为单次动作。首尾目标回到原姿势，禁止结束后留住最后一个探身。
         return if (weight == 1f) posed else PixelStack.lerpPose(p, posed, weight)
     }

@@ -10,7 +10,7 @@ internal object NativeRig {
     /** 角色目录只提供增益。按同一姿态一次限制视线、颈部、两耳和附件的转角。 */
     fun turn(
         pose: StackPose, frame: SceneFrame, body: CompanionBody?, group: Int, model: Int,
-        gaze: Float, neck: Float, bank: Float, lag: Float, listen: Float = 0f,
+        gaze: Float, neck: Float, bank: Float, lag: Float,
     ): StackPose {
         if (pose.rest >= 1f || (frame.turning == 0f && frame.turnBank == 0f && frame.turnLag == 0f)) return pose
         val d = SculptCanvas.acquireBuffer().jointMix
@@ -33,8 +33,7 @@ internal object NativeRig {
         d[16] = neck
         d[17] = bank
         d[18] = lag
-        d[19] = listen
-        solve(7, d, 20)
+        solve(7, d, 19)
         return pose.copy(gazeX = d[0], neck = d[1], earLag = d[2], earLeft = d[3], earRight = d[4])
     }
 }

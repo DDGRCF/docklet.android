@@ -12,7 +12,7 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class AvatarDecisionTest {
-    private val self = DecisionMember("codex", "cat", "calm", "idle")
+    private val self = DecisionMember("codex", "cube_cat", "calm", "idle")
     private val user = ChatTurn.User("user", 5, listOf(UiPart.Text("好了没？")), emptyList())
     private val reply = ChatTurn.Assistant(
         "answer", 6, null, listOf("隐藏"), emptyList(),

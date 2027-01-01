@@ -30,7 +30,7 @@ class BlockWorkTest {
                 if (slot != 21) assertEquals(0f, p.pawL + p.pawR)
                 if (slot == 18 || slot == 21) {
                     val limb = Limb()
-                    limb.prepare(actor, p, slot - 18, HeadRig())
+                    limb.prepare(actor, p, slot - 18)
                     limb.data[37] = p.taskWeight
                     NativeRig.solve(14, limb.data)
                     for (start in listOf(48, 64)) {

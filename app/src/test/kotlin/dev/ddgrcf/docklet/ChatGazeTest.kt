@@ -96,7 +96,7 @@ class ChatGazeUiTest {
 
     @Test fun ongoingWorkCanGlanceWithoutChangingTaskOrLosingImu() {
         val ctrl = AgentAvatarController(greet = false, motionSeed = 42)
-        val actor = PixelStack.character(1)
+        val actor = PixelStack.character(19)
         val start = ctrl.birthMs + 4000L
         ctrl.chatGaze.center = Offset.Zero
         ctrl.chatGaze.point(Offset(300f, 600f), 400, 700)

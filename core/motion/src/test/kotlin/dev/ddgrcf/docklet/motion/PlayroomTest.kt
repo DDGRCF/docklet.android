@@ -32,7 +32,7 @@ class PlayroomTest {
         val pixels = RoomRenderer.platform
         assertTrue(pixels.take(Playroom.WIDTH * 90).all { it == 0 })
         assertEquals(255, pixels[159 * Playroom.WIDTH + 192] ushr 24)
-        val renderer = RoomRenderer(listOf(PixelStack.character(4)))
+        val renderer = RoomRenderer(listOf(PixelStack.character(18)))
         val frame = renderer.render(field(1), 100)
         assertEquals(0, frame.first())
         assertEquals(0, frame.last())
@@ -78,19 +78,11 @@ class PlayroomTest {
     }
 
     @Test fun allRegisteredModelsAreSelectable() {
-        assertEquals(6, RoomModels.sections.size)
+        assertEquals(3, RoomModels.sections.size)
         assertEquals(RoomModels.sections.indices.associateWith { 9 }, RoomModels.slots.groupingBy(RoomModels::section).eachCount())
-        assertEquals(PixelStack.characters.indices.toList(), RoomModels.slots)
+        assertEquals(PixelStack.slots.toList(), RoomModels.slots)
         assertEquals("head_bot", PixelStack.character(27).id)
         assertEquals("head_king", PixelStack.character(35).id)
-        assertEquals((36..44).toList(), RoomModels.sprites)
-        assertTrue(RoomModels.sprites.all { RoomModels.section(it) == 4 })
-        assertEquals((45..53).toList(), RoomModels.pets)
-        assertTrue(RoomModels.pets.all { RoomModels.section(it) == 5 })
-        assertEquals(
-            listOf("leiyi", "gaia", "cassius", "blake", "muse", "puni", "hamoret", "mika", "blazing_ape"),
-            RoomModels.sprites.map { PixelStack.character(it).id },
-        )
         for (id in listOf("codex", "pi", "claude", "agy", "omp", "opencode", "devin", "grok")) {
             assertTrue(PixelStack.defaultSlot(id) in RoomModels.slots)
         }
@@ -154,14 +146,14 @@ class PlayroomTest {
         play.advance(0, Scene.CHAT,Cue.NEUTRAL,0)
         play.poke(0,-1)
         play.advance(64,Scene.CHAT,Cue.NEUTRAL,64)
-        val pose = play.pose(0, PixelStack.character(4),64,false,false)
+        val pose = play.pose(0, PixelStack.character(18),64,false,false)
         assertTrue(pose.earLeft > pose.earRight + 0.24f)
         assertEquals(0f,play.actors[0].jump)
-        assertEquals(0f,play.pose(0,PixelStack.character(4),64,false,true).earLeft)
+        assertEquals(0f,play.pose(0,PixelStack.character(18),64,false,true).earLeft)
     }
 
     @Test fun aTapOnTheRenderedHandRaisesOnlyThatHand() {
-        for (slot in RoomModels.dolls + RoomModels.pets) {
+        for (slot in listOf(18, 23)) {
             val play = field(1)
             val model = PixelStack.character(slot)
             val renderer = RoomRenderer(listOf(model))

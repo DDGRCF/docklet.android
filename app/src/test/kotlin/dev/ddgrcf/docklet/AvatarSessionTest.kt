@@ -65,19 +65,19 @@ class AvatarSessionTest {
         binding.attach(store, next)
         assertNull(store.getOrNull(next.key))
         assertNull(store.getOrNull(otherTool.key))
-        store.save(next.key, robot.copy(portrait = 1, name = "B"))
+        store.save(next.key, robot.copy(portrait = 19, name = "B"))
         store.learn(next.key, "pi", Activity.BOND)
-        store.save(otherTool.key, robot.copy(tool = "codex", portrait = 6))
+        store.save(otherTool.key, robot.copy(tool = "codex", portrait = 30))
         val fresh = AgentIdentities(app, bridge)
         assertEquals(27, fresh.getOrNull(first.key)?.portrait)
         assertEquals(0, fresh.getOrNull(first.key)?.motionGrowth?.steps)
         assertEquals(1, fresh.getOrNull(next.key)?.growth?.steps)
-        assertEquals(6, AgentIdentities.lookup(app, bridge, "a", "shared", "codex")?.portrait)
-        assertEquals(1, AgentIdentities.lookup(app, bridge, "b", "shared", "pi")?.portrait)
+        assertEquals(30, AgentIdentities.lookup(app, bridge, "a", "shared", "codex")?.portrait)
+        assertEquals(19, AgentIdentities.lookup(app, bridge, "b", "shared", "pi")?.portrait)
         fresh.clear(next.key)
         assertNull(AgentIdentities.lookup(app, bridge, "b", "shared", "pi"))
         assertEquals(27, AgentIdentities.lookup(app, bridge, "a", "other", "pi")?.portrait)
-        assertEquals(6, store.getOrNull(otherTool.key)?.portrait)
+        assertEquals(30, store.getOrNull(otherTool.key)?.portrait)
     }
 
     @Test fun rawSidDoesNotOverrideAConfirmedConversationOrGetErased() {
@@ -104,7 +104,7 @@ class AvatarSessionTest {
     }
 
     @Test fun recoveryAndTouchRespectFlightAndSwimming() {
-        for ((id, clip) in listOf("azure_dragon" to "soar", "phoenix" to "soar", "koi_fish" to "swim")) {
+        for ((id, clip) in listOf("cube_astro" to "soar", "cube_owl" to "soar", "head_slime" to "swim")) {
             val dir = AvatarDirector()
             dir.speciesId = id
             dir.onToolResult(true, 1000L)
@@ -127,13 +127,13 @@ class AvatarSessionTest {
         assertTrue(touch.lookY(1100L, -0.5f) > 0f)
         assertEquals(-0.5f, touch.lookX(1600L, -0.5f), 0f)
         for (zone in TouchZone.entries) {
-            val actions = List(15) { touch.reaction(zone, "cat", traits, Feeling.CALM).action }
+            val actions = List(15) { touch.reaction(zone, "cube_cat", traits, Feeling.CALM).action }
             assertTrue(actions.windowed(3).all { it.distinct().size == 3 })
             if (zone == TouchZone.BASE) assertFalse("love" in actions)
             if (zone == TouchZone.TOP) assertFalse("jump" in actions)
         }
         repeat(12) {
-            val gentle = touch.reaction(TouchZone.BASE, "azure_dragon", traits, Feeling.TIRED)
+            val gentle = touch.reaction(TouchZone.BASE, "cube_astro", traits, Feeling.TIRED)
             assertTrue(gentle.action in setOf("nod", "shy", "stretch", "love"))
         }
     }
@@ -153,7 +153,7 @@ class AvatarListTest {
         val a = AvatarSession("codex", "a", "a").key
         val b = AvatarSession("codex", "b", "b").key
         editor.save(a, AgentIdentity("codex", 27, "Momo"))
-        editor.save(b, AgentIdentity("codex", 1, "Coco"))
+        editor.save(b, AgentIdentity("codex", 19, "Coco"))
         compose.setContent {
             DockletTheme(darkTheme = false) {
                 CompositionLocalProvider(LocalAgentIdentities provides list) {
@@ -170,7 +170,7 @@ class AvatarListTest {
         fun avatar(name: String) = compose.onNodeWithContentDescription(name, useUnmergedTree = true)
         avatar("Momo").assertIsDisplayed()
         avatar("Coco").assertIsDisplayed()
-        compose.runOnIdle { editor.save(a, AgentIdentity("codex", 6, "Kiki")) }
+        compose.runOnIdle { editor.save(a, AgentIdentity("codex", 30, "Kiki")) }
         avatar("Momo").assertDoesNotExist()
         avatar("Kiki").assertIsDisplayed()
         avatar("Coco").assertIsDisplayed()

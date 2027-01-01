@@ -6,10 +6,10 @@ import kotlinx.serialization.json.*
 import kotlin.test.*
 
 class RoomPerformanceTest {
-    private fun seat(name: String, body: String = "cat") =
+    private fun seat(name: String, body: String = "cube_cat") =
         RoomSeat(RoomMember(name, Growth(42)), PixelStack.characters.first { it.id == body })
 
-    private val seats = listOf(seat("a"), seat("b", "azure_dragon"), seat("c"))
+    private val seats = listOf(seat("a"), seat("b", "cube_astro"), seat("c"))
     private val visit = Visit()
     private val base = seats.map { PixelStack.pose("idle", 0) }
 

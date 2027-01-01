@@ -5,7 +5,7 @@
 | 任务 | 入口 |
 | --- | --- |
 | 查连接、消息同步、会话与群聊 | [Android 设计](../docs/remote-sync-android.md) |
-| 调整头像 | [Rust 引擎](../avatar/README.md) 和 [Android 适配](app/src/main/rust) |
+| 调整头像 | [造型与交互](../docs/avatar-stack.md) · [动作与预览](core/motion/) · [Rust 引擎](../avatar/README.md) · [Android 适配](app/src/main/rust) |
 | 安装或调试伙伴动作决策模型 | [伙伴本地模型](docs/companion-decision.md) |
 | 构建、设备安装、签名和发布 | [主仓更新流程](../docs/update-workflow.md) |
 

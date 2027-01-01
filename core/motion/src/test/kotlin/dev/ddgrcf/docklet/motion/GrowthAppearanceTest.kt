@@ -5,7 +5,7 @@ import dev.ddgrcf.docklet.motion.growth.Growth
 import kotlin.test.*
 
 class GrowthAppearanceTest {
-    private val slot = PixelStack.characters.indexOfFirst { it.id == "cat" }
+    private val slot = PixelStack.characters.indexOfFirst { it.id == "cube_cat" }
 
     @Test fun habitsAreBoundedAndReversible() {
         var g = Growth(85)

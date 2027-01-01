@@ -11,13 +11,11 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -235,31 +233,32 @@ internal fun MarkdownBlocks(
                     onCopy = { onCopyCode(block.code) },
                     selectionEnabled = selectionEnabled,
                 )
-                is MdBlock.Quote -> Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(IntrinsicSize.Min)
-                        .padding(vertical = 2.dp),
-                ) {
+                is MdBlock.Quote -> {
+                    val stripe = MaterialTheme.colorScheme.outline
+                    // 引用中可以嵌入需要二次组合的预览，按内容实际高度画线。
                     Box(
-                        modifier = Modifier
-                            .width(3.dp)
-                            .fillMaxHeight()
-                            .background(MaterialTheme.colorScheme.outline, RoundedCornerShape(2.dp)),
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    MarkdownBlocks(
-                        blocks = block.blocks,
-                        textColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        onCopyCode = onCopyCode,
-                        nested = true,
-                        selectionEnabled = selectionEnabled,
-                        onLinkClick = onLinkClick,
-                        mediaLinkTargets = mediaLinkTargets,
-                        workspaceCwd = workspaceCwd,
-                        htmlSession = htmlSession,
-                        streaming = streaming,
-                    )
+                        Modifier.fillMaxWidth().padding(vertical = 2.dp).drawBehind {
+                            val width = 3.dp.toPx()
+                            val x = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Ltr) {
+                                width / 2
+                            } else size.width - width / 2
+                            drawLine(stripe, androidx.compose.ui.geometry.Offset(x, 0f),
+                                androidx.compose.ui.geometry.Offset(x, size.height), width)
+                        }.padding(start = 15.dp),
+                    ) {
+                        MarkdownBlocks(
+                            blocks = block.blocks,
+                            textColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            onCopyCode = onCopyCode,
+                            nested = true,
+                            selectionEnabled = selectionEnabled,
+                            onLinkClick = onLinkClick,
+                            mediaLinkTargets = mediaLinkTargets,
+                            workspaceCwd = workspaceCwd,
+                            htmlSession = htmlSession,
+                            streaming = streaming,
+                        )
+                    }
                 }
                 is MdBlock.Bullets -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     block.items.forEach { item ->

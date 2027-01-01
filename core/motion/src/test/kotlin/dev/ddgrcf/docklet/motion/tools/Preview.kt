@@ -25,7 +25,7 @@ fun main(args: Array<String>) {
     val archive = File(file.parentFile, "portraits-$n.zip")
     ZipOutputStream(archive.outputStream().buffered()).use { zip ->
         RoomModels.slots.forEachIndexed { index, slot ->
-            val actor = characters[slot]
+            val actor = PixelStack.character(slot)
             val frame = PixelStack.renderFrame(actor, StackPose())
             catalog.setRGB(index % 6 * n, index / 6 * n, n, n, frame, 0, n)
             tile.setRGB(0, 0, n, n, frame, 0, n)
@@ -52,7 +52,7 @@ fun main(args: Array<String>) {
     val angles = listOf(home, home.orbit(0.095f, 0.11f), home.orbit(-0.105f, -0.045f))
     for ((row, slot) in listOf(27, 28).withIndex()) {
         for ((column, view) in angles.withIndex()) {
-            val frame = preview.render(characters[slot], StackPose(), view)
+            val frame = preview.render(PixelStack.character(slot), StackPose(), view)
             heads.setRGB(column * side, row * side, side, side, frame, 0, side)
         }
     }

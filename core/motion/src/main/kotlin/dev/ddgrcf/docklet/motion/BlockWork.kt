@@ -3,14 +3,7 @@ package dev.ddgrcf.docklet.motion
 import kotlin.math.abs
 
 /** 将同一段任务节奏交给实际可动的部件。姿势随后经过弹簧，绘制时不再推进节拍。 */
-internal fun CompanionBody.blockWork(p: StackPose, beat: WorkBeat): StackPose =
-    when (val model = (rig as BodyRig.Joints).dynamics) {
-        is BlockDynamics -> model.operate(p, beat)
-        is HeadDynamics -> model.attend(p, beat)
-        else -> error("方块伙伴缺少对应骨架 $id")
-    }
-
-private fun BlockDynamics.operate(p: StackPose, beat: WorkBeat): StackPose {
+internal fun BlockDynamics.operate(p: StackPose, beat: WorkBeat): StackPose {
     val scan = beat.scan * beat.attention
     val pulse = beat.pulse
     val approval = beat.action == "approval"
@@ -114,7 +107,7 @@ private fun BlockDynamics.operate(p: StackPose, beat: WorkBeat): StackPose {
     }
 }
 
-private fun HeadDynamics.attend(p: StackPose, beat: WorkBeat): StackPose {
+internal fun HeadDynamics.attend(p: StackPose, beat: WorkBeat): StackPose {
     val scan = beat.scan * beat.attention
     val pulse = beat.pulse
     // 同侧耳朵先响应，另一侧跟随。听取提问时抬单耳，审批时双耳立起等候。

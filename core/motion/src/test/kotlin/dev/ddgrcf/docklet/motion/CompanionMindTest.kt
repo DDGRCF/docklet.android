@@ -55,7 +55,7 @@ class CompanionMindTest {
     }
 
     @Test fun postureAndTempoChangeEvenWhenTheActionStaysTheSame() {
-        val ch = PixelStack.character(5)
+        val ch = PixelStack.character(23)
         fun sample(feeling: Feeling): StackPose {
             val track = MotionTrack()
             track.feeling = feeling

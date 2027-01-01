@@ -110,183 +110,6 @@ private class Gesture(val t: Float) {
 
 // 每段都用本地时间驱动。抬爪、翅展、天线、尾摆等交给原模型的关节解算。
 internal enum class CharacterPlan(vararg clips: Pair<SceneAction, Gesture.() -> Unit>) {
-    PANDA(
-        FORAGE {
-            // 探头寻找竹笋，一爪拨叶，另一爪稍后收拢。
-            follow(1.35f, 0.74f)
-            val brush = beat(2.7f, 0.15f)
-            val gather = beat(2.7f, 0.53f)
-            lower(0.52f + 0.43f * brush)
-            left = 2.8f * brush
-            right = 2.1f * gather
-            close = 1.8f * gather
-            reach = 0.65f * brush
-            crouch = 0.35f * brush
-            earL = -0.32f * beat(5.4f)
-            earR = 0.34f * beat(5.4f, 0.21f)
-        },
-        STRETCH {
-            val lift = 0.5f - 0.5f * cos(1.42f * t)
-            up = lift
-            pitch = 0.13f * lift
-            rise = 1.6f * lift
-            left = 3.5f * lift
-            right = 3.5f * (0.5f - 0.5f * cos(1.42f * t - 0.35f))
-            earL = -0.46f * lift
-            earR = 0.46f * lift
-            lag = 0.2f * sin(1.42f * t)
-        }),
-    CAPYBARA(
-        LOOKOUT {
-            // 耳尖先动，抬鼻探听，再缓缓转身。
-            follow(0.94f, 0.86f)
-            val sniff = beat(3.76f, 0.22f)
-            pitch = 0.08f + 0.035f * sniff
-            up = 0.22f + 0.32f * sniff
-            earL = -0.42f * beat(3.76f)
-            earR = 0.46f * beat(3.76f, 0.11f)
-            lag = -0.3f * neck
-        },
-        STRETCH {
-            val stretch = beat(1.12f)
-            lower(0.66f * stretch)
-            crouch = 0.58f * stretch
-            reach = 0.76f * stretch
-            left = 1.6f * stretch
-            right = 1.6f * beat(1.12f, 0.16f)
-            earL = 0.32f * stretch
-            earR = -0.32f * stretch
-        }),
-    TIGER(
-        LOOKOUT {
-            follow(1.3f)
-            crouch = 0.5f * beat(2.6f)
-            earL = -0.55f * beat(4.5f)
-            earR = 0.48f * beat(4.5f, 0.23f)
-            focus = 0.8f
-        },
-        PLAY {
-            follow(2.1f)
-            val swat = beat(4.2f, 0.19f)
-            left = 3.6f * swat
-            reach = 0.8f * swat
-            crouch = 0.62f * beat(4.2f, -0.3f)
-            lag = -neck
-        }),
-    LION(
-        LOOKOUT {
-            follow(0.96f, 1.08f)
-            pitch = 0.1f
-            up = 0.42f
-            lag = 0.48f * cos(t)
-            earR = 0.6f * beat(3.7f)
-        },
-        STRETCH {
-            val stretch = beat(1.6f)
-            lower(0.78f * stretch)
-            crouch = 0.74f * stretch
-            reach = 0.92f * stretch
-            left = 1.7f * stretch
-            right = 1.7f * beat(1.6f, 0.14f)
-            lag = 0.31f * sin(2.9f * t)
-        }),
-    ROBOT(
-        SCAN {
-            follow(1.75f)
-            up = 0.7f * sin(3.5f * t)
-            earL = 0.55f * beat(5f)
-            earR = 0.55f * beat(5f, 0.42f)
-            focus = 0.82f
-        },
-        TINKER {
-            lower(0.92f)
-            gaze = 0.45f * sin(4.4f * t)
-            left = 2.2f
-            right = 1.2f + 2f * beat(6.5f)
-            close = 1.9f
-            reach = 0.52f * beat(6.5f, 0.24f)
-        }),
-    CAT(
-        // 左右爪轮流按下，手腕的前后差由 DollRig 解算。
-        PLAY {
-            val press = sin(5f * t)
-            lower(0.68f)
-            left = 2.3f + 1.35f * press
-            right = 2.3f - 1.35f * press
-            bank = 0.07f * press
-            close = 0.75f
-            earR = 0.54f * beat(4f)
-        },
-        STRETCH {
-            val arch = 0.52f + 0.42f * sin(t * 1.58f)
-            crouch = arch
-            reach = arch
-            lower(arch)
-            earL = -0.55f * arch
-            earR = 0.55f * arch
-            turn = 0.2f * cos(1.58f * t)
-        }),
-    DOG(
-        SNIFF {
-            follow(2.24f, 0.78f)
-            lower(0.72f + 0.26f * beat(9.2f))
-            crouch = 0.38f
-            reach = 0.45f
-            lag = 0.35f * cos(t * 2.25f)
-        },
-        PLAY {
-            follow(2.5f)
-            up = 0.78f * cos(2.5f * t)
-            right = 3.5f * beat(2.5f, 0.3f)
-            left = 3.1f * beat(2.5f, 1.54f)
-            bank = -0.15f * gaze
-            energy = 0.92f
-        }),
-    BUNNY(
-        FORAGE {
-            lower(0.7f + 0.2f * beat(7.2f))
-            left = 2.4f
-            right = 2.4f
-            close = 2.1f
-            earL = -0.46f * beat(5.8f)
-            earR = 0.37f * beat(5.8f, 0.23f)
-        },
-        LOOKOUT {
-            follow(1.8f)
-            earL = -0.74f * beat(3.6f)
-            earR = 0.74f * beat(3.6f, 0.33f)
-            bank = 0.13f * gaze
-            up = 0.41f
-        }),
-    FOX(
-        SNIFF {
-            follow(1.42f)
-            up = 0.64f + 0.24f * sin(t * 7.8f)
-            pitch = 0.12f
-            earL = 0.5f * gaze
-            earR = 0.45f * gaze
-            lag = -0.4f * gaze
-        },
-        LOOKOUT {
-            follow(1.09f, 1.23f)
-            bank = 0.13f * cos(2.18f * t)
-            earR = 0.6f * beat(4.35f)
-            energy = 0.54f
-        }),
-    NINE_TAIL_FOX(
-        LOOKOUT {
-            follow(1.2f, 1.12f)
-            up = 0.48f * cos(t * 2.4f)
-            lag = -0.72f * sin(1.2f * t - 0.5f)
-            focus = 0.62f
-        },
-        PLAY {
-            follow(2.4f)
-            right = 2.9f * beat(2.4f, 0.25f)
-            left = 2.9f * beat(2.4f, 1.56f)
-            reach = 0.56f * beat(4.8f)
-            lag = -0.7f * sin(t * 2.4f - 0.8f)
-        }),
     CUBE_BOT(
         TINKER {
             lower(0.84f)
@@ -546,6 +369,105 @@ internal enum class CharacterPlan(vararg clips: Pair<SceneAction, Gesture.() -> 
             lower(nod)
             crouch = 0.59f * nod
             lag = 0.58f * sin(2.1f * t - 0.47f)
+        }),
+    POD_ARC(
+        LOOKOUT {
+            follow(1.51f, 0.77f)
+            earL = -0.53f * beat(1.51f)
+            earR = 0.41f * beat(1.51f, 0.18f)
+        },
+        TINKER {
+            lower(beat(2.58f))
+            reach = 0.68f * beat(2.58f, 0.14f)
+            lag = -0.43f * reach
+        }),
+    POD_PLUME(
+        GLIDE {
+            bank = 0.16f * sin(1.85f * t)
+            earL = 0.56f * beat(1.85f)
+            earR = 0.59f * beat(1.85f, 0.31f)
+        },
+        BANK {
+            follow(2.16f, 0.83f)
+            bank = -0.21f * gaze
+            lag = sin(2.16f * t - 0.48f) * 0.5f
+        }),
+    POD_TIDE(
+        SIGNAL {
+            earL = 0.58f * beat(2.5f)
+            earR = 0.66f * beat(2.5f, 0.21f)
+            lag = 0.59f * beat(2.5f, 0.42f)
+        },
+        SCAN {
+            follow(1.29f, 0.95f)
+            rise = 0.58f * cos(t * 2.58f)
+            lag = 0.49f * gaze
+        }),
+    POD_ORBIT(
+        ORBIT {
+            follow(1.61f, 0.62f)
+            earR = 0.68f * cos(t * 1.61f)
+            earL = 0.84f * sin(t * 1.61f - 0.33f)
+        },
+        LOOKOUT {
+            up = 0.78f * beat(1.62f)
+            pitch = 0.08f * up
+            earR = -0.51f * up
+        }),
+    POD_FOLIO(
+        READ {
+            lower(0.44f + 0.27f * beat(2.51f))
+            follow(2.51f, 0.48f)
+            earR = -0.58f * beat(1.25f, 0.28f)
+        },
+        STRETCH {
+            earL = 0.66f * beat(1.6f)
+            earR = -0.54f * beat(1.6f, 0.27f)
+            up = earL
+        }),
+    POD_BUOY(
+        SIGNAL {
+            bank = 0.13f * sin(t * 2.31f)
+            earL = 0.55f * sin(t * 2.31f - 0.39f)
+            reach = 0.46f * beat(2.31f)
+        },
+        GLIDE {
+            follow(1.17f, 0.56f)
+            rise = 1.16f * cos(t * 2.34f)
+            earR = 0.54f * sin(t * 2.34f)
+        }),
+    POD_COMPASS(
+        SCAN {
+            follow(1.73f, 0.80f)
+            earL = -0.56f * gaze
+            earR = 0.42f * sin(t * 1.73f - 0.42f)
+        },
+        ORBIT {
+            gaze = 0.85f * cos(t * 1.91f)
+            up = 0.85f * sin(t * 1.91f)
+            earL = -0.68f * up
+        }),
+    POD_LOOP(
+        PLAY {
+            follow(1.4f, 0.63f)
+            earL = 0.58f * cos(t * 1.4f)
+            earR = 0.56f * sin(t * 2.8f)
+        },
+        BANK {
+            bank = 0.14f * sin(t * 1.52f)
+            earR = -0.53f * sin(t * 1.52f - 0.26f)
+            neck = -bank
+        }),
+    POD_BUD(
+        STRETCH {
+            earL = 0.72f * beat(1.34f)
+            earR = 0.65f * beat(1.34f, 0.3f)
+            rise = 0.74f * earL
+        },
+        PLAY {
+            follow(2.15f, 0.72f)
+            earL = 0.66f * gaze
+            earR = -0.64f * sin(t * 2.15f - 0.46f)
         });
 
     val profile = SceneProfile(avatarActions(name))
@@ -564,7 +486,7 @@ internal enum class CharacterPlan(vararg clips: Pair<SceneAction, Gesture.() -> 
 /** 纯方头没有手臂。用原片段的节拍驱动耳、天线、眼座或头饰，不从共用的笑脸猜动作。 */
 internal fun StackPose.headGesture(id: String, action: String): StackPose {
     val body = CompanionBody.requireBody(id)
-    val model = (body.rig as? BodyRig.Joints)?.dynamics as? HeadDynamics ?: return this
+    val model = body.rig.dynamics as? HeadDynamics ?: return this
     val t = elapsedSec
     val progress = when (action) {
         body.signature, "wave", "clap", "salute", "stretch" -> t * 1000f / PixelStack.clipDurationMs(action)

@@ -74,8 +74,10 @@ class ModelPreview {
             val det = m00 * m11 - m01 * m10
             val localX = if (abs(det) > 0.35f) (u * m11 - v * m01) / det else u * m00 + v * m10
             val localY = if (abs(det) > 0.35f) (v * m00 - u * m10) / det else u * m01 + v * m11
-            rig.pullX = (rig.pullX + localX).coerceIn(-24f, 24f)
-            rig.pullUp = (rig.pullUp - localY).coerceIn(-20f, 12f)
+            val floating = rig.side == SculptPods.CORE
+            val limit = if (floating) 42f else 24f
+            rig.pullX = (rig.pullX + localX).coerceIn(-limit, limit)
+            rig.pullUp = (rig.pullUp - localY).coerceIn(-20f, if (floating) 48f else 12f)
         }
     }
 
@@ -136,10 +138,9 @@ class ModelPreview {
 
     companion object {
         const val SIZE = PixelStack.RESOLUTION
-        fun hasJoints(id: String) = when (id.removePrefix("pet_")) {
-            "head_bot", "head_tv", "head_kitty", "head_shiba", "robot", "lion", "cat", "panda", "capybara",
-            "dog", "bunny", "fox", "tiger", "spirit_deer", "nine_tail_fox", "cube_tv" -> true
-            else -> false
+        fun hasJoints(id: String) = when (id) {
+            "head_bot", "head_tv", "head_kitty", "head_shiba", "cube_tv" -> true
+            else -> CompanionBody.find(id)?.build == BodyShape.POD
         }
     }
 }

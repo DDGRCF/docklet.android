@@ -16,7 +16,7 @@ enum class Locomotion(val clip: String) {
         fun actionFor(id: String, request: String) = CompanionBody.find(id)?.action(request) ?: request
 
         internal fun travels(action: String) = when (action) {
-            "jump", "bounce", "hyper_hop", "pounce", "squat", "run", "cartwheel", "flip",
+            "jump", "bounce", "pounce", "squat", "run", "cartwheel", "flip",
             "celebrate", "soar", "swim" -> true
             else -> false
         }

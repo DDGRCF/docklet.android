@@ -106,7 +106,7 @@ internal class AvatarDirector(val mind: CompanionMind = CompanionMind()) {
     private var lastBasePhase: String? = null
 
     /** 当前玩偶物种 ID，用于驱动专属招牌动作、发射锚点与专属像素粒子。 */
-    var speciesId: String = "cat"
+    var speciesId: String = "cube_cat"
         set(value) {
             if (field == value) return
             field = value
@@ -282,21 +282,19 @@ internal class AvatarDirector(val mind: CompanionMind = CompanionMind()) {
         if (activeAction == "antenna_signal") return emitAntennaHint(startMs, activeWindow)
         particles.removeAll { it.signature }
         val burst = PixelStack.signatureBurst(speciesId)
-        val cool = burst == "fire" && speciesId == "azure_dragon"
         for (side in -1..1 step 2) {
             val anchor = when {
                 activeAction == "laser_scan" || burst == "tear" -> if (side < 0) "eyeL" else "eyeR"
-                (burst == "fire" && speciesId != "phoenix") || burst == "bone" || burst == "note" -> "mouth"
+                burst == "fire" || burst == "bone" || burst == "note" -> "mouth"
                 burst == "claw" -> if (side < 0) "pawL" else "pawR"
                 burst == "bolt" && !floats(speciesId) -> "feet"
-                burst == "foxfire" || burst == "fire" -> "body"
                 else -> "head"
             }
             particles += OverflowParticle(
-                kind = if (cool) "spark" else burst, anchor = anchor, signature = true,
+                kind = burst, anchor = anchor, signature = true,
                 x = 0f, y = 0f, vx = side * 34f, vy = -28f, gravity = 32f,
                 bornMs = startMs, lifeMs = 440L, sizeDp = 7f, pixelScale = 1.35f,
-                color = if (cool) Color(0xFF52ECFF) else speciesAccentColor, tintOverride = cool,
+                color = speciesAccentColor,
                 spawnShiftX = side * 5f,
             ).also { it.window = activeWindow }
         }
@@ -463,19 +461,17 @@ internal class AvatarDirector(val mind: CompanionMind = CompanionMind()) {
             }
             "fire" -> {
                 // 龙息由模型沿下颌方向绘制。这里只保留少量余烬，凤凰的火星来自躯干。
-                val phoenix = speciesId == "phoenix"
-                val cool = speciesId == "azure_dragon"
-                repeat(if (phoenix) 6 else 2) { i ->
+                repeat(2) { i ->
                     particles += OverflowParticle(
-                        kind = if (cool) "spark" else "fire",
+                        kind = "fire",
                         x = 0f, y = 0f,
-                        vx = (rng.nextFloat() - 0.5f) * if (phoenix) 90f else 20f,
-                        vy = if (phoenix) -42f else -16f,
+                        vx = (rng.nextFloat() - 0.5f) * 20f,
+                        vy = -16f,
                         gravity = -8f, bornMs = nowMs + 180L + i * 130L,
-                        lifeMs = if (phoenix) 760L else 280L, sizeDp = 8f,
-                        color = if (cool) Color(0xFF52ECFF) else Color(0xFFFF9100),
-                        anchor = if (phoenix) "body" else "mouth",
-                        pixelScale = if (phoenix) 1.8f else 0.85f, tintOverride = cool,
+                        lifeMs = 280L, sizeDp = 8f,
+                        color = Color(0xFFFF9100),
+                        anchor = "mouth",
+                        pixelScale = 0.85f,
                     )
                 }
             }
@@ -538,32 +534,10 @@ internal class AvatarDirector(val mind: CompanionMind = CompanionMind()) {
                 }
                 spawnPixelCrumbs("head", 4, nowMs, -1.57f, 2.2f, 30f, 68f, listOf(speciesBodyColor, Color(0xFFFFE56B)))
             }
-            "foxfire" -> {
-                // 从嘴与身周螺旋飘起同源像素狐火 + 青蓝光粒
-                val foxCols = listOf(Color(0xFF69F6DA), Color(0xFF7CEBFF), Color(0xFFFEFEFA), speciesBodyColor)
-                repeat(count.coerceIn(4, 14)) { i ->
-                    val ang = i * (2f * PI.toFloat() / count.coerceIn(4, 14))
-                    val speed = 34f + rng.nextFloat() * 48f
-                    particles += OverflowParticle(
-                        kind = if (i % 4 == 3) "mini_star" else "foxfire",
-                        x = 0f, y = 0f,
-                        vx = cos(ang) * speed, vy = sin(ang) * speed * 0.6f - 28f,
-                        gravity = -22f,
-                        bornMs = nowMs + i * 32L,
-                        lifeMs = 860L + rng.nextLong(380L),
-                        sizeDp = 11f, color = foxCols[i % foxCols.size],
-                        anchor = if (i % 2 == 0) "mouth" else "body",
-                        pixelScale = 2.6f,
-                        spawnShiftX = cos(ang) * 8f,
-                    )
-                }
-                spawnPixelCrumbs("body", 5, nowMs, -1.57f, 3.0f, 26f, 60f, foxCols, gravity = -10f)
-            }
             else -> {
                 val anc = when (kind) {
                     "note" -> "mouth"
                     "confetti" -> "head"
-                    "heart" -> if (speciesId == "cat" || speciesId == "pet_cat") "mouth" else "head"
                     else -> "head"
                 }
                 repeat(count.coerceIn(1, 16)) { i ->
@@ -875,7 +849,7 @@ internal class AvatarDirector(val mind: CompanionMind = CompanionMind()) {
                 val gesture = rest.sample(nowMs, isNight, mind.fatigue(nowMs), traits)
                 val action = when {
                     (gesture == "coffee" || gesture == "read") &&
-                        (PixelStack.isPureCreature(speciesId) || floats(speciesId)) -> "idle"
+                        floats(speciesId) -> "idle"
                     else -> gesture
                 }
                 if (action == "idle" || action == "stopped") {
@@ -920,7 +894,7 @@ internal class AvatarDirector(val mind: CompanionMind = CompanionMind()) {
     private fun currentHour(): Int = LocalTime.now().hour
 }
 
-/** 轨迹和精灵共用 128 格画幅，靠近边缘时逐渐减速。绘制不能修改共享控制器中的粒子。 */
+/** 轨迹和头像共用 128 格画幅，靠近边缘时逐渐减速。绘制不能修改共享控制器中的粒子。 */
 internal fun particlePosition(origin: Float, distance: Float, margin: Float): Float {
     val room = (if (distance < 0f) origin else 1f - origin) - margin
     if (room <= 0f) return origin

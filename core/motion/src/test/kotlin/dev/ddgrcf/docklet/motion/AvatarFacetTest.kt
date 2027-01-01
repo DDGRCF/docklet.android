@@ -6,8 +6,12 @@ class AvatarFacetTest {
     @Test fun bodyActuallyProjectsItsConfiguredMesh() {
         val c = SculptCanvas.Buffer().canvas
         val failed = mutableListOf<String>()
-        for (slot in RoomModels.slots - RoomModels.sprites.toSet()) {
+        for (slot in RoomModels.slots) {
             val actor = PixelStack.character(slot)
+            if (actor.body.build == BodyShape.POD) {
+                assertNull(actor.detail, actor.id)
+                continue
+            }
             val configured = assertNotNull(actor.detail, actor.id)
             val body = actor.body
             val pose = body.orient(PixelStack.pose("idle", 800L, reduced = false))

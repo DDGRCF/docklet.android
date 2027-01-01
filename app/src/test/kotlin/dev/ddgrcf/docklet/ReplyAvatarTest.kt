@@ -67,7 +67,7 @@ class ReplyAvatarTest {
     @Test fun draftToolAndFinalAnswerShareOneMirrorWithoutOverwritingApproval() {
         val controller = AgentAvatarController(greet = false)
         val store = AgentIdentities(ApplicationProvider.getApplicationContext(), "reply-avatar")
-        store.save("session", AgentIdentity("codex", 14, "赤凤"))
+        store.save("session", AgentIdentity("codex", 25, "木枭"))
         val turns = mutableStateOf<List<ChatTurn>>(listOf(reply(1), prompt(2)))
         val draft = mutableStateOf(StreamingMessageState(active = true, text = "正在处理", ownerSeq = 2))
         compose.setContent {

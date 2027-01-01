@@ -107,7 +107,7 @@ internal class AgentIdentities(
 
     fun save(sessionKey: String, item: AgentIdentity, visit: Visit? = null) {
         if (bridge.isBlank() || sessionKey.isBlank()) return
-        if (item.portrait !in PixelStack.characters.indices) return
+        if (item.portrait !in PixelStack.slots) return
         write(sessionKey, item, "", visit)
     }
 
@@ -165,8 +165,8 @@ internal class AgentIdentities(
             if (bridge.isBlank() || sessionKey.isBlank()) return null
             val k = key(bridge, sessionKey)
             if (!prefs.contains("$k/avatar")) return null
-            val slot = prefs.getInt("$k/avatar", -1)
-            if (slot !in PixelStack.characters.indices) return null
+            val slot = prefs.getInt("$k/avatar", -1).takeIf { it in PixelStack.slots }
+                ?: PixelStack.defaultSlot(tool)
             val normTool = tool.trim().lowercase().ifBlank { "agent" }
             val fallbackName = ToolVisuals.label(normTool)
             val record = prefs.getString("$k/growth", null)

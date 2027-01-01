@@ -93,7 +93,7 @@ internal object NotificationVisuals {
 
     /** 渲染原生 384×384 锐利圆形像素头像（1:1 零缩放，带状态徽章），供通知栏 largeIcon / Person 复用。 */
     internal fun pixelAvatarBitmap(slot: Int, mood: String = "idle", growth: Growth? = null): Bitmap {
-        val safeSlot = slot.coerceIn(0, PixelStack.characters.lastIndex)
+        val safeSlot = slot.takeIf { it in PixelStack.slots } ?: PixelStack.slots.first()
         val cacheKey = "$safeSlot:$mood:${growth?.encode()}"
         pixelAvatarCache.get(cacheKey)?.let { return it }
         return renderAvatar(safeSlot, mood, growth).also { pixelAvatarCache.put(cacheKey, it) }
@@ -113,7 +113,6 @@ internal object NotificationVisuals {
         val pose = StackPose(
             yaw = 0f,
             mood = mood,
-            laptop = mood == "working",
             badge = badge,
         )
         val pixels = PixelStack.renderFrame(ch, pose)

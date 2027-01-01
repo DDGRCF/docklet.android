@@ -1,12 +1,9 @@
 package dev.ddgrcf.docklet.motion
 
 import java.util.ServiceLoader
-import java.util.concurrent.ConcurrentHashMap
 
 /** 头像模型只依赖批量绘制接口。Android 在 app 中注册唯一的实现。 */
 interface AvatarBackend {
-    /** 从 DSK1 的 offset 处开始读取只读网格，同一编号只允许注册相同的内容。 */
-    fun bind(index: Int, bones: Int, bytes: ByteArray, offset: Int): Boolean
     fun draw(
         words: IntArray, used: Int, side: Int, flags: Int, scale: Float,
         pixels: IntArray, depth: FloatArray?, mask: BooleanArray?, parts: ByteArray?,
@@ -20,16 +17,8 @@ internal object RenderPlatform {
         val type = AvatarBackend::class.java
         ServiceLoader.load(type, type.classLoader).single()
     }
-    private val sprites = ConcurrentHashMap<String, SpriteModel>()
-    private fun sprite(id: String) = sprites.computeIfAbsent(id) { key ->
-        val stream = checkNotNull(RenderPlatform::class.java.getResourceAsStream("/docklet/sprites/$key.bin"))
-        val index = RoomModels.sprites.indexOf(CompanionBody.requireBody(key).slot)
-        SpriteModel(stream.use { it.readBytes() }, index, engine)
-    }
-
     private val local = ThreadLocal.withInitial {
         SculptCanvas.Buffer(
-            loadSprite = ::sprite,
             createBatch = ::Batch,
             createStage = ::Stage,
             solveRig = { op, data, count ->

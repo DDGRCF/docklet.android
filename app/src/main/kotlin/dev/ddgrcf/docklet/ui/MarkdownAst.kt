@@ -83,6 +83,18 @@ internal fun parseMarkdownBlocks(source: String): List<MdBlock> {
     return blocks
 }
 
+private fun String.containsOnlyHtmlComments(): Boolean {
+    var start = 0
+    while (start < length) {
+        if (!startsWith("<!--", start)) return false
+        val end = indexOf("-->", start + 4)
+        if (end < 0) return false
+        start = end + 3
+        while (start < length && this[start].isWhitespace()) start++
+    }
+    return true
+}
+
 private fun emitBlocks(nodes: List<ASTNode>, text: CharSequence, out: MutableList<MdBlock>, depth: Int) {
     for (node in nodes) {
         when (node.type) {
@@ -137,7 +149,7 @@ private fun emitBlocks(nodes: List<ASTNode>, text: CharSequence, out: MutableLis
             }
             MarkdownElementTypes.HTML_BLOCK -> {
                 val raw = node.getTextInNode(text).toString().trim()
-                if (raw.isNotEmpty()) out += MdBlock.Html(raw)
+                if (!raw.containsOnlyHtmlComments()) out += MdBlock.Html(raw)
             }
             MarkdownElementTypes.LINK_DEFINITION -> Unit
             else -> {

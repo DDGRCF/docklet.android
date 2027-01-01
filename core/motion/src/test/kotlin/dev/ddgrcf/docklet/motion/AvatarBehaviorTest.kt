@@ -24,9 +24,9 @@ class AvatarBehaviorTest {
     @Test fun eachSpeciesHasAVisibleGrowthPathAndStableReducedFrames() {
         val initial = IntArray(PixelStack.RESOLUTION * PixelStack.RESOLUTION)
         val g = Growth(292).experience(Activity.STUDY).experience(Activity.TRAIN).experience(Activity.BOND)
-        for ((slot, ch) in PixelStack.characters.withIndex()) {
+        for (ch in PixelStack.characters) {
             PixelStack.render(ch, StackPose(), initial)
-            val player = AvatarPlayer(slot, 0, g.encode())
+            val player = AvatarPlayer(ch.body.slot, 0, g.encode())
             val first = player.frame("idle", 123, true).copyOf()
             assertTrue(initial.indices.count { initial[it] != first[it] } > 100, ch.id)
             assertTrue(first.contentEquals(player.frame("idle", 99999, true)))

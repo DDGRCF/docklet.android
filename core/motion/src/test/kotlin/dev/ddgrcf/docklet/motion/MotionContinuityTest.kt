@@ -65,7 +65,6 @@ class MotionContinuityTest {
                 assertTrue(at.settling && at.articulated, label)
                 assertTrue(abs(at.neck - before.neck) < 0.01f, label)
                 assertTrue(abs(at.pawL - before.pawL) < 0.05f, label)
-                assertTrue(abs(at.headLift - before.headLift) < 0.02f, label)
                 assertSame(at, actor.body.articulate(at, FloatArray(25)))
                 val follow = sample(t + 820, CompanionState.WORKING, "working")
                 assertEquals(CompanionState.WORKING, follow.scene?.state, label)
@@ -73,34 +72,12 @@ class MotionContinuityTest {
             }
             val settled = sample(31_200, CompanionState.WORKING, "working")
             assertFalse(settled.settling)
-            assertEquals(0f, settled.headLift)
-            assertEquals(0f, settled.chestDrop)
             assertFalse(sample(40_000, CompanionState.FREE, "idle").settling)
         }
     }
 
-    @Test fun wristsRecoilIndependentlyAndGripOverridesRelease() {
-        for (actor in PixelStack.characters.take(9)) {
-            val track = MotionContinuity(actor.body)
-            track.step(StackPose(), 0)
-            val lifted = StackPose(pawL = 4f)
-            val swing = track.step(lifted, 40)
-            assertTrue(swing.wristL > 0f)
-            assertEquals(0f, swing.wristR)
-            val hold = track.step(lifted, 300)
-            assertTrue(hold.wristL < 0.05f)
-            assertTrue(track.step(StackPose(), 350).wristL < 0f)
-            val grip = track.step(StackPose(gripping = true, pawL = 5.2f, pawR = 5.2f), 360)
-            assertFalse(grip.settling)
-            assertEquals(5.2f, grip.pawL)
-            assertEquals(0f, grip.wristL)
-            assertTrue(track.step(StackPose(), 375).pawL > 4f)
-            assertEquals(0f, track.step(StackPose(), 2000).wristL)
-        }
-    }
-
     @Test fun shortArcAndLiveBalanceSurviveConsecutiveInterruptions() {
-        val motion = MotionContinuity(PixelStack.character(0).body)
+        val motion = MotionContinuity(PixelStack.character(18).body)
         motion.step(StackPose(yaw = 3.12f), 0)
         val work = StackPose(yaw = -3.12f, mood = "working", balanceX = 0.7f, depth = -0.2f)
         val blend = motion.step(work, 80)

@@ -18,18 +18,31 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AvatarGrowthIdentityTest {
+    @Test fun unavailablePortraitKeepsTheSessionProfile() {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val store = AgentIdentities(app, "profile")
+        val profile = AgentIdentity("pi", 18, "Momo", "伙伴", Growth(123, steps = 4, tasks = 4))
+        store.save("chat", profile)
+        val prefs = app.getSharedPreferences(AgentIdentities.PREFS_NAME, Context.MODE_PRIVATE)
+        val key = prefs.all.keys.single { it.startsWith("7:profile:") && it.endsWith("/avatar") }
+        for (slot in listOf(0, 17, 36, 53)) {
+            prefs.edit().putInt(key, slot).apply()
+            assertEquals(profile.copy(portrait = PixelStack.defaultSlot("pi")), store.getOrNull("chat", "pi"))
+        }
+    }
+
     @Test fun allSlotsSurvivePromotionAndNotificationReadsAndRejectOutOfRangeWrites() {
         val app = ApplicationProvider.getApplicationContext<Context>()
         val store = AgentIdentities(app, "catalog")
-        assertEquals(54, PixelStack.characters.size)
-        for (slot in PixelStack.characters.indices) {
+        assertEquals(27, PixelStack.characters.size)
+        for (slot in PixelStack.slots) {
             val session = AvatarSession("pi", "conv-$slot", "sid-$slot")
             val identity = AgentIdentity("pi", slot, PixelStack.character(slot).id)
             store.save(session.pending, identity)
             store.promote(session)
             assertNull(store.getOrNull(session.pending))
             assertEquals(slot, AgentIdentities(app, "catalog").getOrNull(session.key)?.portrait)
-            for (invalid in listOf(-1, 54)) store.save(session.key, identity.copy(portrait = invalid))
+            for (invalid in listOf(-1, 0, 17, 36, 53, 63)) store.save(session.key, identity.copy(portrait = invalid))
             val read = AgentIdentities.lookup(app, "catalog", "conv-$slot", "sid-$slot", "pi")
             assertEquals(slot, read?.portrait)
             assertEquals(identity.name, read?.name)

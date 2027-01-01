@@ -11,16 +11,23 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 import dev.ddgrcf.docklet.ui.theme.DockletThemeExtras
 
 /** 单独缓存静态背景，角色动画只刷新前景。 */
 @Composable
-internal fun AvatarScene(content: @Composable BoxScope.() -> Unit) {
+internal fun AvatarScene(studio: Color?, content: @Composable BoxScope.() -> Unit) {
     val night = DockletThemeExtras.colors.isDark
-    Box(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().heightIn(min = 224.dp).clip(MaterialTheme.shapes.large),
+        contentAlignment = Alignment.Center) {
         Canvas(Modifier.matchParentSize().graphicsLayer()) {
+            if (studio != null) {
+                drawStudio(studio, night)
+                return@Canvas
+            }
             val sky = if (night) listOf(Color(0xFF1E2949), Color(0xFF595E96), Color(0xFF967EAC))
                 else listOf(Color(0xFFB4D9FC), Color(0xFFE4F5FF), Color(0xFFFFF6D7))
             drawRect(Brush.verticalGradient(sky))
@@ -66,4 +73,20 @@ internal fun AvatarScene(content: @Composable BoxScope.() -> Unit) {
         }
         content()
     }
+}
+
+/** 机芯使用连续色阶。漫反射从左上方进入，台面只反射少量外壳颜色。 */
+private fun DrawScope.drawStudio(accent: Color, night: Boolean) {
+    val base = if (night) Color(0xFF191B24) else Color(0xFFF2F3F7)
+    val top = lerp(base, accent, if (night) 0.14f else 0.08f)
+    val floor = lerp(base, accent, if (night) 0.055f else 0.025f)
+    drawRect(Brush.verticalGradient(0f to top, 0.74f to base, 1f to floor))
+    val light = if (night) Color(0xFFB8D1FF).copy(alpha = 0.15f) else Color.White.copy(alpha = 0.94f)
+    drawRect(Brush.radialGradient(
+        listOf(light, light.copy(alpha = 0f)), Offset(size.width * 0.29f, size.height * 0.09f), size.height * 0.97f,
+    ))
+    drawRect(Brush.radialGradient(
+        listOf(accent.copy(alpha = if (night) 0.22f else 0.13f), accent.copy(alpha = 0f)),
+        Offset(size.width * 0.68f, size.height * 0.66f), size.height * 0.66f,
+    ))
 }

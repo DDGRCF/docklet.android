@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -26,8 +27,12 @@ internal fun AvatarInspector(identity: AgentIdentity, phase: String, controller:
     var editingPose by remember(identity.portrait) { mutableStateOf(false) }
     val view = LocalView.current
     val currentCamera by rememberUpdatedState(camera)
-    val hint = tr(if (ModelPreview.hasJoints(PixelStack.character(identity.portrait).id)) R.string.avatar_joint_hint
-        else R.string.agent_avatar_drag_hint)
+    val actor = PixelStack.character(identity.portrait)
+    val hint = tr(when {
+        actor.isPod -> R.string.avatar_core_hint
+        ModelPreview.hasJoints(actor.id) -> R.string.avatar_joint_hint
+        else -> R.string.agent_avatar_drag_hint
+    })
     fun resetView() {
         renderer.endDrag(false)
         camera = ModelView.DEFAULT
@@ -40,9 +45,11 @@ internal fun AvatarInspector(identity: AgentIdentity, phase: String, controller:
     val zoomIn = tr(R.string.avatar_zoom_in)
     val zoomOut = tr(R.string.avatar_zoom_out)
     val reset = tr(R.string.avatar_camera_reset, (camera.zoom * 100).toInt())
-    AvatarScene {
+    val side = if (actor.isPod) 204.dp else 224.dp
+    val studio = if (actor.isPod) Color(actor.paletteArgb[1]) else null
+    AvatarScene(studio) {
         Box(
-            Modifier.size(224.dp).clipToBounds().testTag("avatar_inspector")
+            Modifier.size(side).clipToBounds().testTag("avatar_inspector")
                 .semantics {
                     contentDescription = hint
                     customActions = listOf(
@@ -116,7 +123,7 @@ internal fun AvatarInspector(identity: AgentIdentity, phase: String, controller:
                 },
             contentAlignment = Alignment.Center,
         ) {
-            AgentAvatar(identity, 224.dp, phase, controller = controller, inspector = renderer, camera = camera,
+            AgentAvatar(identity, side, phase, controller = controller, inspector = renderer, camera = camera,
                 editingPose = editingPose)
         }
         if (camera != ModelView.DEFAULT) {

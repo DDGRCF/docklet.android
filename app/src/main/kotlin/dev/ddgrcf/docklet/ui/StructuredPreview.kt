@@ -161,12 +161,14 @@ internal fun StructuredPreview(lang: String, code: String) {
         }
         is DocumentBody.Json -> WorkspaceCodeContent(false, content.data, "preview.json", Modifier.fillMaxSize())
         is DocumentBody.Markdown -> {
+            val session = rememberHtmlSession(code)
             val clipboard = LocalClipboardManager.current
             val context = LocalContext.current
             val handler = LocalMarkdownLinkHandler.current ?: DefaultMarkdownLinkHandler
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(content.blocks.size) { index ->
                     MarkdownBlocks(listOf(content.blocks[index]), MaterialTheme.colorScheme.onSurface,
+                        htmlSession = session,
                         onCopyCode = { clipboard.setText(AnnotatedString(it)) },
                         onLinkClick = { handler.open(context, it) })
                 }

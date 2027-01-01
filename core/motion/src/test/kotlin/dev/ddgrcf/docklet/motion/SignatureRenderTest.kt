@@ -7,7 +7,7 @@ class SignatureRenderTest {
     @Test fun everySignatureIsVisibleInTheActualFrameAndReleasesAtBothEnds() {
         for ((slot, actor) in PixelStack.characters.withIndex()) {
             val body = actor.body
-            assertEquals(slot, body.slot, actor.id)
+            assertEquals(RoomModels.slots[slot], body.slot, actor.id)
             assertEquals(body.signature, body.action("signature"), actor.id)
             val ms = PixelStack.clipDurationMs(body.signature)
             val track = MotionTrack(17)
@@ -32,7 +32,7 @@ class SignatureRenderTest {
 
     @Test fun wakingUpAllowsTheSignatureButGrippingKeepsThePawsInPlace() {
         val c = SculptCanvas.acquireBuffer().canvasFor(AvatarResolution.LIST)
-        for (actor in PixelStack.characters.filterNot { it.body.slot in 36..44 }) {
+        for (actor in PixelStack.characters) {
             val body = actor.body
             val middle = PixelStack.clipDurationMs(body.signature) / 2
             val motion = MotionTrack(7)
@@ -49,22 +49,8 @@ class SignatureRenderTest {
         }
     }
 
-    @Test fun petsTurnToShowTheTailWhileFoxesFaceTheViewerToCast() {
-        fun yaw(slot: Int, phase: Int): Float {
-            val body = PixelStack.character(slot).body
-            val local = PixelStack.clipDurationMs(body.signature) * phase / 16
-            return body.orient(PixelStack.pose(body.signature, local)).yaw
-        }
-        for (i in 0..16) for (slot in listOf(8, 16, 53)) {
-            assertTrue(kotlin.math.abs(yaw(slot, i)) <= 0.55f, "slot=$slot phase=$i")
-        }
-        assertTrue(yaw(51, 8) > 0.9f)
-        assertTrue(yaw(6, 8) < -0.35f)
-        for (slot in listOf(6, 51)) for (i in listOf(0, 16)) assertEquals(0f, yaw(slot, i), 0.001f)
-    }
-
     @Test fun radioWavesFollowBothLampsAndLeaveTheEyesClear() {
-        val ids = setOf("robot", "cube_bot", "head_bot", "pet_robot")
+        val ids = setOf("cube_bot", "head_bot")
         assertEquals(ids, PixelStack.characters.filter { it.body.signature == "antenna_signal" }.map { it.id }.toSet())
         for (actor in PixelStack.characters.filter { it.id in ids }) {
             val anchors = AvatarAnchors()
@@ -88,22 +74,6 @@ class SignatureRenderTest {
                     assertTrue(changed("ear$side", 9) > 16, "${actor.id} $ms $side")
                     assertEquals(0, changed("eye$side", 5), "${actor.id} $ms $side")
                 }
-            }
-        }
-    }
-
-    @Test fun foxfireHasBlueFlamesOnBothSidesEvenWithoutTheAndroidParticleLayer() {
-        for (slot in listOf(8, 16, 53)) {
-            val actor = PixelStack.character(slot)
-            val pose = PixelStack.pose("foxfire", 820L)
-            val n = AvatarResolution.THUMBNAIL.side
-            val pixels = PixelStack.renderFrame(actor, pose, AvatarResolution.THUMBNAIL)
-            for (x in listOf(0, n * 2 / 3)) {
-                var lit = 0
-                for (j in 0 until n) for (i in x until x + n / 3) {
-                    if (pixels[j * n + i] == 0xFF44FFF2.toInt()) lit++
-                }
-                assertTrue(lit >= 12, "${actor.id} $x flame=$lit")
             }
         }
     }

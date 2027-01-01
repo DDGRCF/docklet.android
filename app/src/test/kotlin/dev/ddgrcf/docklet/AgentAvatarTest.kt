@@ -31,7 +31,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AgentAvatarTest {
     @Test fun unchangedPixelsAreReusedOnlyInsideTheSameLiveBuffer() {
-        val source = PixelStack.character(5)
+        val source = PixelStack.character(23)
         val actor = source.copy(paletteArgb = source.paletteArgb.copyOf())
         val buffer = PixelFrameBuffer(null)
         val pose = PixelStack.pose("idle", 240L)
@@ -51,7 +51,7 @@ class AgentAvatarTest {
     }
 
     @Test fun stillFramesKeepTheirPoseWhileInspectorAlwaysRefreshesTheHitMap() {
-        val source = PixelStack.character(5)
+        val source = PixelStack.character(23)
         val actor = source.copy(paletteArgb = source.paletteArgb.copyOf())
         val still = PixelStackCache.still(actor, "idle")
         assertSame(still, PixelStackCache.still(source, "idle"))
@@ -68,8 +68,8 @@ class AgentAvatarTest {
         val controller = AgentAvatarController(preview = true)
         assertEquals(1f, controller.sample(controller.birthMs).enterProgress, 0f)
         assertFalse(controller.director.hasParticles())
-        assertTrue(supportsGrip("cat"))
-        for (id in listOf("azure_dragon", "koi_fish", "head_kitty", "cube_core")) {
+        assertTrue(supportsGrip("cube_cat"))
+        for (id in listOf("cube_astro", "head_slime", "head_kitty", "cube_core")) {
             assertFalse(supportsGrip(id))
         }
         for (origin in listOf(0.12f, 0.5f, 0.88f)) {
@@ -84,23 +84,23 @@ class AgentAvatarTest {
 
     @Test fun feedbackMatchesTheBodyAndTheEvent() {
         val dir = dev.ddgrcf.docklet.ui.AvatarDirector()
-        dir.speciesId = "azure_dragon"
+        dir.speciesId = "cube_astro"
         dir.onTurnFinished(900L, nowMs = 10000L)
         assertFalse(dir.particles.any { it.kind == "fire" || it.kind == "spark" })
-        for (id in listOf("koi_fish", "head_bot", "azure_dragon", "star_jellyfish", "cube_core")) {
+        for (id in listOf("head_slime", "head_bot", "cube_astro", "cube_core")) {
             dir.speciesId = id
             dir.particles.clear()
             dir.emitBurst("dust")
             assertTrue(dir.particles.all { it.anchor == "body" })
         }
-        for (id in listOf("storm_dragon", "head_dev")) {
+        for (id in listOf("head_dev")) {
             dir.speciesId = id
             dir.particles.clear()
             dir.emitBurst("bolt")
             assertTrue(dir.particles.any { it.anchor == "eyeL" })
             assertTrue(dir.particles.any { it.anchor == "eyeR" })
         }
-        for (id in listOf("head_bot", "cube_bot", "robot", "pet_robot")) {
+        for (id in listOf("head_bot", "cube_bot")) {
             dir.speciesId = id
             dir.particles.clear()
             dir.emitBurst("bolt")
@@ -121,8 +121,8 @@ class AgentAvatarTest {
         val one = AvatarSession("pi", "conv-1", "sid-1").key
         val two = AvatarSession("pi", "conv-2", "sid-2").key
         // 只给 conv-1 设置，同工具的 conv-2 和其他工作站都不受影响。
-        storeA.save(one, AgentIdentity(tool = "pi", portrait = 7, name = "小兔子", bio = "专属头像"))
-        assertEquals(7, storeA.getOrNull(one, "pi")?.portrait)
+        storeA.save(one, AgentIdentity(tool = "pi", portrait = 31, name = "小兔子", bio = "专属头像"))
+        assertEquals(31, storeA.getOrNull(one, "pi")?.portrait)
         assertEquals("小兔子", storeA.getOrNull(one, "pi")?.name)
         assertNull(storeA.getOrNull(two, "pi"))
         assertNull(AgentIdentities(context, "bridge-b").getOrNull(one, "pi"))
@@ -155,12 +155,12 @@ class AgentAvatarTest {
         val bound = AvatarSession("codex", "conv-new", "sid-temp")
         val binding = AvatarBinding()
         binding.attach(sessionStore, pending)
-        sessionStore.save(pending.key, AgentIdentity("codex", 4, "机器人"))
+        sessionStore.save(pending.key, AgentIdentity("codex", 18, "机器人"))
         assertNull(listStore.getOrNull(bound.key, "codex"))
         binding.attach(sessionStore, bound)
-        assertEquals(4, listStore.getOrNull(bound.key, "codex")?.portrait)
-        sessionStore.save(bound.key, AgentIdentity("codex", 1, "卡皮巴拉"))
-        assertEquals(1, listStore.getOrNull(bound.key, "codex")?.portrait)
+        assertEquals(18, listStore.getOrNull(bound.key, "codex")?.portrait)
+        sessionStore.save(bound.key, AgentIdentity("codex", 19, "卡皮巴拉"))
+        assertEquals(19, listStore.getOrNull(bound.key, "codex")?.portrait)
         assertNull(listStore.getOrNull(pending.key, "codex"))
         sessionStore.clear(bound.key)
         assertNull(listStore.getOrNull(bound.key, "codex"))
@@ -364,23 +364,16 @@ class AgentAvatarTest {
 
         // 长轮完成触发专属招牌动作并产生破界粒子
         t += 2_000L
-        dir.speciesId = "azure_dragon"
+        dir.speciesId = "cube_astro"
         dir.onTurnFinished(turnDurationMs = 20_000L, nowMs = t)
-        assertEquals("fire_breath", dir.resolveAndStep("idle", nowMs = t))
+        assertEquals("soar", dir.resolveAndStep("idle", nowMs = t))
         assertTrue(dir.hasParticles())
 
         // 不同物种双击触发各自独一无二的专属招牌动作与专属粒子
         val expected = mapOf(
-            "panda" to ("bamboo" to "heart"),
-            "capybara" to ("yuzu" to "heart"),
-            "tiger" to ("pounce" to "claw"),
-            "lion" to ("king_roar" to "star"),
-            "azure_dragon" to ("fire_breath" to "spark"),
-            "robot" to ("antenna_signal" to "spark"),
-            "cat" to ("purr_knead" to "heart"),
-            "dog" to ("tail_wag" to "bone"),
-            "bunny" to ("hyper_hop" to "bolt"),
-            "fox" to ("foxfire" to "foxfire"),
+            "cube_bot" to ("antenna_signal" to "spark"),
+            "cube_cat" to ("purr_knead" to "heart"),
+            "head_shiba" to ("tail_wag" to "bone"),
         )
         for ((species, pair) in expected) {
             t += 500L
@@ -398,7 +391,7 @@ class AgentAvatarTest {
     }
 
     @Test fun noAmbientStuntsAtTheHourOnReturnOrAfterLongIdle() {
-        for (id in listOf("dog", "bunny", "head_slime", "spirit_deer", "lion")) {
+        for (id in listOf("head_shiba", "head_frog", "head_slime", "cube_cat", "head_king")) {
             val director = dev.ddgrcf.docklet.ui.AvatarDirector()
             director.speciesId = id
             director.startPreview(1_000L)

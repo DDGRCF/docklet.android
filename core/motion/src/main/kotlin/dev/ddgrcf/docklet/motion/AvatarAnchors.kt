@@ -29,12 +29,16 @@ class AvatarAnchors {
     private var pending: FloatArray? = null
     private var dirty = false
 
+    internal fun projection(frame: FloatArray) {
+        frame.copyInto(points, endIndex = points.size)
+        dirty = false
+    }
+
     private fun resolve() {
         if (!dirty) return
         val data = checkNotNull(pending)
         NativeRig.solve(2, data)
-        data.copyInto(points, endIndex = points.size)
-        dirty = false
+        projection(data)
     }
 
     fun x(part: String): Float { resolve(); return points[index(part)] }

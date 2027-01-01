@@ -11,10 +11,11 @@ internal class FacetScratch {
 
 /** 将量化网格挂在当前关节的局部坐标系中。半径以角色设计单位给出。 */
 internal fun SculptCanvas.Canvas.facet(
-    mesh: Facet, x: Float, y: Float, z: Float,
+    mesh: Facet?, x: Float, y: Float, z: Float,
     rx: Float, ry: Float, rz: Float, base: Int, highlight: Int,
     frame: SculptCanvas.Basis3? = null, rotZ: Float = 0f,
 ) {
+    requireNotNull(mesh) { "角色未配置切面部件" }
     if (rx <= 0f || ry <= 0f || rz <= 0f) return
     val scale = frame?.sc ?: 1f
     if (rx * sx * ry * sy * scale * scale < 6.25f) {

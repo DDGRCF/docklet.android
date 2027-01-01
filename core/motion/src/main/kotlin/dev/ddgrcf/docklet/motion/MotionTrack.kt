@@ -49,7 +49,7 @@ class MotionTrack(variationSeed: Int = Random.nextInt()) {
             "stopped", "sleep_yawn" -> 0.45f
             "read", "thinking" -> 0.76f
             "working" -> 1.05f + interaction.streamRate.coerceIn(0f, 1f) * 0.44f
-            "done", "celebrate", "soar", "swim", "run", "pounce", "jump", "salute", "hyper_hop" -> 1.45f
+            "done", "celebrate", "soar", "swim", "run", "pounce", "jump", "salute" -> 1.45f
             else -> 0.94f + interaction.typingEnergy.coerceIn(0f, 1f) * 0.26f
         }
         val attitude = when (action) {
@@ -71,26 +71,16 @@ class MotionTrack(variationSeed: Int = Random.nextInt()) {
         val elapsed = (targetPace * dt - change / 5f) * tempo
         pace += change
         phaseMs += elapsed
-        // 盘旋轨道独立于脊柱行波。积分上一段速度，锁定目标时减速，释放后从当前位置恢复。
-        val coils = body.slot in 9..12
-        if (coils && dt > 0f && orbitRate != orbitTarget) {
-            // 对两条指数速度曲线的乘积积分。交叉项的衰减率是 5 + 8，避免低帧率时漂移。
-            val rateDelta = orbitRate - orbitTarget
-            val decay = 1f - exp(-dt * 8f)
-            val extra = targetPace * decay / 8f - paceDelta * (1f - exp(-dt * 13f)) / 13f
-            orbitMs += elapsed * orbitTarget + rateDelta * extra * tempo
-            orbitRate -= rateDelta * decay
-        } else orbitMs += elapsed * orbitRate
+        orbitMs += elapsed * orbitRate
         targetPace = target * energy
         val raw = PixelStack.pose(action, phaseMs.toLong(), interaction = style.respond(interaction),
             localElapsedMs = variation.timing(localMs ?: (now - startMs), traits), character = actor,
         ).headGesture(actor.id, action)
         orbitTarget = when {
-            coils && raw.taskWeight > 0f -> 0.065f
             context == MotionContext.CHAT || context == MotionContext.LIST -> raw.sessionAmplitude
             else -> 1f
         }
-        if (!coils || first || resumed) orbitRate = orbitTarget
+        orbitRate = orbitTarget
         val base = if (action == "idle" || action == "thinking" || action == "working" || action == "read") {
             // 眼睛先看向目标，头部稍后跟随。慢呼吸和短暂探头不同步。
             val t = raw.animSec

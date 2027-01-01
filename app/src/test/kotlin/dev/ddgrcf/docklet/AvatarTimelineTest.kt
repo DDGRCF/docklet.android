@@ -15,7 +15,7 @@ import org.robolectric.RobolectricTestRunner
 class AvatarTimelineTest {
     @Test fun slippingAndLandingKeepTheBodyReactionWithoutDustOrAForcedBow() {
         val controller = AgentAvatarController(preview = true, greet = false, motionSeed = 81)
-        val actor = PixelStack.characters.single { it.id == "cat" }
+        val actor = PixelStack.characters.single { it.id == "cube_cat" }
         var now = controller.birthMs + 1_000L
         fun advance(sample: GravitySample): AvatarPhysicsOutput {
             now += 32L
@@ -58,7 +58,7 @@ class AvatarTimelineTest {
     @Test fun navigationSharesPoseAndDoesNotRestartOrDelayApproval() {
         val ctrl = AgentAvatarHub.controller("test-motion", "session", greet = false)
         // 用飞行角色隔离表面切换，避免地面抓握的惯性叠加到固定的倾斜输入。
-        val actor = PixelStack.characters.single { it.id == "azure_dragon" }
+        val actor = PixelStack.characters.single { it.id == "cube_astro" }
         val clock = ctrl.birthMs + 3000
         val tilt = GravitySample(tiltX = .42f, depth = -.3f)
         fun frame(phase: String, elapsed: Long, context: MotionContext) =
@@ -124,7 +124,7 @@ class AvatarTimelineTest {
     }
 
     @Test fun antennaSignalUsesTheSameClockAndTipAnchorsForDoubleTapAndCompletion() {
-        for (slot in listOf(4, 18, 27, 49)) for (automatic in listOf(false, true)) {
+        for (slot in listOf(18, 27)) for (automatic in listOf(false, true)) {
             val actor = PixelStack.character(slot)
             val dir = AvatarDirector().apply { speciesId = actor.id }
             val start = 20_000L
@@ -144,7 +144,7 @@ class AvatarTimelineTest {
 
     @Test fun repeatingAndChangingActorClearOnlyThePreviousSignatureHints() {
         val director = AvatarDirector()
-        director.speciesId = "pet_robot"
+        director.speciesId = "cube_bot"
         director.emitBurst("sweat", nowMs = 1_000L)
         val touch = director.particles.single()
         director.onDoubleTap(1_030L)
@@ -153,12 +153,12 @@ class AvatarTimelineTest {
         assertEquals(2, hints.size)
         assertEquals(setOf("earL", "earR"), hints.map { it.anchor }.toSet())
         assertTrue(hints.all { it.bornMs == 1_100L })
-        director.speciesId = "pet_fox"
+        director.speciesId = "cube_tv"
         assertEquals(listOf(touch), director.particles)
         assertFalse(director.hasRunningSequence())
         assertEquals("idle", director.resolveAndStep("idle", 1_140L))
         director.onDoubleTap(1_150L)
-        assertEquals("foxfire", director.resolveAndStep("idle", 1_150L))
+        assertEquals("dance", director.resolveAndStep("idle", 1_150L))
         assertEquals("approval", director.resolveAndStep("approval", 1_151L))
         assertFalse(director.hasParticles())
     }

@@ -21,7 +21,7 @@ class AvatarRoomTest {
 
     @Test fun inviteAndSwitchBetweenSparAndSolo() {
         val store = AgentIdentities(ApplicationProvider.getApplicationContext<Context>(), "test-room")
-        val host = AgentIdentity("pi", 5, "Host")
+        val host = AgentIdentity("pi", 23, "Host")
         store.save("host", host)
         store.save("guest", AgentIdentity("codex", 20, "Guest"))
         compose.setContent {

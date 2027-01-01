@@ -112,7 +112,6 @@ internal object SculptCanvas {
     /** 每个线程按需创建各档画布。只画列表时不分配大图的深度、颜色和遮罩数组。 */
     class Buffer(
         val side: Int = PixelStack.RESOLUTION,
-        val loadSprite: ((String) -> SpriteModel)? = null,
         private val createBatch: () -> RasterBatch = { error("当前平台未接入 Rust 头像库") },
         val createStage: (Int) -> StageBatch = { error("当前平台未接入 Rust 场景库") },
         val solveRig: (Int, FloatArray, Int) -> Unit = { _, _, _ -> error("当前平台未接入 Rust 骨架库") },
@@ -158,23 +157,17 @@ internal object SculptCanvas {
 
     class Canvas(val buf: Raster) {
         val anchors = AvatarAnchors()
-        val sequence = FloatArray(25)
+        val sequence = FloatArray(21)
+        val pod by lazy(LazyThreadSafetyMode.NONE) { FloatArray(SculptPods.FRAME_SIZE) }
         private val batch = buf.batch
         var inspection = false
         private val sideLength = buf.side
         val bevel = BeveledBox()
-        val facets = FacetScratch()
-        val sprite by lazy(LazyThreadSafetyMode.NONE) { SpriteModel.Scratch() }
-        var detail = Facet.LENS
+        val facets by lazy(LazyThreadSafetyMode.NONE) { FacetScratch() }
+        var detail: Facet? = null
         val reliefPainter = ReliefPainter(this)
         var finishType = SurfaceFinish.MATTE
         val headRig = HeadRig()
-        val dragon = DragonSpine()
-        val furTail by lazy(LazyThreadSafetyMode.NONE) { FloatArray(SculptFur.FOX_SIZE) }
-        val phoenix = PhoenixBuffer()
-        val deer by lazy(LazyThreadSafetyMode.NONE) { DeerPivot() }
-        val koi = SculptKoi.Scratch()
-        val jellyfish = SculptJellyfish.Scratch()
         var view = ModelView.DEFAULT
         var contact = false
         var part: Byte = 0

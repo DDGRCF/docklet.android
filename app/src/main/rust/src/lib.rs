@@ -9,7 +9,6 @@ use jni::{
 };
 use std::cell::RefCell;
 
-mod skins;
 #[cfg(feature = "vulkan")]
 mod vulkan;
 
@@ -23,8 +22,6 @@ struct Workspace {
     lit: Vec<u8>,
     parts: Vec<u8>,
     commands: Vec<u32>,
-    #[cfg(not(feature = "vulkan"))]
-    projected: Vec<[u32; 4]>,
     joints: Vec<f32>,
     stage: Vec<u32>,
 }
@@ -92,12 +89,7 @@ pub fn draw<'l>(
                 };
                 let outline = flags & 1 != 0;
                 let contact = flags & 2 != 0;
-                match &*commands {
-                    [12, index, pose @ ..] => skins::get(*index).and_then(|skin| {
-                        skin.render(frame, pose, &mut w.projected, outline, contact, scale)
-                    }),
-                    _ => renderer::render(frame, commands, outline, contact, scale),
-                }
+                renderer::render(frame, commands, outline, contact, scale)
             };
             #[cfg(feature = "vulkan")]
             let bounds = {

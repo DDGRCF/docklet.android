@@ -1,16 +1,13 @@
 package dev.ddgrcf.docklet.motion
 
-internal fun doll(model: FigurineDynamics) =
-    BodyRig.Joints(BodyShape.FIGURINE, model) { c, ch, pose -> SculptFigurines.draw(c, ch, pose, model) }
-
-internal fun pet(model: FigurineDynamics) =
-    BodyRig.Joints(BodyShape.FIGURINE, model) { c, ch, pose -> PetBody.draw(c, ch, pose, model) }
-
 internal fun block(model: BlockDynamics) =
-    BodyRig.Joints(BodyShape.BLOCK, model) { c, ch, pose -> SculptBlocks.draw(c, ch, pose, model) }
+    BodyRig(BodyShape.BLOCK, model) { c, ch, pose -> SculptBlocks.draw(c, ch, pose, model) }
 
 internal fun head(model: HeadDynamics) =
-    BodyRig.Joints(BodyShape.HEAD, model) { c, ch, pose -> SculptCubeHeads.draw(c, ch, pose, model) }
+    BodyRig(BodyShape.HEAD, model) { c, ch, pose -> SculptCubeHeads.draw(c, ch, pose, model) }
+
+internal fun pod(model: PodDynamics) =
+    BodyRig(BodyShape.POD, model, SculptPods::draw)
 
 internal fun avatar(
     id: String, tool: String, screenFace: Boolean, bg: Int, eye: Int, paw: Int, palette: IntArray,

@@ -31,11 +31,11 @@ class BotMotionTest {
     @Test fun pixelStackCharactersRenderCrispFrames() {
         assertEquals(384, PixelStack.RESOLUTION)
         assertEquals(RoomModels.slots.size, PixelStack.characters.size)
-        assertEquals(5, PixelStack.defaultSlot("pi"))      // cat
-        assertEquals(4, PixelStack.defaultSlot("codex"))   // robot
-        assertEquals(3, PixelStack.defaultSlot("claude"))  // lion
-        assertEquals(1, PixelStack.defaultSlot("agy"))     // capybara
-        assertEquals(1, PixelStack.defaultSlot("antigravity"))
+        assertEquals(23, PixelStack.defaultSlot("pi"))
+        assertEquals(18, PixelStack.defaultSlot("codex"))
+        assertEquals(20, PixelStack.defaultSlot("claude"))
+        assertEquals(25, PixelStack.defaultSlot("agy"))
+        assertEquals(25, PixelStack.defaultSlot("antigravity"))
         val out = IntArray(PixelStack.RESOLUTION * PixelStack.RESOLUTION)
         val mask = BooleanArray(PixelStack.RESOLUTION * PixelStack.RESOLUTION)
         for (character in PixelStack.characters) {
@@ -45,9 +45,6 @@ class BotMotionTest {
                 assertTrue(lit > 3800, "${character.id} at $angle rendered too few pixels: $lit")
             }
             val working = PixelStack.pose("working", 500, character = character)
-            val typing = character.body.slot in 0..8
-            assertEquals(typing, working.laptop)
-            assertEquals(if (typing) "keys" else null, working.badge)
             PixelStack.render(character, working, out, mask)
             assertTrue(out.count { it != 0 } > 3800)
         }
@@ -64,21 +61,21 @@ class BotMotionTest {
         assertTrue(tapFx.blushBoost)
         assertEquals("heart", tapFx.burstKind)
         assertTrue(tapFx.burstProgress > 0.3f)
-        PixelStack.render(PixelStack.character(0), tapFx, out, mask)
+        PixelStack.render(PixelStack.character(18), tapFx, out, mask)
         assertTrue(out.count { it != 0 } > 1400)
         val dizzyFx = PixelStack.pose("idle", 0, interaction = StackInteraction(tapProgress = 0.4f, dizzy = true))
         assertTrue(dizzyFx.dizzy)
-        PixelStack.render(PixelStack.character(1), dizzyFx, out, mask)
+        PixelStack.render(PixelStack.character(19), dizzyFx, out, mask)
         assertTrue(out.count { it != 0 } > 1400)
         val sendFx = PixelStack.pose("idle", 0, interaction = StackInteraction(sendProgress = 0.45f))
         assertEquals("send", sendFx.burstKind)
-        PixelStack.render(PixelStack.character(2), sendFx, out, mask)
+        PixelStack.render(PixelStack.character(22), sendFx, out, mask)
         assertTrue(out.count { it != 0 } > 1400)
 
         // 阶段 3：配饰二级弹簧滞后、深夜打盹与 180° 转正入场
         val lagPose = PixelStack.pose("idle", 0, interaction = StackInteraction(earLag = 0.9f))
         assertEquals(0.9f, lagPose.earLag)
-        PixelStack.render(PixelStack.character(0), lagPose, out, mask)
+        PixelStack.render(PixelStack.character(18), lagPose, out, mask)
         assertTrue(out.count { it != 0 } > 1200)
         val sleepyPose = PixelStack.pose("idle", 0, interaction = StackInteraction(sleepy = true))
         assertEquals("stopped", sleepyPose.mood)
@@ -91,22 +88,11 @@ class BotMotionTest {
         for (act in PixelStack.actions) {
             assertEquals(act, PixelStack.resolveAction(act))
             val p = PixelStack.pose(act, 450)
-            PixelStack.render(PixelStack.character(0), p, out, mask)
+            PixelStack.render(PixelStack.character(18), p, out, mask)
             assertTrue(out.count { it != 0 } > 2000, "$act rendered too few pixels")
         }
-        val sigActions = mutableSetOf<String>()
-        for (ch in PixelStack.characters.take(9)) {
-            val sig = PixelStack.signatureAction(ch.id)
-            val burst = PixelStack.signatureBurst(ch.id)
-            assertTrue(sigActions.add(sig), "duplicate signature action $sig for ${ch.id}")
-            assertTrue(burst.isNotBlank())
-            val p = PixelStack.pose(sig, 450)
-            PixelStack.render(ch, p, out, mask)
-            assertTrue(out.count { it != 0 } > 3800, "${ch.id}:$sig rendered too few pixels")
-        }
-        assertEquals(9, sigActions.size)
-        // 神兽、机甲、方头与精灵均有可渲染的招牌动作与特效。
-        for (ch in PixelStack.characters.drop(9)) {
+        // 机甲和大头均有可渲染的招牌动作与特效。
+        for (ch in PixelStack.characters) {
             val sig = PixelStack.signatureAction(ch.id)
             val burst = PixelStack.signatureBurst(ch.id)
             assertTrue(sig.isNotBlank() && burst.isNotBlank())
@@ -125,16 +111,16 @@ class BotMotionTest {
         val clingPose = PixelStack.pose("idle", 0L, interaction = StackInteraction(clingPaws = 1, physicsSquash = 1.14f, physicsScared = true), localElapsedMs = 0L)
         assertTrue(clingPose.surprisedMouth)
         assertTrue(clingPose.pawL >= 5f && clingPose.pawR >= 5f)
-        PixelStack.render(PixelStack.character(0), clingPose, out, mask)
+        PixelStack.render(PixelStack.character(18), clingPose, out, mask)
         assertTrue(out.count { it != 0 } > 2000)
-        // 所有破界粒子精灵与器官发射锚点均同源于 PixelStack
-        for (kind in listOf("heart", "star", "note", "spark", "mini_star", "exclaim", "qmark", "zzz", "tear", "fire", "claw", "bolt", "bone", "foxfire", "plane", "dust", "pixel")) {
+        // 所有破界粒子图案与器官发射锚点均同源于 PixelStack
+        for (kind in listOf("heart", "star", "note", "spark", "mini_star", "exclaim", "qmark", "zzz", "tear", "fire", "claw", "bolt", "bone", "plane", "dust", "pixel")) {
             val rows = PixelStack.fxSpriteRows(kind)
             assertNotNull(rows, "missing pixel sprite $kind")
             assertTrue(rows.isNotEmpty())
         }
         val anchors = AvatarAnchors()
-        for (id in listOf("bunny", "capybara", "robot", "panda")) {
+        for (id in listOf("cube_bot", "cube_cat")) {
             PixelStack.render(PixelStack.characters.first { it.id == id }, StackPose(), out, null, anchors)
             assertTrue(anchors.y("head") < anchors.y("mouth"), id)
             assertTrue(anchors.x("eyeL") < anchors.x("eyeR"), id)
@@ -186,7 +172,7 @@ class BotMotionTest {
                 }
                 val bt = ((globalMs - blendStartMs).toFloat() / 240f).coerceIn(0f, 1f)
                 val mixed = if (blendFrom != null && bt < 0.99f) PixelStack.lerpPose(blendFrom, raw, bt) else raw
-                val cur = if (act in setOf("spin", "flip", "cartwheel", "foxfire")) {
+                val cur = if (act in setOf("spin", "flip", "cartwheel")) {
                     spring.syncAngles(mixed.yaw, mixed.roll)
                     spring.step(mixed, 0.033f, stiffness = 18f).copy(yaw = mixed.yaw, roll = mixed.roll)
                 } else {
@@ -218,7 +204,7 @@ class BotMotionTest {
         assertEquals("note", PixelStack.pose("dance", 200).fxMark)
 
         // 全局单调 animSec 校验：切入/切出任何一次性动作时，物种自身游动/行波时钟绝不归零跳帧！
-        val seqActs = listOf("idle", "working", "fire_breath", "thinking", "spin", "roar", "done", "idle")
+        val seqActs = listOf("idle", "working", "thinking", "spin", "roar", "done", "idle")
         var lastAnimSec = -1f
         var gMs = 12_000L
         for (act in seqActs) {

@@ -40,7 +40,7 @@ class AvatarWorkTest {
     @Test fun neighborsStayLocalAndTrainingOnlyChangesTheChosenSession() {
         val app = ApplicationProvider.getApplicationContext<Context>()
         val store = AgentIdentities(app, "room-A")
-        val guest = AgentIdentity("pi", 5, "Leaf")
+        val guest = AgentIdentity("pi", 23, "Leaf")
         store.save("self", guest)
         store.save("guest:1", guest)
         AgentIdentities(app, "room-B").save("other", guest)
@@ -60,7 +60,7 @@ class AvatarWorkTest {
         var day = 21000L
         val store = AgentIdentities(app, "growing") { day }
         val session = AvatarSession("pi", "final", "draft")
-        val first = AgentIdentity("pi", 1, "卡皮巴拉")
+        val first = AgentIdentity("pi", 19, "卡皮巴拉")
         store.save(session.pending, first)
         day += 13
         store.promote(session)
@@ -69,7 +69,7 @@ class AvatarWorkTest {
         val current = checkNotNull(other.getOrNull(session.key, "pi"))
         assertEquals(13, current.growth?.ageDays)
         assertEquals(1, current.growth?.tasks)
-        other.save(session.key, current.copy(portrait = 9))
+        other.save(session.key, current.copy(portrait = 21))
         day += 10
         val aged = checkNotNull(store.getOrNull(session.key, "pi")?.motionGrowth)
         assertEquals(23, aged.ageDays)

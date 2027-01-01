@@ -4,7 +4,7 @@ import kotlin.test.*
 
 class HeadSignatureTest {
     @Test fun headAttachmentsFollowTheLocalClipAndReleaseAtBothEnds() {
-        for (slot in RoomModels.cubeDolls) {
+        for (slot in RoomModels.heads) {
             val actor = PixelStack.character(slot)
             val action = actor.body.action("signature")
             val duration = PixelStack.clipDurationMs(action)

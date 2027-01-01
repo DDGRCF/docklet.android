@@ -4,9 +4,8 @@ import dev.ddgrcf.docklet.motion.growth.Growth
 import kotlin.test.*
 
 class LocomotionTest {
-    private val flyers = listOf("azure_dragon", "ember_dragon", "frost_dragon", "storm_dragon", "phoenix", "cube_owl",
-        "cube_astro", "cube_core", "head_king", "leiyi", "muse", "puni", "hamoret", "mika")
-    private val swimmers = listOf("star_jellyfish", "koi_fish", "head_slime")
+    private val flyers = PixelStack.characters.filter { it.body.mode == Locomotion.FLIGHT }.map { it.id }
+    private val swimmers = listOf("head_slime")
 
     private fun assertNoSteps(pose: StackPose, id: String) {
         assertEquals(0f, pose.airborne, id)
@@ -21,7 +20,7 @@ class LocomotionTest {
             val actor = PixelStack.characters.first { it.id == id }
             val clip = if (id in flyers) "soar" else "swim"
             val duration = PixelStack.clipDurationMs(clip)
-            for (request in listOf("jump", "bounce", "pounce", "hyper_hop", "squat", "run", "cartwheel", "flip", "celebrate")) {
+            for (request in listOf("jump", "bounce", "pounce", "squat", "run", "cartwheel", "flip", "celebrate")) {
                 val track = MotionTrack(17)
                 var peak = 0f
                 for (step in 0..24) {
@@ -44,7 +43,7 @@ class LocomotionTest {
                 assertEquals(0f, pose.roll, 0.0001f)
             }
         }
-        assertTrue(HiResSculpt.orient("spirit_deer", PixelStack.pose("jump", 420)).airborne > 0.9f)
+        assertTrue(HiResSculpt.orient("cube_cat", PixelStack.pose("jump", 420)).airborne > 0.9f)
     }
 
     @Test fun roomPokesAndCatchesDoNotAddABallisticOffsetOrLanding() {

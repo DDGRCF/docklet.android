@@ -11,7 +11,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -45,7 +48,6 @@ import dev.ddgrcf.docklet.motion.MotionTrack
 import dev.ddgrcf.docklet.motion.ModelPreview
 import dev.ddgrcf.docklet.motion.ModelView
 import dev.ddgrcf.docklet.motion.PixelStack
-import dev.ddgrcf.docklet.motion.RoomModels
 import dev.ddgrcf.docklet.motion.StackInteraction
 import dev.ddgrcf.docklet.motion.StackPose
 import dev.ddgrcf.docklet.motion.MotionContext
@@ -594,17 +596,6 @@ internal object PixelStackCache {
     private data class Key(val character: PixelCharacter, val phase: String, val resolution: AvatarResolution)
     private val stills = LruCache<Key, Still>(16)
 
-    /** 首次显示精灵时在列表线程解码并绘制。换位、换成长阶段或换尺寸时立即丢弃旧图。 */
-    @Composable
-    fun thumbnail(character: PixelCharacter, resolution: AvatarResolution): Still? {
-        val key = Key(character, "still", resolution)
-        var frame by remember(key) { mutableStateOf<Still?>(stills.get(key)) }
-        if (frame == null) LaunchedEffect(key) {
-            frame = withContext(rowRenderer) { still(character, resolution = resolution) }
-        }
-        return frame
-    }
-
     fun still(
         character: PixelCharacter, phase: String = "still", resolution: AvatarResolution = AvatarResolution.FULL,
     ): Still {
@@ -617,7 +608,7 @@ internal object PixelStackCache {
         val bitmap = Bitmap.createBitmap(pixels, n, n, Bitmap.Config.ARGB_8888).asImageBitmap()
         // 阴影与头像共享一次姿态计算。键保留配色快照，避免外部修改数组后误用旧图。
         val snapshot = character.copy(paletteArgb = character.paletteArgb.copyOf())
-        // 只锁定发布过程，主线程读取其他缓存时无需等待后台的蒙皮和光栅化。
+        // 只锁定发布过程，主线程读取其他缓存时无需等待后台的光栅化。
         return synchronized(stills) {
             stills.get(key) ?: Still(frame, bitmap, anchors).also { stills.put(key.copy(character = snapshot), it) }
         }
@@ -873,7 +864,7 @@ internal fun AgentAvatar(
         LaunchedEffect(controller, character, baseAction, wake) {
             while (true) {
                 val intervalMs = when {
-                    controller?.isActiveNow() == true || PixelStack.isPureCreature(character.id) ||
+                    controller?.isActiveNow() == true ||
                         abs(controller?.timeline?.last?.pose?.scene?.turning ?: 0f) > 0.02f ||
                         inspector != null || (trackingMotion && AvatarSensorHub.sample.moving) -> 33L
                     baseAction == "idle" || baseAction == "stopped" -> 64L
@@ -891,14 +882,6 @@ internal fun AgentAvatar(
     }
     val fallback = when {
         row != null || buffer != null || asyncHeader -> null
-        thumbnail && still && !shareFrame && controller == null && identity.portrait in RoomModels.sprites -> {
-            val image = PixelStackCache.thumbnail(character, resolution)
-            if (image == null) {
-                Spacer(modifier.size(size))
-                return
-            }
-            image
-        }
         else -> PixelStackCache.still(character, baseAction, resolution)
     }
     val response = controller?.response ?: remember(character) { AvatarResponse(kotlin.random.Random.nextInt()) }
@@ -1014,6 +997,9 @@ private fun AvatarPictureView(
     } else {
         Color(0xFF21234E).copy(alpha = 0.20f)
     }
+    val softShadow = if (picture.actor.isPod) remember(shadowTint) {
+        Brush.radialGradient(listOf(shadowTint, shadowTint.copy(alpha = 0f)))
+    } else null
     val liftRatio = ((-renderPose.bobY) / 7f).coerceIn(0f, 0.65f)
     val shadowWidthScale = (1f - liftRatio * 0.42f).coerceIn(0.45f, 1.15f)
     val shadowAlphaScale = (1f - liftRatio * 0.55f).coerceIn(0.28f, 1f)
@@ -1031,12 +1017,20 @@ private fun AvatarPictureView(
             val offset = displacement()
             val shiftX = offset.x * this.size.width * 0.72f
             val shiftY = offset.y * this.size.height * 0.42f + renderPose.depth * this.size.height / 16f
-            val footY = this.size.height * 0.875f + shiftY
-            drawOval(
-                color = shadowTint.copy(alpha = shadowTint.alpha * shadowAlphaScale * clingFade),
-                topLeft = androidx.compose.ui.geometry.Offset((this.size.width - sw) / 2f + shiftX, footY - sh * 0.5f),
-                size = androidx.compose.ui.geometry.Size(sw, sh),
-            )
+            if (softShadow != null) {
+                translate(shiftX, size.height * 0.424f + shiftY) {
+                    scale(sw * 1.18f / size.width, sh / size.height, pivot = center) {
+                        drawRect(softShadow, alpha = shadowAlphaScale * clingFade)
+                    }
+                }
+            } else {
+                val footY = this.size.height * 0.875f + shiftY
+                drawOval(
+                    color = shadowTint.copy(alpha = shadowTint.alpha * shadowAlphaScale * clingFade),
+                    topLeft = Offset((this.size.width - sw) / 2f + shiftX, footY - sh * 0.5f),
+                    size = androidx.compose.ui.geometry.Size(sw, sh),
+                )
+            }
         }
         val shift = Modifier.fillMaxSize().graphicsLayer {
             val offset = displacement()
@@ -1048,7 +1042,7 @@ private fun AvatarPictureView(
                 image = picture.image,
                 dstOffset = IntOffset.Zero,
                 dstSize = IntSize(this.size.width.roundToInt(), this.size.height.roundToInt()),
-                filterQuality = FilterQuality.None,
+                filterQuality = if (picture.actor.isPod) FilterQuality.Low else FilterQuality.None,
             )
         }
         val anchors = picture.anchors

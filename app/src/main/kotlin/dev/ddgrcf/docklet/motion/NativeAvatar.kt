@@ -10,7 +10,6 @@ internal object NativeAvatar {
 
     external fun release()
 
-    external fun bind(index: Int, bones: Int, bytes: ByteArray, offset: Int): Boolean
     external fun draw(
         words: IntArray, used: Int, side: Int, flags: Int, scale: Float,
         pixels: IntArray, depth: FloatArray?, mask: BooleanArray?, parts: ByteArray?,
@@ -21,8 +20,6 @@ internal object NativeAvatar {
 
 /** App 提供的唯一适配。JNI 入口仅收基本类型，便于测试进程在类加载器间共享。 */
 class AndroidAvatar : AvatarBackend {
-    override fun bind(index: Int, bones: Int, bytes: ByteArray, offset: Int) =
-        NativeAvatar.bind(index, bones, bytes, offset)
 
     override fun draw(
         words: IntArray, used: Int, side: Int, flags: Int, scale: Float,

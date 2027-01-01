@@ -56,8 +56,8 @@ internal val LocalReadingHistory = compositionLocalOf { false }
 internal val LocalHtmlSession = staticCompositionLocalOf<HtmlSession?> { null }
 
 @Composable
-internal fun rememberHtmlSession(bridge: String, conversation: String = ""): HtmlSession {
-    val session = remember(bridge, conversation) { HtmlSession() }
+internal fun rememberHtmlSession(scope: String, conversation: String = ""): HtmlSession {
+    val session = remember(scope, conversation) { HtmlSession() }
     DisposableEffect(session) { onDispose { session.close() } }
     return session
 }
@@ -241,13 +241,10 @@ private fun LiveHtmlPage(page: HtmlPage, inlineModifier: Modifier? = null) {
         }
         withContext(Dispatchers.Main.immediate) {
             if (page.closed || page.view != null) return@withContext
-            try {
-                page.view = offlineWebView(context, true, dark) { page.loaded = true }.apply {
-                    loadDataWithBaseURL("about:blank", document, "text/html", "UTF-8", null)
-                }
-            } catch (_: RuntimeException) {
-                failed = true
+            page.view = loadOfflinePage(document) {
+                offlineWebView(context, true, dark) { page.loaded = true }
             }
+            failed = page.view == null
         }
     }
     val view = page.view

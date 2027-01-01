@@ -50,10 +50,7 @@ internal fun WebPreviewDialog(
     open: suspend () -> WebPreview,
     dismiss: () -> Unit,
 ) {
-    DisposableEffect(Unit) {
-        fullPreviewCount.intValue++
-        onDispose { fullPreviewCount.intValue-- }
-    }
+    rememberPreviewOwner()
     Dialog(
         onDismissRequest = dismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false),

@@ -4,7 +4,7 @@ import kotlin.test.*
 
 class BalanceReactionTest {
     @Test fun sessionViewsShareTheSameInertiaAndBalance() {
-        val actor = PixelStack.character(15)
+        val actor = PixelStack.character(25)
         val input = StackInteraction(tiltX = 0.7f, depth = -0.8f, catchReach = 0.7f)
         val row = PixelStack.sessionProjection(actor, StackPose(), input)
         val chat = MotionTrack(21).sample(actor, "idle", 0L, input)
@@ -14,11 +14,11 @@ class BalanceReactionTest {
         assertTrue(row.pawL > 0f && row.earLag > 0f)
         assertEquals(0f, row.airborne)
         assertEquals(row, PixelStack.sessionProjection(actor, StackPose(), input))
-        assertNotEquals(row.depth, PixelStack.sessionProjection(PixelStack.character(3), StackPose(), input).depth)
+        assertNotEquals(row.depth, PixelStack.sessionProjection(PixelStack.character(20), StackPose(), input).depth)
     }
 
     @Test fun tiltReachesTheJointsWithoutDampingTheUsersIntentAtIdle() {
-        val actor = PixelStack.character(5)
+        val actor = PixelStack.character(23)
         fun frame(x: Float) = MotionTrack(21).sample(actor, "idle", 0L, StackInteraction(tiltX = x))
         val left = frame(-0.6f)
         val right = frame(0.6f)
@@ -31,7 +31,7 @@ class BalanceReactionTest {
 
     @Test fun recoilChangesTheModelAndItsAnchorsThenBothPawsReachForward() {
         val input = StackInteraction(depth = -1f, catchReach = 0.3f)
-        val actor = PixelStack.character(5)
+        val actor = PixelStack.character(23)
         val normal = PixelStack.pose("idle", 0)
         val back = PixelStack.pose("idle", 0, interaction = input)
         val front = PixelStack.pose("idle", 0, interaction = input.copy(depth = 0.9f, catchReach = 1f))
@@ -70,7 +70,7 @@ class BalanceReactionTest {
         assertEquals(0f, travel.depth, 0.001f)
         fun pose(slot: Int, depth: Float, grip: Int = 0) = PixelStack.sessionProjection(
             PixelStack.character(slot), StackPose(), StackInteraction(depth = depth, clingPaws = grip))
-        for (slot in listOf(0, 1, 3, 5, 15, 18)) {
+        for (slot in listOf(18, 19, 20, 22, 23, 24)) {
             val first = pose(slot, -0.18f)
             val second = pose(slot, -0.54f)
             assertTrue(first.stepLift > 0.5f && second.stepLift < -0.5f)
@@ -78,7 +78,7 @@ class BalanceReactionTest {
             assertEquals(0f, pose(slot, -0.72f).stepLift, 0.001f)
             assertEquals(0f, pose(slot, -0.18f, 1).stepLift)
         }
-        for (slot in listOf(9, 10, 11, 12, 13, 14, 17, 25)) {
+        for (slot in listOf(21, 25, 26, 34, 35)) {
             val moved = pose(slot, -0.18f)
             assertEquals(0f, moved.airborne)
             assertEquals(0f, moved.stepLift)
@@ -87,7 +87,7 @@ class BalanceReactionTest {
     }
 
     @Test fun quietMomentsIncludeIndependentEarPawAndWholeBodyGestures() {
-        val actor = PixelStack.character(5)
+        val actor = PixelStack.character(23)
         val track = MotionTrack(23)
         val poses = (0L..120_000L step 50L).map {
             track.sample(actor, "idle", it, context = MotionContext.INSPECTOR)
@@ -115,7 +115,7 @@ class BalanceReactionTest {
 
     @Test fun interruptionKeepsTheJumpAndTurnContinuousAndLetsTheFeetSettle() {
         for (action in listOf("jump", "spin", "cartwheel")) {
-            val actor = PixelStack.character(15)
+            val actor = PixelStack.character(23)
             val track = MotionTrack(18)
             var frame = track.sample(actor, action, 0)
             val cut = PixelStack.clipDurationMs(action) / 2
@@ -134,22 +134,6 @@ class BalanceReactionTest {
         val bow = PixelStack.pose("bow", PixelStack.clipDurationMs("bow") / 2)
         assertEquals("done", bow.mood)
         assertEquals(0f, bow.airborne)
-    }
-
-    @Test fun earsCanBeGrabbedOnAllFurModelsAndReturnToRest() {
-        val preview = ModelPreview()
-        val pose = StackPose()
-        for (slot in listOf(0, 1, 2, 3, 5, 6, 7, 8, 16)) {
-            val actor = PixelStack.character(slot)
-            val before = preview.render(actor, pose, ModelView.DEFAULT).copyOf()
-            assertTrue(ModelPreview.hasJoints(actor.id))
-            val grabbed = (4..50).any { y -> (8..49).any { x -> preview.beginDrag(x / 100f, y / 100f) } }
-            assertTrue(grabbed, actor.id)
-            preview.dragBy(-0.13f, 0.09f)
-            assertFalse(before.contentEquals(preview.render(actor, pose, ModelView.DEFAULT)), actor.id)
-            preview.endDrag(false)
-            assertContentEquals(before, preview.render(actor, pose, ModelView.DEFAULT))
-        }
     }
 
     @Test fun ordinaryIdleNeverRequestsFlightAndUsesOneGesturePolicy() {
@@ -172,10 +156,10 @@ class BalanceReactionTest {
             val input = StackInteraction(tiltX = 0.55f, depth = -0.7f, catchReach = 0.7f)
             return MotionTrack(1).sample(PixelStack.character(slot), "idle", 0, input)
         }
-        val lion = reactions(3)
-        val deer = reactions(15)
-        assertTrue(lion.depth > deer.depth)
-        assertTrue(lion.balanceX < deer.balanceX)
+        val knight = reactions(20)
+        val owl = reactions(25)
+        assertTrue(knight.depth > owl.depth)
+        assertTrue(knight.balanceX < owl.balanceX)
     }
 
     @Test fun soloDoesNotAutoLaunchTheBallOrPlayTricks() {

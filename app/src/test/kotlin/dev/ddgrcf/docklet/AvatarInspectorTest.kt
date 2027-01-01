@@ -62,25 +62,20 @@ class AvatarInspectorTest {
         compose.runOnIdle { assertTrue(controller.wakeTick >= before + 2) }
     }
 
-    @Test fun inspectorTriggersEachSelectedSpriteAndPetSignature() {
-        val selected = mutableIntStateOf(RoomModels.sprites.first())
+    @Test fun inspectorTriggersEachSelectedSignature() {
+        val selected = mutableIntStateOf(RoomModels.slots.first())
         val controller = AgentAvatarController(preview = true)
         compose.setContent {
             DockletTheme(darkTheme = false) {
                 AvatarInspector(AgentIdentity("pi", selected.intValue, "Momo"), "idle", controller)
             }
         }
-        val skills = listOf(
-            "瞬雷天闪", "石破天惊", "量子绝灭波", "夜魔之球", "瞳之神能",
-            "圣灵魔闪光", "龙王灭碎阵", "光之惩戒", "绝命火焰",
-            "bamboo", "yuzu", "pounce", "king_roar", "antenna_signal", "purr_knead", "tail_wag", "hyper_hop", "foxfire",
-        )
-        for ((index, slot) in (RoomModels.sprites + RoomModels.pets).withIndex()) {
+        for (slot in RoomModels.slots) {
             compose.runOnIdle { selected.intValue = slot }
             val actions = compose.onNodeWithTag("avatar_inspector").fetchSemanticsNode().config[SemanticsActions.CustomActions]
             compose.runOnIdle {
                 assertTrue(actions.single { it.label == tr(R.string.avatar_signature) }.action())
-                assertEquals(skills[index], controller.director.activeAction)
+                assertEquals(dev.ddgrcf.docklet.motion.PixelStack.let { it.signatureAction(it.character(slot).id) }, controller.director.activeAction)
             }
         }
     }

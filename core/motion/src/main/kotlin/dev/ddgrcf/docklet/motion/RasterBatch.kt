@@ -9,27 +9,9 @@ internal abstract class RasterBatch {
         private set
     var used = 0
 
-    fun begin(kind: Int, material: SurfaceFinish, part: Byte) {
-        if (used + 17 > words.size) words = words.copyOf(words.size * 2)
+    fun begin(kind: Int, material: SurfaceFinish, part: Byte, size: Int = 17) {
+        if (used + size > words.size) words = words.copyOf(maxOf(used + size, words.size * 2))
         put(kind or (material.ordinal shl 8) or ((part.toInt() and 255) shl 16))
-    }
-
-    /** 首条指令 12 引用已注册的网格。帧内只传相机参数和当前姿态矩阵。 */
-    fun skinned(
-        skin: FloatArray, boneCount: Int, meshIndex: Int,
-        ox: Float, oy: Float, sx: Float, sy: Float, sz: Float,
-    ) {
-        check(used == 0)
-        require(boneCount in 1..128 && meshIndex in RoomModels.sprites.indices)
-        put(12)
-        put(meshIndex)
-        put(boneCount)
-        put(ox)
-        put(oy)
-        put(sx)
-        put(sy)
-        put(sz)
-        for (i in 0 until boneCount * 12) put(skin[i])
     }
 
     /** 徽标和状态图案追加在几何指令之后，Rust 完成描边后再按整数倍率合成。 */

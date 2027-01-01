@@ -42,13 +42,12 @@ val hostLibrary = rootProject.layout.buildDirectory.dir("avatar-host/release").g
 val toolClasspath = sourceSets["test"].runtimeClasspath
 val toolLauncher = javaToolchains.launcherFor(java.toolchain)
 val toolOutput = layout.buildDirectory.get().asFile
-val avatarLabels = rootProject.file("app/src/main/res/values-zh/agent_avatar_strings.xml")
 for ((taskName, entry) in mapOf(
     "avatarBenchmark" to "AvatarBenchmark",
     "motionBenchmark" to "MotionBenchmark",
     "benchmark" to "BenchmarkKt",
-    "petPreview" to "PetPreview",
     "preview" to "PreviewKt",
+    "podPreview" to "PodPreview",
 )) {
     tasks.register<JavaExec>(taskName) {
         group = "verification"
@@ -63,8 +62,8 @@ for ((taskName, entry) in mapOf(
                 args(toolOutput.resolve("avatar-benchmark.csv"))
                 maxHeapSize = "256m"
             }
-            "petPreview" -> args(toolOutput, avatarLabels)
             "preview" -> args(toolOutput.resolve("avatars.png"))
+            "podPreview" -> args(toolOutput.resolve("pods"))
             else -> Unit
         }
     }

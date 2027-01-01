@@ -17,7 +17,7 @@ class AvatarMemoryTest {
     @Test fun draftIsIsolatedAndBondsSurviveRenameMigrationAndRestart() {
         val app = ApplicationProvider.getApplicationContext<Context>()
         val store = AgentIdentities(app, "one")
-        val avatar = AgentIdentity("pi", 5, "Leaf")
+        val avatar = AgentIdentity("pi", 23, "Leaf")
         val guest = "peer/|:人"
         val session = AvatarSession("pi", "conv", "sid")
         val pending = session.pending

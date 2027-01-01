@@ -1,14 +1,12 @@
-//! 一个进程共享设备、着色器和常驻网格。提交、读回和设备释放按顺序执行。
+//! 一个进程共享设备和着色器。提交、读回和设备释放按顺序执行。
 //! 不缓存 Java 引用。设备创建或运行失败必须通知应用，绝不换成软件适配器。
-use crate::skins;
-use renderer::gpu::{Backend, Channels, Error, GpuSkin, Renderer, Scene};
+use renderer::gpu::{Backend, Channels, Error, Renderer, Scene};
 use std::sync::Mutex;
 
 struct Graphics {
     gpu: Renderer,
-    models: [Option<GpuSkin>; skins::COUNT],
 }
-// 退出与绘制共用一把锁。先让 GPU 完成在途工作，再在驱动退出前释放网格和设备。
+// 退出与绘制共用一把锁。先让 GPU 完成在途工作，再在驱动退出前释放设备。
 static GRAPHICS: Mutex<Option<Result<Graphics, String>>> = Mutex::new(None);
 
 pub(super) fn release() {
@@ -18,7 +16,6 @@ pub(super) fn release() {
             .gpu
             .device()
             .poll(renderer::gpu::wgpu::Maintain::Wait);
-        drop(graphics.models);
         drop(graphics.gpu);
     }
 }
@@ -34,7 +31,6 @@ fn run<T>(task: impl FnOnce(&mut Graphics) -> Result<T, Error>) -> Result<T, Err
             futures_executor::block_on(Renderer::request(&instance, backend, None))
                 .map(|gpu| Graphics {
                     gpu,
-                    models: [const { None }; skins::COUNT],
                 })
                 .map_err(|e| e.to_string())
         })
@@ -52,20 +48,9 @@ pub(super) fn draw<T>(
     scale: f32,
 ) -> Result<([i32; 4], T), Error> {
     run(|state| {
-        let (skin, commands) = match words {
-            [12, id, pose @ ..] => {
-                let slot = state.models.get_mut(*id as usize).ok_or(Error::Commands)?;
-                if slot.is_none() {
-                    *slot = Some(state.gpu.upload(skins::get(*id).ok_or(Error::Commands)?)?);
-                }
-                (slot.as_ref(), pose)
-            }
-            _ => (None, words),
-        };
         state.gpu.with_pixels(
             &Scene {
-                skin,
-                words: commands,
+                words,
                 side,
                 outline: flags & 1 != 0,
                 contact: flags & 2 != 0,

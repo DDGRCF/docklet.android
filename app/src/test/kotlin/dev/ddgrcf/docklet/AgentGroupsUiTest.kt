@@ -274,17 +274,17 @@ class AgentGroupsUiTest {
         val store = AgentIdentities(ApplicationProvider.getApplicationContext(), "test")
         val canonical = AvatarSession("pi", task.conversation_id, task.session_id).key
         val old = AvatarSession.member("synthetic-001", "pi")
-        store.save(canonical, AgentIdentity("pi", 2, "阿青"))
-        store.save(old, AgentIdentity("pi", 4, "旧副本"))
+        store.save(canonical, AgentIdentity("pi", 22, "阿青"))
+        store.save(old, AgentIdentity("pi", 18, "旧副本"))
         openRoom(false, linked = true)
         compose.onNodeWithTag("group_profile_pi").assertContentDescriptionContains("阿青")
         compose.onNodeWithText("旧副本").assertDoesNotExist()
-        compose.runOnIdle { store.save(canonical, AgentIdentity("pi", 5, "阿蓝")) }
+        compose.runOnIdle { store.save(canonical, AgentIdentity("pi", 23, "阿蓝")) }
         compose.onNodeWithTag("group_profile_pi").assertContentDescriptionContains("阿蓝").performClick()
         compose.onNodeWithText("保存").performClick()
         compose.runOnIdle {
             assertEquals("阿蓝", store.getOrNull(canonical)?.name)
-            assertEquals(5, store.getOrNull(canonical)?.portrait)
+            assertEquals(23, store.getOrNull(canonical)?.portrait)
             assertTrue(sent.isEmpty())
         }
     }
@@ -733,7 +733,7 @@ class AgentGroupsUiTest {
     @Test fun companionPreviewIsOnlyOpenedInsideTheMemberEditor() {
         val store = AgentIdentities(ApplicationProvider.getApplicationContext(), "test")
         val privateKey = AvatarSession("pi", "synthetic-001", "").key
-        store.save(privateKey, AgentIdentity("pi", 1, "Private"))
+        store.save(privateKey, AgentIdentity("pi", 19, "Private"))
         openRoom(false)
         // 早期发言可能只剩正文露在屏幕上，直接点击最新一条可见回复的头像。
         compose.onAllNodesWithTag("group_profile_codex").onLast().assertIsDisplayed().performClick()
@@ -799,8 +799,8 @@ class AgentGroupsUiTest {
         val store = AgentIdentities(ApplicationProvider.getApplicationContext(), "test")
         val removed = AvatarSession.member("synthetic-001", "pi")
         val retained = AvatarSession.member("another", "pi")
-        store.save(removed, AgentIdentity("pi", 5, "Momo"))
-        store.save(retained, AgentIdentity("pi", 7, "Kiki"))
+        store.save(removed, AgentIdentity("pi", 23, "Momo"))
+        store.save(retained, AgentIdentity("pi", 31, "Kiki"))
         openRoom(false)
         compose.runOnIdle { deletedRemotely = true }
         compose.mainClock.advanceTimeBy(4000)
@@ -856,7 +856,7 @@ class AgentGroupsUiTest {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val store = AgentIdentities(context, "test")
         val member = AvatarSession.member("synthetic-001", "pi")
-        store.save(member, AgentIdentity("pi", 1, "Sunny"))
+        store.save(member, AgentIdentity("pi", 19, "Sunny"))
         openRoom(false)
         compose.onAllNodesWithText("Sunny").assertCountEquals(1)
         compose.onAllNodesWithText("Claude").assertCountEquals(1)

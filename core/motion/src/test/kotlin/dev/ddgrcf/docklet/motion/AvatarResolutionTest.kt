@@ -34,7 +34,7 @@ class AvatarResolutionTest {
     }
 
     @Test fun eachThreadReusesItsOwnRasterPerResolutionAndClearsItBetweenActors() {
-        val actor = PixelStack.character(5)
+        val actor = PixelStack.character(23)
         val pose = StackPose()
         fun frames() = AvatarResolution.entries.associateWith { PixelStack.renderFrame(actor, pose, it) }
         val initial = frames()
@@ -45,7 +45,7 @@ class AvatarResolutionTest {
         for ((tier, pixels) in initial) {
             assertNotSame(other.getValue(tier), pixels)
             assertContentEquals(other.getValue(tier), pixels)
-            assertSame(pixels, PixelStack.renderFrame(PixelStack.character(14), StackPose(yaw = 0.6f), tier))
+            assertSame(pixels, PixelStack.renderFrame(PixelStack.character(21), StackPose(yaw = 0.6f), tier))
             assertContentEquals(other.getValue(tier), PixelStack.renderFrame(actor, pose, tier))
         }
     }

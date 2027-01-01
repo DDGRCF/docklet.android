@@ -58,7 +58,7 @@ internal fun documentType(name: String, mime: String = ""): String? =
 
 internal fun offlineDocument(html: String): String {
     val policy = """<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:; script-src 'unsafe-inline'; frame-src 'none'; form-action 'none'; base-uri 'none'">"""
-    val start = Regex("""^\s*<!doctype\s+html\s*>""", RegexOption.IGNORE_CASE).find(html)?.range?.last?.plus(1) ?: 0
+    val start = htmlDoctypeEnd(html)
     return html.substring(0, start) + policy + html.substring(start)
 }
 
@@ -84,8 +84,24 @@ internal fun offlineWebView(context: Context, interactive: Boolean, dark: Boolea
         }
     }
 
+// 只有最上层预览中的缩略图可以加载。没有弹窗时，页面和栈顶都为 null。
+private val previewOwners = mutableStateListOf<Any>()
+internal val LocalPreviewOwner = staticCompositionLocalOf<Any?> { null }
+
+@Composable
+internal fun rememberPreviewOwner(): Any {
+    val owner = remember { Any() }
+    DisposableEffect(owner) {
+        previewOwners.add(owner)
+        onDispose { previewOwners.remove(owner) }
+    }
+    return owner
+}
+
+@Composable
+internal fun isPreviewForeground() = LocalPreviewOwner.current === previewOwners.lastOrNull()
+
 // 仅在生成静态缩略图期间创建 WebView。同一进程最多一个生成任务，列表只持有位图。
-internal val fullPreviewCount = mutableIntStateOf(0)
 private val snapshotLock = Mutex()
 
 internal fun documentSnapshotKey(
@@ -146,6 +162,12 @@ private suspend fun capture(
     }
 }
 
+private sealed interface SnapshotState {
+    data object Pending : SnapshotState
+    data object Unavailable : SnapshotState
+    data class Ready(val image: ImageBitmap) : SnapshotState
+}
+
 @Composable
 internal fun BoxWithConstraintsScope.DocumentSnapshot(
     code: String, svg: Boolean, visible: Boolean, hint: String,
@@ -159,23 +181,24 @@ internal fun BoxWithConstraintsScope.DocumentSnapshot(
     val width = if (adaptive) constraints.maxWidth.coerceAtLeast(1) else constraints.maxWidth.coerceIn(1, 1080)
     val height = if (adaptive) constraints.maxHeight.coerceAtLeast(1) else (width * constraints.maxHeight.toFloat() /
         constraints.maxWidth.coerceAtLeast(1)).toInt().coerceIn(1, 800)
-    val paused = !visible || fullPreviewCount.intValue > 0
-    val bitmap by produceState<ImageBitmap?>(null, code, svg, dark, width to height, paused) {
-        if (paused) return@produceState
-        value = null
-        if (!inspect && code.length <= 512 * 1024) {
-            try {
-                value = withContext(Dispatchers.Main.immediate) {
+    val paused = !visible || !isPreviewForeground()
+    val snapshot by key(code, svg, dark, width, height, adaptive, inspect) {
+        produceState<SnapshotState>(SnapshotState.Pending, paused) {
+            if (paused || inspect || value is SnapshotState.Ready) return@produceState
+            value = SnapshotState.Pending
+            val image = try {
+                if (code.length > 512 * 1024) null else withContext(Dispatchers.Main.immediate) {
                     capture(context, code, svg, dark, width, height, adaptive)
                 }
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: RuntimeException) {
-                // 系统 WebView 不可用时保留全屏和源码入口。
+                null
             }
+            value = image?.let { SnapshotState.Ready(it) } ?: SnapshotState.Unavailable
         }
     }
-    val image = bitmap
+    val image = (snapshot as? SnapshotState.Ready)?.image
     if (image != null) {
         if (onMeasured != null) LaunchedEffect(image, width) {
             onMeasured((image.height.toFloat() * width / image.width).roundToInt())
@@ -183,6 +206,13 @@ internal fun BoxWithConstraintsScope.DocumentSnapshot(
         Image(image, tr(R.string.docklet_document_preview), Modifier.fillMaxSize(),
             alignment = Alignment.TopCenter,
             contentScale = if (adaptive) ContentScale.FillWidth else ContentScale.FillBounds)
+    } else if (snapshot == SnapshotState.Unavailable) {
+        Text(
+            code.take(800),
+            modifier = Modifier.fillMaxSize().padding(start = 14.dp, top = 14.dp, end = 14.dp, bottom = 42.dp),
+            style = MaterialTheme.typography.bodySmall,
+            overflow = TextOverflow.Ellipsis,
+        )
     } else {
         DocumentPlaceholderCanvas(
             busy = !paused,

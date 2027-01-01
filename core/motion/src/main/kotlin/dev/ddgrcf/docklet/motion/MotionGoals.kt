@@ -12,7 +12,7 @@ internal fun StackPose.withMotionGoals(action: String, progress: Float, envelope
     if (action == "soar") return forBody(Locomotion.FLIGHT)
     if (action == "swim") return forBody(Locomotion.WATER)
     val flight = when (action) {
-        "jump", "pounce", "hyper_hop", "bounce", "celebrate", "flip", "cartwheel" ->
+        "jump", "pounce", "bounce", "celebrate", "flip", "cartwheel" ->
             (-bobY / 6f).coerceIn(0f, 1f)
         else -> 0f
     }

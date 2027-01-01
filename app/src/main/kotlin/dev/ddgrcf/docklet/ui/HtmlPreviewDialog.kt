@@ -9,6 +9,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import android.webkit.WebView
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
@@ -34,7 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -70,6 +73,29 @@ internal fun isSvgBlock(lang: String, code: String): Boolean {
     return code.trimStart().take(32).lowercase().startsWith("<svg")
 }
 
+// 保留文档声明及其前面的注释，避免 WebView 进入怪异模式。
+private val doctypeTag = Regex("""<!doctype\s+html\b[^>]*>""", RegexOption.IGNORE_CASE)
+
+internal fun htmlDoctypeEnd(html: String): Int {
+    var index = 0
+    while (index < html.length) {
+        when {
+            html[index].isWhitespace() || html[index] == '\uFEFF' -> index++
+            html.startsWith("<!--", index) -> {
+                val end = html.indexOf("-->", index + 4)
+                if (end < 0) return 0
+                index = end + 3
+            }
+            else -> return doctypeTag.matchAt(html, index)?.range?.last?.plus(1) ?: 0
+        }
+    }
+    return 0
+}
+
+private val htmlRoot = Regex("""<html(?=[\s>])[^>]*>""", RegexOption.IGNORE_CASE)
+private val htmlHead = Regex("""<head(?=[\s>])[^>]*>""", RegexOption.IGNORE_CASE)
+private val viewportTag = Regex("""<meta\s+[^>]*\bname\s*=\s*["']?viewport(?=["'\s/>])""", RegexOption.IGNORE_CASE)
+
 internal fun buildSandboxedHtmlDocument(
     code: String,
     isSvg: Boolean,
@@ -78,18 +104,15 @@ internal fun buildSandboxedHtmlDocument(
     val trimmed = code.trim()
     val bgHex = if (isDark) "#0D1117" else "#FFFFFF"
     val fgHex = if (isDark) "#E6EDF3" else "#1F2328"
-    val lower = trimmed.lowercase()
-    val isFullDoc = !isSvg && (lower.contains("<html") || lower.startsWith("<!doctype"))
-    if (isFullDoc) {
-        if (lower.contains("name=\"viewport\"") || lower.contains("name='viewport'")) {
-            return trimmed
-        }
-        val viewportMeta = """<meta name="viewport" content="width=device-width, initial-scale=1.0">"""
-        val headIdx = lower.indexOf("<head>")
-        return if (headIdx >= 0) {
-            trimmed.substring(0, headIdx + 6) + "\n" + viewportMeta + trimmed.substring(headIdx + 6)
-        } else {
-            viewportMeta + "\n" + trimmed
+    if (!isSvg) {
+        val doctypeEnd = htmlDoctypeEnd(trimmed)
+        val root = htmlRoot.find(trimmed, doctypeEnd)
+        if (doctypeEnd != 0 || root != null) {
+            if (viewportTag.containsMatchIn(trimmed)) return trimmed
+            val viewport = """<meta name="viewport" content="width=device-width, initial-scale=1.0">"""
+            val rootEnd = root?.range?.last?.plus(1) ?: doctypeEnd
+            val insert = htmlHead.find(trimmed, rootEnd)?.range?.last?.plus(1) ?: rootEnd
+            return trimmed.substring(0, insert) + viewport + trimmed.substring(insert)
         }
     }
     val bodyStyle = if (isSvg) {
@@ -146,10 +169,8 @@ internal fun HtmlPreviewDialog(
         }
     }
 
-    DisposableEffect(Unit) {
-        fullPreviewCount.intValue++
-        onDispose { fullPreviewCount.intValue-- }
-    }
+    val owner = rememberPreviewOwner()
+    val positions = rememberSaveableStateHolder()
     androidx.compose.foundation.text.selection.DisableSelection {
     Dialog(
         onDismissRequest = onDismiss,
@@ -230,20 +251,13 @@ internal fun HtmlPreviewDialog(
                     }
                     HorizontalDivider(thickness = 0.5.dp, color = extras.hairline)
                     when {
-                        source -> DocumentSource(code)
+                        source -> positions.SaveableStateProvider("source") { DocumentSource(code) }
                         liveContent != null -> liveContent()
-                        structured -> StructuredPreview(lang, code)
-                        document.isNotEmpty() -> androidx.compose.runtime.key(document, reloadGen) {
-                            AndroidView(
-                                modifier = Modifier.weight(1f).fillMaxWidth(),
-                                factory = { ctx ->
-                                    offlineWebView(ctx, true, dark).apply {
-                                        loadDataWithBaseURL("about:blank", document, "text/html", "UTF-8", null)
-                                    }
-                                },
-                                onRelease = { view -> view.stopLoading(); view.destroy() },
-                                update = {},
-                            )
+                        structured -> CompositionLocalProvider(LocalPreviewOwner provides owner) {
+                            positions.SaveableStateProvider("preview") { StructuredPreview(lang, code) }
+                        }
+                        document.isNotEmpty() -> androidx.compose.runtime.key(document, dark, reloadGen) {
+                            OfflinePage(document, dark, Modifier.weight(1f).fillMaxWidth())
                         }
                     }
                 }
@@ -252,6 +266,42 @@ internal fun HtmlPreviewDialog(
         }
     }
 }
+}
+
+@Composable
+private fun OfflinePage(document: String, dark: Boolean, modifier: Modifier) {
+    val unavailable = tr(R.string.chat_html_unavailable)
+    val color = MaterialTheme.colorScheme.onSurface.toArgb()
+    AndroidView<android.view.View>(
+        modifier = modifier,
+        factory = { context ->
+            loadOfflinePage(document) { offlineWebView(context, true, dark) }
+                ?: android.widget.TextView(context).apply {
+                    gravity = android.view.Gravity.CENTER
+                    setTextColor(color)
+                    text = unavailable
+                }
+        },
+        onRelease = { view ->
+            if (view is WebView) {
+                view.stopLoading()
+                view.destroy()
+            }
+        },
+        update = {},
+    )
+}
+
+internal fun loadOfflinePage(document: String, create: () -> WebView): WebView? {
+    var page: WebView? = null
+    return try {
+        page = create()
+        page.loadDataWithBaseURL("about:blank", document, "text/html", "UTF-8", null)
+        page
+    } catch (_: RuntimeException) {
+        page?.destroy()
+        null
+    }
 }
 
 @Composable

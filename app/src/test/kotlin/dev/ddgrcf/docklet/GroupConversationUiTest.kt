@@ -341,7 +341,7 @@ class GroupConversationUiTest {
         speakers = members
         val identities = AgentIdentities(context, station)
         identities.save(AvatarSession("codex", codex.conversation_id, codex.session_id).key, AgentIdentity("codex", 18, "Codex"))
-        identities.save(AvatarSession("pi", pi.conversation_id, pi.session_id).key, AgentIdentity("pi", 3, "Pi"))
+        identities.save(AvatarSession("pi", pi.conversation_id, pi.session_id).key, AgentIdentity("pi", 20, "Pi"))
         identities.save(AvatarSession.member("test-room", "claude"), AgentIdentity("claude", 28, "Claude"))
         posts = listOf(posts.first().copy(text = "请一起检查登录页，看看还有哪些地方需要调整。", mentions = emptyList()))
         val recording = System.getenv("DOCKLET_REPLY_FRAMES") == "1" && System.getenv("DOCKLET_GROUP_PREVIEW_DIR") != null

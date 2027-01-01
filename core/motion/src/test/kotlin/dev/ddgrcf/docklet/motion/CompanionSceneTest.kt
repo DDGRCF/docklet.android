@@ -61,25 +61,25 @@ class CompanionSceneTest {
     }
 
     @Test fun interruptionReleasesTheNeckAndLongAbsenceDoesNotReplayOrCatchUp() {
-        val deer = PixelStack.character(15)
-        val scene = CompanionScene(deer.id)
+        val owl = PixelStack.character(25)
+        val scene = CompanionScene(owl.id)
         val idle = SceneInput()
-        scene.sample(deer, 0, idle)
-        val first = scene.sample(deer, 1100, idle)
+        scene.sample(owl, 0, idle)
+        val first = scene.sample(owl, 1100, idle)
         val approval = idle.copy(state = CompanionState.WAITING)
-        val stop = scene.sample(deer, 1150, approval)
+        val stop = scene.sample(owl, 1150, approval)
         assertEquals(first.action, stop.release?.action)
         assertEquals(first.intensity, stop.release?.intensity)
         assertEquals(SceneAction.NONE, stop.action)
-        assertEquals(0.5f, scene.sample(deer, 1310, approval).release!!.intensity, 0.001f)
-        assertNull(scene.sample(deer, 1470, approval).release)
-        val next = scene.sample(deer, 1600, idle)
+        assertEquals(0.5f, scene.sample(owl, 1310, approval).release!!.intensity, 0.001f)
+        assertNull(scene.sample(owl, 1470, approval).release)
+        val next = scene.sample(owl, 1600, idle)
         assertNotEquals(first.action, next.action)
-        val back = scene.sample(deer, 98_000, idle)
+        val back = scene.sample(owl, 98_000, idle)
         assertNotEquals(next.action, back.action)
         assertNull(back.release)
         assertEquals(0f, back.seconds)
-        assertEquals(back, scene.sample(deer, 97_000, idle))
+        assertEquals(back, scene.sample(owl, 97_000, idle))
     }
 
     @Test fun rapidStateChangesFinishOneReleaseAndNeverReinstateProps() {
@@ -113,8 +113,9 @@ class CompanionSceneTest {
         assertTrue(bite.y("mouth") > still.y("mouth") + 0.05f)
     }
 
-    @Test fun everyRoleCanFaceTheViewerOrTurnAroundAndReturnsOnApproval() {
-        for (actor in PixelStack.characters) {
+    @Test fun freeRoamingBodiesCanTurnAroundAndReturnOnApproval() {
+        for (slot in RoomModels.blocks + RoomModels.heads) {
+            val actor = PixelStack.character(slot)
             val scene = CompanionScene(actor.id, actor.id.hashCode())
             val samples = mutableListOf<Float>()
             var seenBack = false
@@ -148,12 +149,15 @@ class CompanionSceneTest {
 
     @Test fun noBackgroundOrPropsAreAddedToTheBodyInAnyState() {
         for (actor in PixelStack.characters) {
-            // 未经时间线的鹿默认沿 +X 站立，保留原雕塑坐标系作像素对照。
-            val frame = SceneFrame(clock = 12f, facing = if (actor.id == "spirit_deer") -frontYaw(actor.id) else 0f)
+            // 小泊的任务图标在玻璃内变化，外部覆盖范围须与默认姿态相同。
+            val frame = SceneFrame(clock = 12f, facing = if (actor.id == "cube_cat") -frontYaw(actor.id) else 0f)
             val raw = PixelStack.renderFrame(actor, StackPose()).copyOf()
             for (state in CompanionState.entries) {
                 val pose = StackPose().inScene(actor.id, frame.copy(state = state))
-                assertTrue(raw.contentEquals(PixelStack.renderFrame(actor, pose)), actor.id)
+                val actual = PixelStack.renderFrame(actor, pose)
+                if (actor.body.build == BodyShape.POD) {
+                    assertTrue(raw.indices.all { (raw[it] ushr 24) == (actual[it] ushr 24) }, actor.id)
+                } else assertContentEquals(raw, actual, actor.id)
             }
         }
     }

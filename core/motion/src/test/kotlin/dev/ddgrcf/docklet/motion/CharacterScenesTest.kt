@@ -5,12 +5,12 @@ import kotlin.math.abs
 import kotlin.test.*
 
 class CharacterScenesTest {
-    private fun plan(id: String) = (CompanionBody.requireBody(id).rig as BodyRig.Joints).dynamics.plan
+    private fun plan(id: String) = CompanionBody.requireBody(id).rig.dynamics.plan
 
     private fun StackPose.characterScene(id: String, frame: SceneFrame) =
         plan(id).animate(CompanionBody.requireBody(id), this, frame)
 
-    private val slots = RoomModels.slots.filter { PixelStack.character(it).body.rig is BodyRig.Joints }
+    private val slots = RoomModels.slots
 
     @Test fun everyCharacterHasDistinctAnimatedClipsThatReachItsOwnRig() {
         val signatures = mutableMapOf<List<StackPose>, Pair<CharacterPlan, SceneAction>>()
@@ -77,21 +77,6 @@ class CharacterScenesTest {
                     assertEquals(base.stride, pose.stride)
                     assertEquals(base.stepLift, pose.stepLift)
                     assertEquals(base.animSec, pose.animSec)
-                }
-            }
-        }
-    }
-
-    @Test fun autonomousTurnIncludesTheCameraAndKeepsDollEyesOnTheFace() {
-        for (slot in RoomModels.dolls + RoomModels.pets) {
-            val id = PixelStack.character(slot).id
-            for (action in plan(id).profile.actions) {
-                for (step in 0..60) {
-                    for (camera in listOf(-0.38f, 0.38f)) {
-                        val scene = SceneFrame(action, intensity = 1f, seconds = step * 0.1f, yaw = camera)
-                        val pose = StackPose().characterScene(id, scene)
-                        assertTrue(abs(pose.yaw + pose.neck + camera) <= 0.401f, "$id $action")
-                    }
                 }
             }
         }

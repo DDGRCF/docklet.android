@@ -31,6 +31,69 @@ class InlineHtmlPreviewTest {
     private val closed = "$open\n```"
 
     @Test
+    fun fullscreenMarkdownLoadsHtmlAndSvgWhileBackgroundWaits() {
+        val markdown = "```html\n<div>one</div>\n```\n\n```svg\n<svg></svg>\n```"
+        val blocks = parseMarkdownBlocks(markdown).filterIsInstance<MdBlock.Code>()
+        assertEquals(2, blocks.size)
+        val bitmap = Bitmap.createBitmap(40, 20, Bitmap.Config.ARGB_8888).asImageBitmap()
+        for (block in blocks) {
+            RenderCaches.putBitmap(documentSnapshotKey(block.code, block.lang == "svg", false, 368, 208, false), bitmap)
+        }
+        val shown = mutableStateOf(true)
+        var backgroundActive = false
+        compose.setContent {
+            DockletTheme(darkTheme = false) {
+                val active = isPreviewForeground()
+                androidx.compose.runtime.SideEffect { backgroundActive = active }
+                if (shown.value) HtmlPreviewDialog("md", markdown, {}, { shown.value = false })
+            }
+        }
+        val images = compose.onAllNodesWithContentDescription("文档预览", useUnmergedTree = true)
+        compose.waitUntil(5000) { images.fetchSemanticsNodes().size == 2 }
+        compose.runOnIdle { assertFalse(backgroundActive) }
+        compose.onNodeWithContentDescription("关闭预览").performClick()
+        compose.runOnIdle { assertTrue(backgroundActive) }
+    }
+
+    @Test
+    fun closingNestedPreviewRestoresOnlyItsParent() {
+        val child = mutableStateOf(false)
+        var active = emptyList<Boolean>()
+        compose.setContent {
+            val background = isPreviewForeground()
+            val parent = rememberPreviewOwner()
+            CompositionLocalProvider(LocalPreviewOwner provides parent) {
+                val foreground = isPreviewForeground()
+                if (child.value) rememberPreviewOwner()
+                androidx.compose.runtime.SideEffect { active = listOf(background, foreground) }
+            }
+        }
+        compose.runOnIdle {
+            assertEquals(listOf(false, true), active)
+            child.value = true
+        }
+        compose.runOnIdle {
+            assertEquals(listOf(false, false), active)
+            child.value = false
+        }
+        compose.runOnIdle { assertEquals(listOf(false, true), active) }
+    }
+
+    @Test
+    fun oversizedThumbnailShowsBoundedSourceAndKeepsOpenAction() {
+        val code = "<article>" + "x".repeat(512 * 1024)
+        var opened = false
+        compose.setContent {
+            DockletTheme(darkTheme = false) {
+                DocumentThumbnail("html", code) { opened = true }
+            }
+        }
+        compose.onNodeWithText(code.take(800)).assertIsDisplayed()
+        compose.onNodeWithTag("document_thumbnail").performClick()
+        assertTrue(opened)
+    }
+
+    @Test
     fun staticPreviewUsesRenderedAspectRatioAndRemembersItAfterRecycling() {
         val code = "<section>short</section>"
         val key = documentSnapshotKey(code, svg = false, dark = false, width = 400, height = 492, adaptive = true)

@@ -31,6 +31,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.ddgrcf.docklet.ui.theme.DockletThemeExtras
@@ -43,18 +45,27 @@ import kotlinx.coroutines.withContext
 private fun renderPage(context: Context, source: AttachmentSource, index: Int, edge: Int): Pair<Int, ImageBitmap> {
     checkNotNull(context.contentResolver.openFileDescriptor(source.uri, "r")).use { descriptor ->
         PdfRenderer(descriptor).use { pdf ->
-            val key = "pdf:${source.uri}:${descriptor.statSize}:$index:$edge"
-            RenderCaches.getBitmap(key)?.let { return pdf.pageCount to it }
+            // 同一 URI 可能已被等长文件覆盖，只由当前页面持有渲染结果。
             pdf.openPage(index).use { page ->
                 val scale = edge.toDouble() / maxOf(page.width, page.height)
                 val bitmap = Bitmap.createBitmap((page.width * scale).toInt().coerceAtLeast(1),
                     (page.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
                 bitmap.eraseColor(android.graphics.Color.WHITE)
                 page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                return pdf.pageCount to bitmap.asImageBitmap().also { RenderCaches.putBitmap(key, it) }
+                return pdf.pageCount to bitmap.asImageBitmap()
             }
         }
     }
+}
+
+internal fun clampPdfPan(pan: Offset, zoom: Float, viewport: IntSize, page: IntSize): Offset {
+    if (zoom <= 1f || viewport.width <= 0 || viewport.height <= 0) return Offset.Zero
+    val fit = minOf(viewport.width.toFloat() / page.width, viewport.height.toFloat() / page.height)
+    fun clamp(value: Float, pixels: Int, available: Int): Float {
+        val limit = (pixels * fit * zoom - available) / 2f
+        return if (limit > 0f) value.coerceIn(-limit, limit) else 0f
+    }
+    return Offset(clamp(pan.x, page.width, viewport.width), clamp(pan.y, page.height, viewport.height))
 }
 
 @Composable
@@ -131,11 +142,13 @@ internal fun PdfPreview(source: AttachmentSource, dismiss: () -> Unit) {
                             )
                             rendered == null -> CircularProgressIndicator()
                             else -> {
+                                val pageSize = IntSize(rendered.width, rendered.height)
+                                var viewport by remember { mutableStateOf(IntSize.Zero) }
                                 var scale by remember(page) { mutableFloatStateOf(1f) }
                                 var offset by remember(page) { mutableStateOf(Offset.Zero) }
                                 val transform = rememberTransformableState { zoom, pan, _ ->
                                     scale = (scale * zoom).coerceIn(1f, 5f)
-                                    offset = if (scale > 1f) offset + pan else Offset.Zero
+                                    offset = clampPdfPan(offset + pan, scale, viewport, pageSize)
                                 }
                                 Image(
                                     bitmap = rendered,
@@ -143,6 +156,10 @@ internal fun PdfPreview(source: AttachmentSource, dismiss: () -> Unit) {
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .padding(12.dp)
+                                        .onSizeChanged {
+                                            viewport = it
+                                            offset = clampPdfPan(offset, scale, it, pageSize)
+                                        }
                                         .pointerInput(page) {
                                             detectTapGestures(onDoubleTap = {
                                                 DockletHaptics.tick(view)
@@ -154,13 +171,13 @@ internal fun PdfPreview(source: AttachmentSource, dismiss: () -> Unit) {
                                                 }
                                             })
                                         }
+                                        .transformable(transform)
                                         .graphicsLayer {
                                             scaleX = scale
                                             scaleY = scale
                                             translationX = offset.x
                                             translationY = offset.y
-                                        }
-                                        .transformable(transform),
+                                        },
                                 )
                                 if (scale > 1.05f || offset != Offset.Zero) {
                                     Surface(

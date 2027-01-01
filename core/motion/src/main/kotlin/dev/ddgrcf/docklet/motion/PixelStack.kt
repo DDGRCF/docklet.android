@@ -23,6 +23,7 @@ data class PixelCharacter(
     val form = growth?.form ?: hatchling
     val temperament = growth?.temperament ?: Temperament(id.hashCode())
     internal val body = CompanionBody.requireBody(id)
+    val isPod get() = body.build == BodyShape.POD
     internal val detail = avatarDetail(id)
     internal val style = MotionStyle(body.physique, temperament, growth?.preference)
     val proportion = growth?.let { 1f + (it.study - it.train) * 0.000055f - it.bond * 0.000025f } ?: 1f
@@ -78,7 +79,6 @@ data class StackPose(
     val mood: String = "idle",
     val pawL: Float = 0f,
     val pawR: Float = 0f,
-    val laptop: Boolean = false,
     val badge: String? = null,
     val gazeX: Float = 0f,
     val gazeZ: Float = 0f,
@@ -116,7 +116,7 @@ data class StackPose(
     val earRight: Float = 0f,
     val rest: Float = if (mood == "stopped" || mood == "sleep_yawn") 1f else 0f,
     val focus: Float = when (mood) { "read", "working", "search", "thinking" -> 1f; else -> 0f },
-    val excitement: Float = when (mood) { "done", "pounce", "hyper_hop", "roar", "love" -> 1f; else -> 0f },
+    val excitement: Float = when (mood) { "done", "pounce", "roar", "love" -> 1f; else -> 0f },
     /** 独立于自发转身和特技的重心。翼、颈、耳等局部关节可以各自补偿。 */
     val balanceX: Float = 0f,
     val balanceY: Float = 0f,
@@ -136,18 +136,13 @@ data class StackPose(
     internal val gripping: Boolean = false,
     /** 关节细节随姿态发布，跨线程绘制不会二次叠加动作。 */
     internal val articulated: Boolean = false,
-    internal val headLift: Float = 0f,
-    internal val headNod: Float = 0f,
-    internal val tailSwing: Float = 0f,
-    internal val chestDrop: Float = 0f,
-    internal val wristL: Float = 0f,
-    internal val wristR: Float = 0f,
-    /** 只在姿态时间线更新。渲染时不能从当前动作名反推收势权重。 */
-    internal val keyboard: Float = if (laptop) 1f else 0f,
     internal val taskWeight: Float = 0f,
     internal val taskPulse: Float = 0f,
     internal val taskScan: Float = 0f,
     val settling: Boolean = false,
+    /** 屏内笔画随关节连续过渡，时钟和目标状态始终使用当前帧。 */
+    internal val panelSource: Int = -1,
+    internal val panelBlend: Float = 1f,
 )
 
 /** 只改变栅格尺寸，姿态、相机和归一化锚点保持一致。 */
@@ -335,15 +330,6 @@ object PixelStack {
             "kwwkwwk",
             ".kk.kk.",
         ),
-        "foxfire" to arrayOf(
-            "...s...",
-            "..sgs..",
-            ".kggsk.",
-            "kggwgsk",
-            "ksgwgsk",
-            ".ksgsk.",
-            "..kkk..",
-        ),
         "plane" to arrayOf(
             "....kk.",
             "..kkwk.",
@@ -374,7 +360,7 @@ object PixelStack {
         'c' to 0xFFF2B66D.toInt(),
     )
 
-    /** 供外部破界粒子层复用同一套像素点阵精灵，确保特效与玩偶本体画风 100% 同源。 */
+    /** 供外部破界粒子层复用同一套像素图案，确保特效与玩偶本体画风 100% 同源。 */
     fun fxSpriteRows(kind: String): Array<String>? = fxSprites[kind]
 
     /** 供外部破界粒子层复用同一套受光调色板与描边色。 */
@@ -397,9 +383,9 @@ object PixelStack {
     )
 
     private val speciesSignatures = setOf(
-        "roar", "fire_breath", "pounce", "king_roar", "laser_scan", "antenna_signal",
-        "purr_knead", "tail_wag", "hyper_hop", "foxfire", "bamboo", "yuzu",
-    ) + spriteBursts.keys
+        "roar", "pounce", "laser_scan", "antenna_signal", "dock",
+        "purr_knead", "tail_wag",
+    )
 
     internal val observing = setOf("monitoring", "disconnected", "interrupting", "connecting")
     private val actionSet: Set<String> = actions.toSet() + speciesSignatures + setOf("soar", "swim") + observing
@@ -462,19 +448,14 @@ object PixelStack {
         "failed" to MotionClip(1120L),
         "dispatch" to MotionClip(920L),
         // 物种专属招牌闭环动作
-        "bamboo" to MotionClip(2200L),
-        "yuzu" to MotionClip(2200L),
         "roar" to MotionClip(1160L),
-        "fire_breath" to MotionClip(1280L),
         "pounce" to MotionClip(1180L),
-        "king_roar" to MotionClip(1180L),
         "laser_scan" to MotionClip(1260L),
         "antenna_signal" to MotionClip(1560L),
+        "dock" to MotionClip(1820L),
         "purr_knead" to MotionClip(1320L),
         "tail_wag" to MotionClip(1120L),
-        "hyper_hop" to MotionClip(1160L),
-        "foxfire" to MotionClip(1680L),
-    ) + spriteBursts.mapValues { MotionClip(2400L) }
+    )
 
     fun clipDurationMs(action: String): Long = clips[resolveAction(action)]?.durationMs ?: 1200L
 
@@ -517,7 +498,6 @@ object PixelStack {
         return if (phase in actionSet) phase else "still"
     }
 
-    fun isPureCreature(id: String): Boolean = HiResSculpt.isPureCreature(id)
 
     /** 槽位已持久化。新角色只能追加，分组由编辑器处理。 */
     val characters: List<PixelCharacter> = avatarCharacters()
@@ -528,20 +508,23 @@ object PixelStack {
     }
 
     fun character(slot: Int): PixelCharacter =
-        characters[slot.coerceIn(0, characters.lastIndex)]
+        bySlot[slot] ?: characters.first()
+
+    private val bySlot = characters.associateBy { it.body.slot }
+    val slots get() = bySlot.keys
 
     /** 根据工具名返回默认推荐槽位（仅作编辑器初始高亮，未保存时仍保持原图标）。 */
     fun defaultSlot(tool: String): Int = when (tool.trim().lowercase()) {
-        "pi" -> 5        // cat
-        "codex" -> 4     // robot
-        "claude", "claude-code" -> 3 // lion
-        "omp" -> 2       // tiger
-        "opencode" -> 0  // panda
-        "devin" -> 6     // dog
-        "grok" -> 8      // fox
-        "agy", "antigravity" -> 1 // capybara
-        else -> 7        // bunny
-    }.coerceIn(0, characters.lastIndex)
+        "pi" -> 23
+        "codex" -> 18
+        "claude", "claude-code" -> 20
+        "omp" -> 21
+        "opencode" -> 19
+        "devin" -> 33
+        "grok" -> 26
+        "agy", "antigravity" -> 25
+        else -> 22
+    }
 
     fun phaseOffsetMs(seed: String): Long =
         ((seed.fold(0) { acc, c -> acc * 31 + c.code } and 0x7FFF) % 3700).toLong()
@@ -549,13 +532,13 @@ object PixelStack {
     private val noBlink = setOf(
             "done", "failed", "laugh", "angry", "stretch", "eat",
             "cry", "love", "surprised", "scared", "celebrate", "party",
-            "roar", "fire_breath", "pounce", "king_roar", "laser_scan", "antenna_signal", "hyper_hop",
+            "roar", "pounce", "laser_scan", "antenna_signal", "dock",
         )
     private val yawTurns = setOf("spin", "flip")
     private val ballistic = setOf("jump", "pounce")
     private val blushing = setOf("shy", "peek", "peek_right", "laugh", "love", "sing", "celebrate", "purr_knead", "tail_wag")
-    private val openMouth = setOf("sleep_yawn", "eat", "surprised", "sing", "roar", "fire_breath", "king_roar")
-    private val furious = setOf("angry", "roar", "pounce", "king_roar")
+    private val openMouth = setOf("sleep_yawn", "eat", "surprised", "sing", "roar")
+    private val furious = setOf("angry", "roar", "pounce")
     private val smiling = setOf("laugh", "jump", "bow", "proud", "sing", "celebrate", "clap", "party")
 
     /** 同一会话共享的姿态只采样一次。体感在自主动作之后叠加，各入口使用同一增益。 */
@@ -572,14 +555,12 @@ object PixelStack {
         character: PixelCharacter? = null,
     ): StackPose {
         val action = resolveAction(phase)
-        val laptop = character?.body?.usesLaptop == true && (action == "working" || action == "summarizing")
         if (reduced || action == "still") {
             return StackPose(
                 yaw = 0f,
                 mood = if (action == "still") "idle" else action,
                 blink = action == "stopped" || action == "sleep_yawn",
-                laptop = laptop,
-                badge = badgeFor(action, laptop),
+                badge = badgeFor(action),
             )
         }
         val tGlobal = (elapsedMs.coerceAtLeast(0L) + phaseOffsetMs) * 0.001f
@@ -608,8 +589,6 @@ object PixelStack {
             (effectiveAction == "stopped" || (effectiveAction == "sleep_yawn" && (t % 2.8f) > 1.0f) || (tGlobal % blinkWindow) > blinkWindow - 0.16f)
 
         // 啃竹与泡汤只读当前片段的时钟，单次动作结束时跟随包络回正。
-        val chew = if (effectiveAction == "bamboo") sin(t * 12f) else 0f
-        val soak = if (effectiveAction == "yuzu") env else 0f
         val pounce = if (effectiveAction == "pounce")
             smooth01((u - 0.18f) / 0.19f) * smooth01((0.91f - u) / 0.16f) else 0f
         // 两次发射前先蓄力，灯头在信号向外扩散时短促回弹。
@@ -637,8 +616,6 @@ object PixelStack {
             "laugh" -> sin(u * 4f * PI.toFloat()) * 0.15f
             "angry" -> sin(u * 6f * PI.toFloat()) * 0.14f
             "eat" -> sin(u * 3f * PI.toFloat()) * 0.14f
-            "bamboo" -> 0.085f * sin(t * 3.6f)
-            "yuzu" -> 0.13f * sin(t * 2.8f)
             "sleep_yawn" -> sin(u * PI.toFloat()) * 0.10f
             "bow" -> sin(u * PI.toFloat()) * 0.08f
             "nod" -> 0f
@@ -657,16 +634,12 @@ object PixelStack {
             "coffee" -> sin(t * 1.5f) * 0.12f
             "celebrate" -> sin(u * 4f * PI.toFloat()) * 0.30f
             "roar" -> sin(u * 6f * PI.toFloat()) * 0.14f
-            "fire_breath" -> -0.26f + sin(u * 3f * PI.toFloat()) * 0.16f
             "pounce" -> sin(u * 2f * PI.toFloat()) * 0.22f
-            "king_roar" -> sin(u * 4f * PI.toFloat()) * 0.20f
             "antenna_signal" -> 0.14f * sin(u * 2f * PI.toFloat())
             "laser_scan" -> sin(u * 2f * PI.toFloat()) * 0.50f
             "purr_knead" -> sin(u * 3f * PI.toFloat()) * 0.20f
             "tail_wag" -> sin(u * 8f * PI.toFloat()) * 0.34f
-            "hyper_hop" -> sin(u * 2f * PI.toFloat()) * 0.20f
             // 让火焰绕身，起势和收势侧看燃点，施放时面向观众。
-            "foxfire" -> sin(u * 2f * PI.toFloat()) * 0.50f
             "run" -> sin(u * 4f * PI.toFloat()) * 0.22f
             "squat" -> sin(u * 2f * PI.toFloat()) * 0.10f
             "cartwheel" -> sin(u * 2f * PI.toFloat()) * 0.18f
@@ -689,7 +662,7 @@ object PixelStack {
             "done" -> -abs(sin(u * 2f * PI.toFloat())) * 3.0f
             "wave" -> sin(u * 3f * PI.toFloat()) * 1.2f
             "stopped" -> sin(t * 1.5f) * 0.7f
-            "working" -> if (laptop) sin(t * 7.2f) * 0.65f else 0f
+            "working" -> 0f
             "dance" -> -abs(sin(u * 4f * PI.toFloat())) * 2.6f
             "spin" -> -sin(u * PI.toFloat()) * 2.8f
             "jump" -> if (u < 0.16f) smooth01(u / 0.16f) * 1.8f else if (u < 0.84f) -sin(((u - 0.16f) / 0.68f) * PI.toFloat()) * 6.4f else smooth01((1f - u) / 0.16f) * 1.4f
@@ -699,8 +672,6 @@ object PixelStack {
             "laugh" -> -abs(sin(u * 5f * PI.toFloat())) * 1.8f
             "angry" -> sin(u * 8f * PI.toFloat()) * 0.6f
             "eat" -> sin(u * 4f * PI.toFloat()) * 0.7f
-            "bamboo" -> 0.42f * chew
-            "yuzu" -> 1.15f + 0.35f * cos(t * 5.6f)
             "bow" -> sin(u * PI.toFloat()) * 2.8f
             "nod" -> abs(sin(u * 2f * PI.toFloat())) * 1.9f
             "stretch" -> -sin(u * PI.toFloat()) * 2.0f
@@ -713,19 +684,15 @@ object PixelStack {
             "sing" -> sin(u * 4f * PI.toFloat()) * 1.4f
             "coffee" -> sin(t * 2.2f) * 0.6f
             "roar" -> -sin(u * PI.toFloat()) * 4.6f
-            "fire_breath" -> -sin(u * PI.toFloat()) * 3.4f
             "pounce" -> {
                 val air = ((u - 0.28f) / 0.58f).coerceIn(0f, 1f)
                 val load = env * (1f - pounce) * if (u < 0.5f) 2.2f else 1.2f
                 load - sin(air * PI.toFloat()) * 6.8f
             }
-            "king_roar" -> -sin(u * PI.toFloat()) * 2.8f
             "antenna_signal" -> -2.8f * lift + 0.9f * pulse
             "laser_scan" -> sin(u * 2f * PI.toFloat()) * 0.5f
             "purr_knead" -> sin(u * 4f * PI.toFloat()) * 0.9f
             "tail_wag" -> -abs(sin(u * 4f * PI.toFloat())) * 2.4f
-            "hyper_hop" -> -abs(sin(u * 2f * PI.toFloat())) * 7.2f
-            "foxfire" -> -sin(u * PI.toFloat()) * 3.8f
             "run" -> -abs(sin(u * 4f * PI.toFloat())) * 4.2f
             "squat" -> {
                 val ph = sin(u * 4f * PI.toFloat())
@@ -745,8 +712,7 @@ object PixelStack {
             "cry" -> sin(u * 6f * PI.toFloat()) * 0.45f
             "dance" -> sin(u * 4f * PI.toFloat()) * 1.5f
             "party" -> sin(u * 4f * PI.toFloat()) * 1.8f
-            "roar", "king_roar" -> sin(u * 12f * PI.toFloat()) * 1.8f
-            "fire_breath" -> sin(u * 8f * PI.toFloat()) * 1.0f
+            "roar" -> sin(u * 12f * PI.toFloat()) * 1.8f
             "tail_wag" -> sin(u * 8f * PI.toFloat()) * 1.9f
             "pounce" -> sin(u * 6f * PI.toFloat()) * 1.4f * pounce
             "run" -> sin(u * 4f * PI.toFloat()) * 2.6f
@@ -768,10 +734,8 @@ object PixelStack {
             "proud" -> 0.06f
             "stretch" -> sin(u * PI.toFloat()) * 0.15f
             "sleep_yawn" -> sin(u * PI.toFloat()) * 0.07f
-            "roar", "king_roar" -> 0.13f * sin(u * PI.toFloat())
-            "fire_breath" -> 0.08f * sin(u * PI.toFloat())
+            "roar" -> 0.13f * sin(u * PI.toFloat())
             "pounce" -> -0.16f + 0.32f * pounce
-            "hyper_hop" -> cos(u * 4f * PI.toFloat()) * 0.13f
             "purr_knead" -> sin(u * 4f * PI.toFloat()) * 0.06f
             "tail_wag" -> 0.04f
             "run" -> cos(u * 8f * PI.toFloat()) * 0.08f
@@ -820,17 +784,13 @@ object PixelStack {
             "angry" -> { pawL = 1.8f; pawR = 1.8f }
             "eat" -> { pawL = 2.4f + sin(t * 10f) * 0.8f; pawR = 2.4f - sin(t * 10f) * 0.8f }
             "bow" -> { pawL = 0.3f; pawR = 0.3f }
-            "roar", "king_roar" -> { pawL = 3.8f + sin(t * 16f) * 0.8f; pawR = 3.8f + sin(t * 16f) * 0.8f }
-            "fire_breath" -> { pawL = 3.0f; pawR = 3.8f }
+            "roar" -> { pawL = 3.8f + sin(t * 16f) * 0.8f; pawR = 3.8f + sin(t * 16f) * 0.8f }
             "pounce" -> { pawL = 0.2f + 4.2f * pounce; pawR = pawL }
             "antenna_signal" -> { pawL = 1.3f + lift; pawR = pawL }
             "laser_scan" -> { pawL = 1.6f; pawR = 3.4f }
             "purr_knead" -> { val f = sin(t * 10f); pawL = 1.9f + f; pawR = 1.9f - f }
             "tail_wag" -> { pawL = 2.6f; pawR = 2.6f }
-            "hyper_hop" -> { pawL = 4.2f; pawR = 4.2f }
-            "foxfire" -> { pawL = 2.4f + sin(t * 8f) * 1.2f; pawR = 2.4f + cos(t * 8f) * 1.2f }
-            "bamboo" -> { pawL = 3.4f + 0.24f * chew; pawR = 0f }
-            "idle", "stopped", "yuzu", in observing -> { pawL = 0f; pawR = 0f }
+            "idle", "stopped", in observing -> { pawL = 0f; pawR = 0f }
             "run" -> { pawL = 0f; pawR = 0f } // 与步幅一起由 withMotionGoals 计算
             "squat" -> {
                 val up = sin(t * 4.6f) > 0f
@@ -903,8 +863,6 @@ object PixelStack {
             "interrupting", "connecting" -> 0.26f
             "proud" -> 0.6f
             "bow", "eat", "cry" -> -0.4f
-            "bamboo" -> -0.36f * env
-            "yuzu" -> 0.2f * soak
             else -> 0f
         } * autonomous + interaction.lookY.coerceIn(-1f, 1f) * 1.15f
         if (interaction.triggerIdea) gazeZ += 0.6f
@@ -926,21 +884,19 @@ object PixelStack {
             "coffee" -> "cup"
             "read" -> "book"
             "search" -> "magnifier"
-            "roar", "fire_breath" -> "fire"
+            "roar" -> "fire"
             "pounce" -> "claw"
-            "king_roar" -> "crown"
-            "antenna_signal" -> "spark"
-            "laser_scan", "hyper_hop" -> "bolt"
-            "purr_knead", "bamboo", "yuzu" -> "heart"
+            "antenna_signal", "dock" -> "spark"
+            "laser_scan" -> "bolt"
+            "purr_knead" -> "heart"
             "tail_wag" -> "bone"
-            "foxfire" -> "foxfire"
             "swim" -> "tear"
             "spin", "soar" -> "star"
             "nod" -> "heart"
             "run" -> "dust"
             "cartwheel" -> "star"
             "bounce" -> "spark"
-            else -> spriteBursts[effectiveAction]
+            else -> null
         }
 
         val activeBadge = when {
@@ -948,7 +904,7 @@ object PixelStack {
             tap > 0f && !interaction.dizzy -> null
             send > 0f -> "send"
             fxMark != null -> null
-            else -> badgeFor(effectiveAction, laptop && task != null)
+            else -> badgeFor(effectiveAction)
         }
 
         val renderMood = when {
@@ -968,13 +924,10 @@ object PixelStack {
             "sleep_yawn" -> 0.33f + sin(t * 1.4f) * 0.04f
             "cry" -> 0.35f
             "stretch" -> 0.22f
-            "roar", "king_roar", "fire_breath" -> 0.20f + sin(t * 14f) * 0.02f
+            "roar" -> 0.20f + sin(t * 14f) * 0.02f
             "pounce" -> 0.36f - 0.15f * pounce
             "purr_knead" -> 0.31f + sin(t * 6f) * 0.02f
-            "bamboo" -> 0.33f + 0.035f * chew
-            "yuzu" -> 0.23f + 0.025f * cos(t * 5.6f)
             "tail_wag" -> 0.25f
-            "hyper_hop" -> 0.22f
             else -> 0.28f
         } + (if (tap > 0f && !interaction.dizzy) -0.05f * sin(tap * PI.toFloat()) else 0f)
 
@@ -992,11 +945,9 @@ object PixelStack {
             "sleep_yawn" -> sin(t * 1.1f) * 0.08f
             "cry" -> sin(t * 5.0f) * 0.06f
             "tail_wag" -> sin(t * 14.0f) * 0.16f
-            "roar", "king_roar" -> sin(t * 18.0f) * 0.09f
+            "roar" -> sin(t * 18.0f) * 0.09f
             "purr_knead" -> sin(t * 4.5f) * 0.10f
-            "yuzu" -> sin(t * 3.1f) * 0.065f
             "antenna_signal" -> sin(u * 4f * PI.toFloat()) * 0.048f
-            "foxfire" -> sin(t * 5.5f) * 0.12f
             "run" -> sin(t * 13.0f) * 0.14f
             "cartwheel" -> easeU * (2f * PI.toFloat())
             "bounce" -> sin(u * 2f * PI.toFloat()) * 0.14f
@@ -1038,7 +989,6 @@ object PixelStack {
             feeding = if (effectiveAction == "eat") sin(u * PI.toFloat()).coerceAtLeast(0f) else 0f,
             pawL = pawL,
             pawR = pawR,
-            laptop = laptop && task != null,
             badge = activeBadge,
             balanceX = balanceX,
             balanceY = balanceY,
@@ -1046,9 +996,9 @@ object PixelStack {
             gazeZ = gazeZ - balanceY * (1f - abs(interaction.lookY).coerceAtMost(1f)),
             neck = if (balancing) -0.16f * balanceX else 0f,
             reach = if (balancing) abs(balanceX) * 0.62f else 0f,
-            compress = if (balancing) max(0f, balanceY) * 0.62f else 0.46f * soak,
-            earLeft = if (soak > 0f) -0.4f * sin(t * 7.6f) * soak else lift,
-            earRight = if (soak > 0f) 0.4f * sin(t * 7.6f - 0.6f) * soak else lift,
+            compress = if (balancing) max(0f, balanceY) * 0.62f else 0f,
+            earLeft = lift,
+            earRight = lift,
             blushBoost = blushBoost,
             surprisedMouth = surprisedMouth,
             angryEyes = angryEyes,
@@ -1103,11 +1053,6 @@ object PixelStack {
             earLeft = mixF(from.earLeft, to.earLeft),
             earRight = mixF(from.earRight, to.earRight),
             motionScale = mixF(from.motionScale, to.motionScale),
-            headLift = mixF(from.headLift, to.headLift),
-            headNod = mixF(from.headNod, to.headNod),
-            tailSwing = mixF(from.tailSwing, to.tailSwing),
-            chestDrop = mixF(from.chestDrop, to.chestDrop),
-            keyboard = mixF(from.keyboard, to.keyboard),
             taskWeight = mixF(from.taskWeight, to.taskWeight),
             taskPulse = mixF(from.taskPulse, to.taskPulse),
             taskScan = mixF(from.taskScan, to.taskScan),
@@ -1128,11 +1073,10 @@ object PixelStack {
         ) = dynamics.step(target, dtSec, stiffness, maxYawRate)
     }
 
-    private fun badgeFor(action: String, laptop: Boolean): String? = when (action) {
+    private fun badgeFor(action: String): String? = when (action) {
         "wave" -> "star"
         "thinking" -> "idea"
         "dispatch" -> "send"
-        "working" -> if (laptop) "keys" else null
         "summarizing" -> "note"
         "approval" -> "approve"
         "question" -> "ask"
@@ -1182,11 +1126,9 @@ object PixelStack {
     }
 
     internal fun queueMarks(id: String, pose: StackPose, canvas: SculptCanvas.Canvas) {
-        val anchors = canvas.anchors
         val n = canvas.buf.side
         val batch = canvas.buf.batch
-        // 避开头顶鹿角，大图转向后仍保留近侧耳朵的抓取空间。
-        val corner = if (id == "spirit_deer" && anchors.x("head") >= 0.5f) 50 else 206
+        val corner = 206
         val size = 5 * n / SculptCanvas.DESIGN_SIZE
         pose.badge?.let { key ->
             val sprite = BotMotion.sprites[key] ?: return@let

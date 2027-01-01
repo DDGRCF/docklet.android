@@ -16,10 +16,10 @@ class DecisionTokensTest {
         assertEquals(decisionRelease.bytes, file.length())
         val tokens = DecisionTokens(file)
         val prompt = DecisionPrompt(File("src/test/resources/decision/questions.json").readText(), tokens::fits)
-        val me = DecisionMember("codex", "cat", "curious", "idle")
+        val me = DecisionMember("codex", "cube_cat", "curious", "idle")
         val group = DecisionInput("group", me, listOf(
-            DecisionMember("claude", "fox", "calm", "working"),
-            DecisionMember("pi", "dog", "social", "idle"),
+            DecisionMember("claude", "pod_arc", "calm", "working"),
+            DecisionMember("pi", "head_tv", "social", "idle"),
         ), listOf(
             DecisionTurn("user", "user", "帮我检查一下", listOf("claude", "codex")),
             DecisionTurn("peer", "claude", "通过了")

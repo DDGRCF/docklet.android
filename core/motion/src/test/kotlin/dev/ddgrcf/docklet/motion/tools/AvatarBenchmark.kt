@@ -54,13 +54,13 @@ object AvatarBenchmark {
     @JvmStatic
     fun main(args: Array<String>) {
         val output = File(args.single())
-        check(RoomModels.slots == actors.indices.toList())
+        check(RoomModels.slots == actors.map { it.body.slot })
         val times = measure()
         val groups = linkedMapOf(
-            "BASE" to RoomModels.sections.take(4).flatten(),
-            "SPRITES" to RoomModels.sprites,
-            "PETS" to RoomModels.pets,
-            "ALL" to RoomModels.slots,
+            "BLOCKS" to actors.indices.filter { actors[it].body.slot in RoomModels.blocks },
+            "HEADS" to actors.indices.filter { actors[it].body.slot in RoomModels.heads },
+            "PODS" to actors.indices.filter { actors[it].body.slot in RoomModels.pods },
+            "ALL" to actors.indices.toList(),
         )
         actors.forEachIndexed { slot, actor -> groups[actor.id] = listOf(slot) }
         output.bufferedWriter().use { out ->

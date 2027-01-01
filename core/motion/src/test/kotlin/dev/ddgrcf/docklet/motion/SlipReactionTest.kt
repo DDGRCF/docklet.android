@@ -35,7 +35,6 @@ class SlipReactionTest {
                         val rendered = PixelStack.renderFrame(actor, pose, AvatarResolution.LIST).copyOf()
                         val plain = PixelStack.renderFrame(actor, pose.copy(slipPhase = 0f), AvatarResolution.LIST)
                         assertTrue(rendered.indices.count { rendered[it] != plain[it] } >= 3, "未见滑痕 $id $side")
-                        if (actor.body.slot >= 45) assertTrue(minOf(pose.pawL, pose.pawR) < 0.2f, id)
                     }
                     if (elapsed >= 680L) assertEquals(0f, abs(phase), id)
                     last = phase
@@ -54,11 +53,11 @@ class SlipReactionTest {
             for (at in 120L..2400L step 40L) raw.apply(neutral, still, at)
             assertSame(neutral, raw.apply(neutral, still, 2440L), id)
         }
-        assertEquals(54, poses.size)
+        assertEquals(RoomModels.slots.size, poses.size)
     }
 
     @Test fun aBriefInterruptionDoesNotRetriggerASteadyTilt() {
-        val reaction = SlipReaction(45)
+        val reaction = SlipReaction(18)
         val lean = leaning(1f, true)
         val pose = StackPose()
         assertTrue(reaction.apply(pose, lean, 0).slipPhase > 0f)
@@ -72,7 +71,7 @@ class SlipReactionTest {
     }
 
     @Test fun noTraceForShakingInPlaceSleepingGrippingOrCasting() {
-        val reaction = SlipReaction(4)
+        val reaction = SlipReaction(18)
         val start = StackPose()
         val lean = leaning(1f, true)
         val cases = listOf(still, still.copy(action = "surprised"),

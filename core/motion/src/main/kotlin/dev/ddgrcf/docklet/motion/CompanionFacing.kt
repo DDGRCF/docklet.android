@@ -5,12 +5,13 @@ import kotlin.math.abs
 import kotlin.math.sign
 import kotlin.random.Random
 
-/** 每个伙伴单独安排朝向。五次正视、两次斜正视、两次侧身、一次背身，次序和停留角度各自变化。 */
-internal class CompanionFacing(seed: Int, mode: Locomotion) {
+/** 自主转向与检查器相机独立。以屏幕表达状态的机芯只做侧前方的小幅扫视。 */
+internal class CompanionFacing(seed: Int, body: CompanionBody) {
+    private val frontal = body.build == BodyShape.POD
     private val random = Random(seed)
     private val angles = floatArrayOf(0f, 0f, 0f, 0f, 0f, 0.64f, 0.64f, 1.39f, 1.39f, 2.93f)
     private var next = angles.size
-    val motion = TurnMotion(mode)
+    val motion = TurnMotion(body.mode)
 
     private fun choose(): Float {
         if (next == angles.size) {
@@ -38,10 +39,12 @@ internal class CompanionFacing(seed: Int, mode: Locomotion) {
         return amount * side
     }
 
-    fun aim(free: Boolean, resume: Boolean) {
+    fun aim(free: Boolean, resume: Boolean, entering: Boolean) {
         if (!free && motion.target == 0f && !resume) return
         val target = when {
             !free -> 0f
+            frontal && entering -> 0f
+            frontal -> (random.nextFloat() - 0.5f) * 0.56f
             resume && next < angles.size -> (random.nextFloat() - 0.5f) * 0.32f
             else -> choose()
         }

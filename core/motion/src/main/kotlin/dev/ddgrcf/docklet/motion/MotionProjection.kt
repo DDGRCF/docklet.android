@@ -78,8 +78,6 @@ internal fun StackPose.projectMotion(character: PixelCharacter, interaction: Sta
         gazeZ = base.gazeZ + force.gazeZ * (1f - abs(interaction.lookY).coerceAtMost(1f)),
         earLag = (base.earLag + force.earLag).coerceIn(-1f, 1f),
         earLeft = base.earLeft + force.earLeft, earRight = base.earRight + force.earRight,
-        laptop = base.laptop && !grip,
-        keyboard = if (grip) 0f else base.keyboard,
         badge = if (grip && base.badge == "keys") null else base.badge,
         taskWeight = if (grip) 0f else base.taskWeight,
         gripping = grip, pawL = paw(-1, base.pawL, force.pawL), pawR = paw(1, base.pawR, force.pawR),

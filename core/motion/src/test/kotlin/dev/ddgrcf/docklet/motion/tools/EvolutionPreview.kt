@@ -17,7 +17,7 @@ import javax.imageio.ImageIO
 /** 固定同一姿态和个体种子，每行一名伙伴。每个阶段的预览使用与手机一致的计算。 */
 internal fun evolutionPreview(dir: File) {
     val n = PixelStack.RESOLUTION
-    val rows = listOf(1, 9, 14, 20)
+    val rows = listOf(18, 23, 28, 35)
     val sheet = BufferedImage(n * 5, n * rows.size + 80, BufferedImage.TYPE_INT_RGB)
     val canvas = sheet.createGraphics()
     canvas.color = Color(0x101D30)

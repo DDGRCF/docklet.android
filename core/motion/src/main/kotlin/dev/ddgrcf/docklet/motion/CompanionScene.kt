@@ -53,7 +53,7 @@ data class SceneFrame(
 /** 每位伙伴一份记忆。短暂交互不重放上一个片段，离开太久只选择下一段。 */
 class CompanionScene(id: String, seed: Int = Random.nextInt()) {
     private val body = CompanionBody.requireBody(id)
-    private val facing = CompanionFacing(seed, body.mode)
+    private val facing = CompanionFacing(seed, body)
     private val turn = facing.motion
     private val profile = body.profile
     private var previous: CompanionState? = null
@@ -64,6 +64,7 @@ class CompanionScene(id: String, seed: Int = Random.nextInt()) {
     private var last = -1L
     private var cursor = -1
     private var duration = 0L
+    private var pause = 0L
     private var yaw = 0f
     private var pitch = 0f
 
@@ -75,7 +76,10 @@ class CompanionScene(id: String, seed: Int = Random.nextInt()) {
         last = now
         if (resume) turn.reset(now, input.balanceX) else turn.advance(now, input.balanceX)
         if (entering || now - started >= duration) {
-            facing.aim(input.state == CompanionState.FREE, resume)
+            val free = input.state == CompanionState.FREE
+            facing.aim(free, resume, entering)
+            // 完成或被触摸后先收回机芯。仍然立刻接收下一个工作、提问或审批事件。
+            pause = if (free && entering && !resume && body.build == BodyShape.POD) 440L else 0L
             val old = previousFrame
             if (resume) {
                 outgoing = null
@@ -102,18 +106,16 @@ class CompanionScene(id: String, seed: Int = Random.nextInt()) {
             else -> SceneAction.NONE
         }
         val age = now - started
-        val easeIn = smooth(age / 1050f)
+        val easeIn = smooth((age - pause) / 1050f)
         val easeOut = smooth((duration - age) / 1000f)
         val weight = if (action == SceneAction.NONE) 0f else easeIn * easeOut
         val seconds = age * 0.001f
         val aim = body.viewAngle(action)
         val pan = if (action == SceneAction.REST) 0f else 0.055f * sin(seconds * 1.35f)
-        val hoofed = body.footwork == Footwork.HOOVES
-        val range = if (hoofed) 0.10f else 0.31f
+        val range = 0.31f
         val k = if (resume) 1f else 1f - kotlin.math.exp(-gap / 320f)
         yaw += ((aim.yaw + pan) * range * weight - yaw) * k
-        val elevation = if (hoofed) -0.14f * abs(cos(turn.angle)) else 0f
-        pitch += (aim.pitch * weight + elevation - pitch) * k
+        pitch += (aim.pitch * weight - pitch) * k
         // 连续到达的审批、提问和工作信号不重置收势时间。
         val elapsed = now - releasedAt
         if (elapsed >= 320) outgoing = null
@@ -141,8 +143,6 @@ private val highView = ViewAngle(0.26f, -0.09f)
 private val relaxedView = ViewAngle(-0.22f, 0.08f)
 
 private fun CompanionBody.viewAngle(action: SceneAction): ViewAngle {
-    val model = rig
-    if (model is BodyRig.Anatomy) model.views[action]?.let { return it }
     return when (action) {
         SceneAction.REST -> restView
         SceneAction.SNIFF, SceneAction.FORAGE, SceneAction.READ, SceneAction.TINKER -> nearView

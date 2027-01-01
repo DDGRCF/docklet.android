@@ -102,7 +102,7 @@ internal class TurnMotion(mode: Locomotion) {
     }
 }
 
-/** 转身换步只处理共享步态。鹿蹄和宠物爪由 Rust 四足接触点求解器控制，漂浮身体没有支撑脚。 */
+/** 转身换步只处理共享步态。漂浮身体没有支撑脚。 */
 internal fun StackPose.withTurnSupport(body: CompanionBody, frame: SceneFrame): StackPose {
     val canStep = body.footwork == Footwork.PIVOT && frame.turning != 0f && rest < 0.5f &&
         airborne == 0f && travelPhase < 0f && abs(stepLift) + abs(stride) < 0.01f && depth >= 0f

@@ -14,9 +14,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.ddgrcf.docklet.R
 import dev.ddgrcf.docklet.i18n.tr
@@ -59,7 +63,7 @@ internal fun AgentAvatarEditor(
     clear: () -> Unit,
     groupPeers: List<Pair<String, AgentIdentity>>? = null,
 ) {
-    var slot by rememberSaveable { mutableIntStateOf(original.portrait.coerceIn(0, PixelStack.characters.lastIndex)) }
+    var slot by rememberSaveable { mutableIntStateOf(original.portrait.takeIf { it in PixelStack.slots } ?: PixelStack.slots.first()) }
     var name by rememberSaveable { mutableStateOf(original.name) }
     var bio by rememberSaveable { mutableStateOf(original.bio) }
     // 只保存尚未确认的手动养护。编辑期间收到任务结算时，将养护叠加到最新档案。
@@ -93,7 +97,10 @@ internal fun AgentAvatarEditor(
     }
     ModalBottomSheet(
         onDismissRequest = dismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        ),
         containerColor = MaterialTheme.colorScheme.surface,
         dragHandle = null,
     ) {
@@ -117,19 +124,12 @@ internal fun AgentAvatarEditor(
             return@ModalBottomSheet
         }
         AvatarToolbar(dismiss, name.isNotBlank(), commit)
-        Column(
-            Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp).padding(bottom = 20.dp),
-        ) {
-            val display = if (showCare && preview >= 0) draft.copy(growth = growth.preview(preview)) else draft
+        val display = if (showCare && preview >= 0) draft.copy(growth = growth.preview(preview)) else draft
+        AvatarWorkspace(header = {
             AvatarInspector(display, "idle", previewFx)
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+            AvatarSummary(profile = {
                 Column(
-                    Modifier.weight(1f).clip(MaterialTheme.shapes.small)
+                    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
                         .clickable(onClickLabel = tr(R.string.avatar_profile)) { editProfile = true }
                         .padding(4.dp),
                 ) {
@@ -141,12 +141,14 @@ internal fun AgentAvatarEditor(
                     }
                     FeelingLabel(previewFx.director.mind, previewFx.wakeTick, growth.temperament)
                 }
+            }) {
                 AvatarShortcut(
                     if (showCare) Icons.Rounded.GridView else Icons.Rounded.FavoriteBorder,
                     tr(if (showCare) R.string.avatar_looks else R.string.avatar_care),
                 ) { preview = -1; showCare = !showCare }
                 AvatarShortcut(Icons.Rounded.Home, tr(R.string.avatar_room)) { room = true }
             }
+        }) { available ->
             if (showCare) {
                 GrowthControls(growth, preview, { preview = it }) { activity, action ->
                     preview = -1
@@ -157,7 +159,7 @@ internal fun AgentAvatarEditor(
                     DockletHaptics.tick(view)
                 }
             } else {
-                AvatarGallery(draft, group, { group = it }) { index ->
+                AvatarGallery(draft, group, available, { group = it }) { index ->
                     if (index != slot) {
                         slot = index
                         DockletHaptics.tick(view)
@@ -168,16 +170,73 @@ internal fun AgentAvatarEditor(
     }
 }
 
+/** 展开图鉴时保留完整预览。横屏、分屏或大字号下，空间不足则允许整页滑动。 */
+@Composable
+private fun ColumnScope.AvatarWorkspace(
+    header: @Composable () -> Unit,
+    content: @Composable (Dp) -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+        val pinned = maxHeight >= 224.dp + 288.dp * LocalDensity.current.fontScale
+        val scroll = rememberScrollState()
+        val page = if (pinned) Modifier else Modifier.verticalScroll(scroll)
+        Column(page.fillMaxWidth().padding(horizontal = 16.dp)) {
+            header()
+            val controls = if (pinned) Modifier.weight(1f, fill = false) else Modifier
+            BoxWithConstraints(controls.fillMaxWidth()) {
+                val viewport = maxHeight
+                val pane = if (pinned) Modifier.verticalScroll(scroll) else Modifier
+                Column(pane.fillMaxWidth().padding(bottom = 12.dp)) { content(viewport) }
+            }
+        }
+    }
+}
+
+/** 先量实际按钮组。窄屏、大字或长译名会让按钮另起一行，避免挤掉可编辑的名称。 */
+@Composable
+private fun AvatarSummary(profile: @Composable () -> Unit, actions: @Composable () -> Unit) {
+    Layout(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+        content = {
+            profile()
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) { actions() }
+        },
+    ) { (details, buttons), constraints ->
+        val width = constraints.maxWidth
+        val gap = 8.dp.roundToPx()
+        val controls = buttons.measure(constraints.copy(minWidth = 0))
+        val remaining = width - controls.width - gap
+        val stacked = remaining < (96.dp * fontScale).roundToPx()
+        val info = details.measure(constraints.copy(minWidth = 0, maxWidth = if (stacked) width else remaining))
+        val height = if (stacked) info.height + gap + controls.height else maxOf(info.height, controls.height)
+        layout(width, height) {
+            if (stacked) {
+                info.placeRelative(0, 0)
+                controls.placeRelative(0, info.height + gap)
+            } else {
+                info.placeRelative(0, (height - info.height) / 2)
+                controls.placeRelative(remaining + gap, (height - controls.height) / 2)
+            }
+        }
+    }
+}
+
 @Composable
 private fun AvatarToolbar(close: () -> Unit, enabled: Boolean, save: () -> Unit) {
-    Box(Modifier.fillMaxWidth().padding(start = 6.dp, end = 16.dp).heightIn(min = 64.dp)) {
-        IconButton(close, Modifier.align(Alignment.CenterStart)) {
-            Icon(Icons.Rounded.Close, tr(R.string.docklet_close))
+    Row(
+        Modifier.fillMaxWidth().padding(start = 6.dp, end = 16.dp).heightIn(min = 64.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(64.dp)) {
+            IconButton(close) { Icon(Icons.Rounded.Close, tr(R.string.docklet_close)) }
         }
-        Text(tr(R.string.agent_avatar_edit), Modifier.align(Alignment.Center).padding(start = 10.dp),
+        Text(tr(R.string.agent_avatar_edit), Modifier.weight(1f).padding(start = 18.dp, end = 8.dp),
+            textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.titleMedium)
-        Button(onClick = save, modifier = Modifier.align(Alignment.CenterEnd), enabled = enabled,
-            contentPadding = PaddingValues(horizontal = 18.dp)) {
+        Button(onClick = save, enabled = enabled, contentPadding = PaddingValues(horizontal = 18.dp)) {
             Text(tr(R.string.agent_avatar_apply))
         }
     }

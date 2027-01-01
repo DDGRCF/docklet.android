@@ -5,7 +5,7 @@ import kotlin.math.abs
 /** 在投影前把招牌或空闲小动作送进同一套骨架，触摸、移动、转场和侧滑优先。 */
 internal fun CompanionBody.articulate(p: StackPose, values: FloatArray): StackPose {
     if (p.articulated) return p
-    if (slot in 36..44 || p.slipPhase != 0f || p.gripping || p.motionScale <= 0f) return p
+    if (p.slipPhase != 0f || p.gripping || p.motionScale <= 0f) return p
     val skill = p.clip == signature
     if (!skill && (p.rest > 0.05f || p.clip != "idle" || p.orbitClock < 0f || p.idleWeight <= 0f ||
         p.scene?.let { it.state != CompanionState.FREE || it.release != null } == true ||
@@ -44,7 +44,6 @@ internal fun CompanionBody.articulate(p: StackPose, values: FloatArray): StackPo
         bobY = values[9], shakeX = values[10], compress = values[11], reach = values[12],
         pawL = values[13], pawR = values[14], pawIn = values[15], earLeft = values[16],
         earRight = values[17], earLag = values[18], airborne = values[19], squash = values[20],
-        headLift = values[21], headNod = values[22], tailSwing = values[23], chestDrop = values[24],
         articulated = true,
     )
 }

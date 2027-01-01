@@ -20,7 +20,7 @@ internal object SculptBlocks {
 
     fun draw(c: Canvas, ch: PixelCharacter, pose: StackPose, model: BlockDynamics) {
         val t = pose.animSec
-        c.limb.prepare(ch, pose, model.ordinal, c.headRig)
+        c.limb.prepare(ch, pose, model.ordinal)
         val d = c.limb.data
         if (pose.mood == "salute" || pose.mood == "pounce" || pose.mood == "roar") d[27] = pose.elapsedSec
         d[33] = if (pose.mood == "stopped" || pose.mood == "sleep_yawn") 1f else 0f
@@ -444,7 +444,7 @@ internal object SculptBlocks {
     }
 
     // -------------------------------------------------------------------------
-    // 5. 街机小子（cube_arcade）：复古紫金街机柜机身小精灵
+    // 5. 街机小子（cube_arcade）：复古紫金街机柜机身
     // -------------------------------------------------------------------------
     private fun drawCubeArcade(c: Canvas, ch: PixelCharacter, pose: StackPose, t: Float) {
         val pal = ch.paletteArgb

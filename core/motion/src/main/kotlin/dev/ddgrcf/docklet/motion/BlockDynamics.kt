@@ -21,6 +21,8 @@ internal enum class BlockDynamics(
     OWL(CharacterPlan.CUBE_OWL, 0.56f, 0.23f, 0.41f, 0.38f),     // 先转颈再压翼
     CORE(CharacterPlan.CUBE_CORE, 0.39f, 0.08f, 0.08f, 1.26f);    // 外围子块沿原轨道追赶
 
+    override fun work(pose: StackPose, beat: WorkBeat) = operate(pose, beat)
+
     override fun apply(pose: StackPose, frame: SceneFrame, body: CompanionBody?) =
         NativeRig.turn(pose, frame, body, 1, ordinal, gazeLead, neckLead, bankDrag, trailDrag)
 }

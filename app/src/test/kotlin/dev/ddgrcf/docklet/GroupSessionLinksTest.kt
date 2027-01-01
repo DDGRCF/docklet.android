@@ -131,7 +131,7 @@ class GroupSessionLinksTest {
     @Test fun onlyChosenAvatarTransfersToANewAutomaticSessionAndClearingIsPermanent() {
         val state = store()
         val pending = AvatarSession.member(group.id, "codex")
-        val chosen = AgentIdentity("codex", 3, "小林", "验收")
+        val chosen = AgentIdentity("codex", 20, "小林", "验收")
         identities.save(pending, chosen)
         update(state, pi, codex)
         val bound = group.copy(profiles = listOf(codex, pi))
@@ -152,10 +152,10 @@ class GroupSessionLinksTest {
         val state = store()
         val piKey = AvatarSession("pi", "one", "p").key
         val codexKey = AvatarSession("codex", "one", "c").key
-        identities.save(piKey, AgentIdentity("pi", 3, "原来的"))
-        identities.save(codexKey, AgentIdentity("codex", 5, "已经改过"))
+        identities.save(piKey, AgentIdentity("pi", 20, "原来的"))
+        identities.save(codexKey, AgentIdentity("codex", 23, "已经改过"))
         for (profile in listOf(pi, codex, claude)) {
-            identities.save(AvatarSession.member(group.id, profile.tool), AgentIdentity(profile.tool, 2, "群内的"))
+            identities.save(AvatarSession.member(group.id, profile.tool), AgentIdentity(profile.tool, 22, "群内的"))
         }
         update(state, pi, codex, claude.copy(automatic = false))
         assertNull(identities.getOrNull(AvatarSession("claude", "two", "a").key))

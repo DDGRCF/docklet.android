@@ -20,7 +20,7 @@ class CompanionPerformance private constructor(
     val durationMs = lead + main + 670L
     private val floating = Locomotion.of(character.id) != Locomotion.GROUND ||
         character.id == "cube_core" || character.id == "cube_astro"
-    private val mechanical = character.screenFace || character.id in setOf("robot", "cube_bot", "head_bot")
+    private val mechanical = character.screenFace || character.id in setOf("cube_bot", "head_bot")
     private val head = character.id.startsWith("head_")
 
     /** t 是本段时间，now 是单调时钟。角色原有的呼吸和游动时钟始终连续。 */
@@ -87,21 +87,21 @@ class CompanionPerformance private constructor(
         val hold = arc * accent
         val check = decision.intent == "doubt"
         return when (character.id) {
-            "cat", "cube_cat" -> posture.copy(
+            "cube_cat" -> posture.copy(
                 // 两爪交替探出，歪头时收回一只爪子。
                 pawL = posture.pawL + if (check) 0f else 1.8f * (hold - beat),
                 pawR = posture.pawR + 1.8f * (hold + beat),
                 roll = posture.roll + if (check) 0.6f * hold else 0.23f * beat,
                 earLag = posture.earLag + 0.7f * beat,
             )
-            "robot", "cube_bot" -> posture.copy(
+            "cube_bot" -> posture.copy(
                 // 先扫视，再分两拍点头，收势时手落下。
                 yaw = posture.yaw + if (check) 0.36f * beat else 0f,
                 pitch = posture.pitch + 0.3f * beat,
                 pawR = posture.pawR + 2.6f * tilt * accent,
                 focus = maxOf(posture.focus, hold),
             )
-            "dragon", "azure_dragon", "ember_dragon", "storm_dragon", "frost_dragon" -> posture.copy(
+            "cube_astro" -> posture.copy(
                 // 侧身抬首，身体弯曲量沿行波传到尾端。
                 roll = posture.roll - 0.44f * hold,
                 reach = maxOf(posture.reach, 0.68f * hold),
@@ -171,8 +171,8 @@ class CompanionPerformance private constructor(
                 restrained -> listOf(choices.first(), "nod", "idle")
                 decision.intent == "celebrate" && strength == 1f ->
                     listOf(when (actor.id) {
-                        "robot", "cube_bot", "head_bot" -> "salute"
-                        "cat", "dog", "dragon", "azure_dragon", "cube_cat" -> "signature"
+                        "cube_bot", "head_bot" -> "salute"
+                        "cube_cat", "head_shiba", "cube_astro" -> "signature"
                         else -> "celebrate"
                     }) + choices.reversed()
                 // 好动的伙伴也不应对陌生同伴突然发动招牌动作。

@@ -17,6 +17,8 @@ internal enum class HeadDynamics(
     SLIME(CharacterPlan.HEAD_SLIME, 0.42f, 0.14f, 1.55f),
     KING(CharacterPlan.HEAD_KING, 0.56f, 0.10f, 1.04f);
 
+    override fun work(pose: StackPose, beat: WorkBeat) = attend(pose, beat)
+
     override fun apply(pose: StackPose, frame: SceneFrame, body: CompanionBody?) =
         NativeRig.turn(pose, frame, body, 2, ordinal, gazeLead, neckLead, 0f, drag)
 }

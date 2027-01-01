@@ -27,7 +27,7 @@ class CompanionPerformanceTest {
     }
 
     @Test fun respectsQuietAndAbilityLimits() {
-        val cat = actors.first { it.id == "cat" }
+        val cat = actors.first { it.id == "cube_cat" }
         assertNull(CompanionPerformance.plan(cat, success.copy(intent = "quiet")))
         assertNull(CompanionPerformance.plan(cat, success.copy(timing = "skip")))
         assertNull(CompanionPerformance.plan(cat, success.copy(intent = "run_command")))
@@ -35,7 +35,7 @@ class CompanionPerformanceTest {
         assertEquals("purr_knead", CompanionPerformance.plan(cat, success)?.action)
         assertEquals("clap", CompanionPerformance.plan(cat, success, fatigue = 80f)?.action)
         assertNotEquals("purr_knead", CompanionPerformance.plan(cat, success, listOf("purr_knead"))?.action)
-        val four = actors.filter { it.id in listOf("robot", "dog", "cat", "azure_dragon") }
+        val four = actors.filter { it.id in listOf("cube_bot", "head_shiba", "cube_cat", "cube_astro") }
         assertEquals(4, four.map { CompanionPerformance.plan(it, success)?.action }.toSet().size)
     }
 }

@@ -79,7 +79,7 @@ class TurnMotionTest {
         for (actor in PixelStack.characters) {
             val id = actor.id
             val p = StackPose().inScene(id, turn)
-            if (Locomotion.of(id) != Locomotion.GROUND || HiResSculpt.isCubeHead(id) || id == "spirit_deer" || actor.body.footwork == Footwork.PAWS) {
+            if (Locomotion.of(id) != Locomotion.GROUND || HiResSculpt.isCubeHead(id) ) {
                 assertEquals(0f, p.stepLift, id)
             } else {
                 assertTrue(p.stepLift > 0.4f, id)

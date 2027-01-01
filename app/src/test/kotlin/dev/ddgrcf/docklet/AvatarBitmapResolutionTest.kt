@@ -39,7 +39,7 @@ class AvatarBitmapResolutionTest {
     }
 
     @Test fun styleChangesInvalidateCachedFrames() {
-        val actor = PixelStack.character(4)
+        val actor = PixelStack.character(18)
         val original = PixelStackCache.still(actor)
         assertNotSame(original, PixelStackCache.still(actor.copy(eyeArgb = 0xFFFF0088.toInt())))
         assertSame(original, PixelStackCache.still(actor))

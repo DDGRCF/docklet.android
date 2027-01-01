@@ -14,9 +14,9 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class GroupAvatarDecisionTest {
     private val members = listOf(
-        DecisionMember("codex", "cat", "calm", "working"),
-        DecisionMember("pi", "fox", "curious", "idle"),
-        DecisionMember("claude", "cat", "energetic", "idle"),
+        DecisionMember("codex", "cube_cat", "calm", "working"),
+        DecisionMember("pi", "head_kitty", "curious", "idle"),
+        DecisionMember("claude", "cube_cat", "energetic", "idle"),
     )
     private val room = AgentGroup(id = "test", members = members.map { it.agent })
     private val question = AgentGroupPost(seq = 5, kind = "question", author = "human", topic_seq = 5,
